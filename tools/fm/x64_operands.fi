@@ -1,0 +1,116 @@
+; Private scalar comparison forms. Include after lib/x64.fi.
+; Costs use the same register and load budgets as x64_memory.fi.
+
+@from "Intel SDM vol 2A, CMP"
+@says "Compare a 8-bit register with a register of equal width"
+@cost 1
+rule cmp_low8 d:reg8, s:reg8
+    x.rr32 0x38, s, d
+end
+means
+    a = d
+    c = s
+    r = zext(8, a - c)
+    zf = r == 0
+    sf = lshr(r, 7)
+    cf = ult(a, c)
+    of = lshr((a ^ c) & (a ^ r), 7) & 1
+    af = lshr(a ^ c ^ r, 4) & 1
+    pf = (cpop(r & 255) & 1) == 0
+end
+
+@from "Intel SDM vol 2A, CMP"
+@says "Compare a 16-bit register with a register of equal width"
+@cost 1
+rule cmp_low16 d:reg16, s:reg16
+    emit 1, 0x66
+    x.rr32 0x39, s, d
+end
+means
+    a = d
+    c = s
+    r = zext(16, a - c)
+    zf = r == 0
+    sf = lshr(r, 15)
+    cf = ult(a, c)
+    of = lshr((a ^ c) & (a ^ r), 15) & 1
+    af = lshr(a ^ c ^ r, 4) & 1
+    pf = (cpop(r & 255) & 1) == 0
+end
+
+@from "Intel SDM vol 2A, CMP"
+@says "Compare a 8-bit register with a memory operand of equal width"
+@cost 5
+rule cmp_read8 d:reg8, [b:reg + o]
+    x.require_imm o
+    x.rm 0x40, 0x3A, d, b, o
+end
+means
+    a = d
+    c = load(1, b + o)
+    r = zext(8, a - c)
+    zf = r == 0
+    sf = lshr(r, 7)
+    cf = ult(a, c)
+    of = lshr((a ^ c) & (a ^ r), 7) & 1
+    af = lshr(a ^ c ^ r, 4) & 1
+    pf = (cpop(r & 255) & 1) == 0
+end
+
+@from "Intel SDM vol 2A, CMP"
+@says "Compare a 16-bit register with a memory operand of equal width"
+@cost 5
+rule cmp_read16 d:reg16, [b:reg + o]
+    x.require_imm o
+    emit 1, 0x66
+    x.rm 0x40, 0x3B, d, b, o
+end
+means
+    a = d
+    c = load(2, b + o)
+    r = zext(16, a - c)
+    zf = r == 0
+    sf = lshr(r, 15)
+    cf = ult(a, c)
+    of = lshr((a ^ c) & (a ^ r), 15) & 1
+    af = lshr(a ^ c ^ r, 4) & 1
+    pf = (cpop(r & 255) & 1) == 0
+end
+
+@from "Intel SDM vol 2A, CMP"
+@says "Compare a 32-bit register with a memory operand of equal width"
+@cost 5
+rule cmp_read32 d:reg32, [b:reg + o]
+    x.require_imm o
+    x.rm 0x40, 0x3B, d, b, o
+end
+means
+    a = d
+    c = load(4, b + o)
+    r = zext(32, a - c)
+    zf = r == 0
+    sf = lshr(r, 31)
+    cf = ult(a, c)
+    of = lshr((a ^ c) & (a ^ r), 31) & 1
+    af = lshr(a ^ c ^ r, 4) & 1
+    pf = (cpop(r & 255) & 1) == 0
+end
+
+@from "Intel SDM vol 2A, CMP"
+@says "Compare a 64-bit register with a memory operand of equal width"
+@cost 5
+rule cmp_read64 d:reg, [b:reg + o]
+    x.require_imm o
+    x.rm 0x48, 0x3B, d, b, o
+end
+means
+    a = d
+    c = load(8, b + o)
+    r = zext(64, a - c)
+    zf = r == 0
+    sf = lshr(r, 63)
+    cf = ult(a, c)
+    of = lshr((a ^ c) & (a ^ r), 63) & 1
+    af = lshr(a ^ c ^ r, 4) & 1
+    pf = (cpop(r & 255) & 1) == 0
+end

@@ -1,0 +1,13 @@
+{
+  "add": "rv64.add.reg.reg.reg",
+  "and": "rv64.and.reg.reg.reg",
+  "ashr": "rv64.sra.reg.reg.reg",
+  "lshr": "rv64.srl.reg.reg.reg",
+  "mul": "rv64.mul.reg.reg.reg",
+  "or": "rv64.or.reg.reg.reg",
+  "shl": "rv64.sll.reg.reg.reg",
+  "sub": "rv64.sub.reg.reg.reg",
+  "udiv": "rv64.divu.reg.reg.reg",
+  "urem": "rv64.remu.reg.reg.reg",
+  "xor": "rv64.xor.reg.reg.reg"
+}

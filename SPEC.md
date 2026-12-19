@@ -437,6 +437,11 @@ Known limits: it knows only what the library knows; operands may be spelled oddl
 
 ## 15. Meanings: what instructions do
 
+This section defines the `means` blocks in an assembly file. The [standalone
+function language](docs/FUNCTIONS.md) has a separate grammar and entry
+point in the meanings tools. A `meaning` function is never skipped by the
+assembly lexer.
+
 A rule says which bytes a statement becomes. A **meaning** says what the statement does to the machine. The cores skip meanings, so they never change a byte. Tools read them: `tools/mcheck.py` checks them against emulators, `tools/prove.py` proves Lira lowerings from them, and `--probe` exports them (`MEANS` and `STATE` lines).
 
 **Skipping (implemented in `seed/fiat0.c` and `src/lex.fi`).** A line whose first word is `means`, `state` or `slice`, and which is not the label `means:`, is skipped. A `means` line opens a block if it is `means` alone or its last token is `=>`. A block runs to its matching `end`, counting `if` ... `end` inside. A file that ends inside a block is an error: `means without end`.

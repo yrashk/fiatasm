@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Port level L5 gate (docs/SIMULATE.md): every port binds, simulates and exports to SMT the meanings of
-lib/{rv64,a64,x64}.fi and the portable Lira meanings exactly as `build/fiatm` does.
+lib/{llvm,rv64,a64,x64}.fi and the portable Lira meanings exactly as `build/fiatm` does.
 
 For each library set, statements are drawn from the rules that carry meanings (operands as tools/mcheck.py draws
 them), and each runs from edge and random states, seeded, never from the time:
@@ -17,7 +17,7 @@ them), and each runs from edge and random states, seeded, never from the time:
 usage: tests/means_check.py [--full] [--seed S] [--states N] [--smt-states N] [--no-smt] [--only SET,...]
                             [--rule HEAD]... PORT...
   default: a seeded sample of each set's meanings (fast, for `make portcheck`); --full: every meaning.
-  SET: rv64 a64 x64 lira-rv64 lira-a64 lira-x64 fixture (tests/means/fixture.fi: every meaning, every
+  SET: ebpf llvm rv64 a64 x64 lira-rv64 lira-a64 lira-x64 fixture (tests/means/fixture.fi: every meaning, every
   state, SMT on each)."""
 import argparse, os, random, re, subprocess, sys, time
 
@@ -29,6 +29,8 @@ M = (1 << 64) - 1
 FIATM = os.path.join(ROOT, 'build', 'fiatm')
 
 SETS = {
+    'ebpf': (['lib/ebpf.fi'], False),
+    'llvm': (['lib/llvm.fi'], False),
     'rv64': (['lib/rv64.fi'], False),
     'a64': (['lib/a64.fi'], False),
     'x64': (['lib/x64.fi'], False),
@@ -37,7 +39,7 @@ SETS = {
     'lira-x64': (['lib/lira-x64.fi', 'lib/lira-means.fi'], True),
     'fixture': (['lib/lira-rv64.fi', 'tests/means/fixture.fi'], True),   # always in full, SMT on every state
 }
-SAMPLE = {'rv64': 70, 'a64': 70, 'x64': 70, 'lira-rv64': 20, 'lira-a64': 20, 'lira-x64': 20}
+SAMPLE = {'ebpf': 28, 'llvm': 20, 'rv64': 70, 'a64': 70, 'x64': 70, 'lira-rv64': 20, 'lira-a64': 20, 'lira-x64': 20}
 
 EDGE = [0, 1, -1, 2, 3, 4, 7, 8, 15, 16, 31, 32, 33, 63, 64, 65, 127, 128, 255, 256, 2047, 2048, -2048, -2049,
         4095, 4096, 0x7FFFFFFF, -0x80000000, 0x80000000, 0xFFFFFFFF, 0x100000000, 0x7FFFFFFFFFFFFFFF,
@@ -228,6 +230,8 @@ class Set_:
                 if r.meaning and os.path.basename(r.file).startswith('lira-'):
                     out.append((r.meaning.where, r.pat, 'p'))
             return out
+        if s.name == 'llvm':
+            out.extend((m.where, m.pat, 'n') for m in s.lib.standalone)
         own = os.path.normpath(os.path.join(ROOT, s.libs[0]))
         for r in s.lib.rules:
             f = os.path.normpath(r.file)

@@ -1,0 +1,19 @@
+module
+meaning fmix(h: u64) -> u64
+    t = h >> 33
+    h = h ^ t
+    h = h * 0xff51afd7ed558ccd
+    t = h >> 33
+    h = h ^ t
+    h = h * 0xc4ceb9fe1a85ec53
+    t = h >> 33
+    return h ^ t
+end
+---
+meaning murmur(a: u64, b: u64) -> u64
+    a = a + b
+    b = b + a
+    a = call fmix(a)
+    b = call fmix(b)
+    return a + b
+end

@@ -1,0 +1,20 @@
+module
+meaning mix(x: u64) -> u64
+    t = x >> 30
+    x = x ^ t
+    x = x * 0xbf58476d1ce4e5b9
+    t = x >> 27
+    x = x ^ t
+    x = x * 0x94d049bb133111eb
+    t = x >> 31
+    return x ^ t
+end
+---
+meaning splitmix(seed: u64, index: u64) -> u64
+    index = index * 0x9e3779b97f4a7c15
+    seed = seed + index
+    a = call mix(seed)
+    seed = seed + 0x9e3779b97f4a7c15
+    b = call mix(seed)
+    return a ^ b
+end

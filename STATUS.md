@@ -102,6 +102,492 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R130 bitstream regions](benchmarks/meaning/README.md#r130-bitstream-regions)
+(#150) selects eight x86-64 BMI2 forms offline. The
+[opt-in pass](docs/LLVM.md#select-bmi2-bitstream-operations)
+reduced native Zstd time by 3.4–5.8% across placements. Baseline
+x86-64 codec output matched R129 byte for byte.
+
+[R129 executed vector coverage](benchmarks/meaning/README.md#r129-executed-vector-coverage)
+(#150) adds 63 SSE2 schedules and x86-64 leading-zero scans. The
+default scan path reduced Zstd round-trip time by 14–19% across
+controlled placements. [Vector grouping](docs/LLVM.md#select-x86-64-vector-blocks-and-bit-scans)
+remains opt-in.
+
+[R128 saturating arithmetic](benchmarks/meaning/README.md#r128-saturating-arithmetic)
+(#150) adds eight SSE2 lane meanings and modeled costs. The direct
+selector covers 150 operation and width matches across SSE2, AVX2
+and NEON. With `--simd-regions`, the 16-bit subtraction plan now
+uses one instruction per output. The 32-bit plan retains R127's
+synthesized arithmetic.
+
+[R127 SSE2 regions](docs/LLVM.md#select-sse2-subtraction-regions)
+(#150) allocates shared vector expressions offline. Six regions
+matched in LZ4 and zlib. The [placement runs](benchmarks/meaning/README.md#r127-sse2-subtraction-regions)
+show faster zlib round trips on 256 KiB inputs. The
+option remains experimental.
+
+[R126 fixed integer vectors](docs/LLVM.md#select-fixed-integer-vectors)
+(#150) adds 142 packed operation and width matches, scalar expansion
+and 164 modeled SSE and NEON costs. All 38 vectorized codec modules
+compiled. The [measurements](benchmarks/meaning/README.md#r126-fixed-integer-vectors)
+show no direct arithmetic matches in those codecs. Packed copies
+remain opt-in.
+
+[R125 paired iterations](benchmarks/meaning/README.md#r125-paired-iterations-across-placements)
+(#150) finds 16 conditional exits from x64 meanings and costs. The
+scan speedup depended on placement. Pairing stays in the benchmark.
+
+[R124 placement controls](benchmarks/meaning/README.md#r124-function-placement-controls)
+(#150) match linked function addresses across x86-64 builds. Moving
+one LZ4 function affected runtime. SQLite showed no reliable gain.
+The ordinary compiler excludes the placement hook.
+
+[R123 argument homes and early returns](docs/LLVM.md#delay-frame-setup-on-early-returns)
+(#150) adds three x86-64 controls and the combined `--joint=abi`.
+[SQLite measurements](benchmarks/meaning/README.md#r123-argument-homes-and-early-returns)
+showed fewer instructions and no native speedup. The modes remain opt-in.
+
+[R122 SQLite group swaps](benchmarks/meaning/README.md#r122-sqlite-call-graph-swaps)
+(#150) compares all 1,479 remaining functions in eight groups. The
+largest instruction excess was in a group containing index lookup
+and integer record comparison. The timings showed no single dominant
+group. This is an offline diagnostic.
+
+[R121 executed interpreter regions](benchmarks/meaning/README.md#r121-executed-interpreter-regions)
+(#150) compares 17 Fiat modes on SQLite. Picking the cheapest one
+for every dispatch visit could remove 1.17% of interpreter instructions
+with free transitions. This offline experiment leaves emission unchanged.
+
+[R120 incremental allocation](docs/LLVM.md#repair-short-loop-intervals)
+(#150) adds x86-64 `--joint=hot` and a spill-only control.
+[SQLite traces](benchmarks/meaning/README.md#r120-incremental-loop-allocation)
+showed fewer register copies but unchanged stack traffic in ten
+functions. Both options remain experimental.
+
+[R119 allocation replay](docs/LLVM.md#check-loop-plans-against-allocation)
+(#150) adds `--joint=priced` and `--joint=budget` on x86-64.
+The [native comparison](benchmarks/meaning/README.md#r119-allocation-replay)
+recovered R118's excess stack traffic in ten SQLite functions with
+full replay. Both experiments remain opt-in.
+
+[R118 multi-block loop planning](docs/LLVM.md#plan-across-multi-block-loop-edges)
+(#150) is available with `--joint=paths` on x86-64. The
+[SQLite trial](benchmarks/meaning/README.md#r118-multi-block-loops)
+reached 10.693% of executed instructions by block, with more stack
+accesses in the ten profiled functions.
+
+[R117 whole-loop planning](docs/LLVM.md#plan-instruction-forms-registers-and-loop-order-together)
+(#150) is available with `--joint=loops` for bounded x86-64
+single-block loops. [Native measurements](benchmarks/meaning/README.md#r117-whole-loop-plans)
+found that selected blocks accounted for 0.388% of SQLite instructions.
+
+[R116 dependency paths](docs/LLVM.md#compare-dependency-paths-after-allocation)
+(#150) adds `--timed-values` on x86-64. It reconstructs private
+reloads from surviving register expressions. The
+[measurements](benchmarks/meaning/README.md#r116-dependency-paths)
+showed little change over R115.
+
+[R115 block value numbering](docs/LLVM.md#reuse-physical-values-within-blocks)
+(#150) is available with `--block-values` on x86-64. We kept it
+opt-in because [native trials](benchmarks/meaning/README.md#r115-block-value-numbering)
+showed opposite effects on SQLite and LZ4.
+
+[R114 physical register chains](docs/LLVM.md#fold-physical-register-chains)
+(#150) combines copies, extensions and private reloads in the x86-64
+emitter. [Native trials](benchmarks/meaning/README.md#r114-physical-register-chains)
+found a repeatable improvement on LZ4 and little change on SQLite,
+Zstandard or zlib.
+
+[R113 scalar calls and selects](docs/LLVM.md#allocate-across-scalar-calls)
+(#150) splits x86-64 call intervals and forwards flags into conditional
+moves. In [balanced native trials](benchmarks/meaning/README.md#r113-native-runtime)
+SQLite took 1.262 times Clang's time, down from 1.309. The three
+codecs showed no consistent improvement.
+
+[R112 indexed addresses](docs/LLVM.md#select-indexed-address-plans)
+(#150) uses generated stride tables in the whole-function ELF emitter.
+The [application comparison](benchmarks/meaning/README.md#r112-indexed-addresses)
+found 9,856 fewer AArch64 SQLite text bytes and no consistent native
+x86-64 runtime change.
+
+[R111 constant parameters and field addresses](docs/LLVM.md#fuse-constant-parameters-and-field-addresses)
+(#150) adds immediate composition and constant displacements to the
+eBPF and RV64 leaf emitters. Three SQLite accessors now run on both
+targets. The [measurements](benchmarks/meaning/README.md#r111-constant-parameters-and-field-addresses)
+distinguish local matches from complete function coverage.
+
+[R110 sparse graphs and chains](docs/LLVM.md#index-sparse-graphs-and-compose-chains)
+(#150) reduces the graph index and follows up to 32 adjacent operations.
+The [coverage census](benchmarks/meaning/README.md#r110-sparse-graphs-and-chains)
+separates whole functions accepted by the leaf emitter from local
+opportunities in larger functions.
+
+[R109 connected register graphs](docs/LLVM.md#enumerate-connected-register-graphs)
+(#150) enumerates 60 ordered wirings, handles one intervening binary
+instruction and prices the return copy. The [comparison](benchmarks/meaning/README.md#r109-connected-register-graphs)
+includes a run with alternate return destinations disabled.
+
+[R108 shared register graphs](docs/LLVM.md#select-shared-register-graphs)
+(#150) selects up to two instructions for three adjacent scalar operations
+in the eBPF and RV64 leaf emitters. The [256-function comparison](benchmarks/meaning/README.md#r108-shared-register-graphs)
+records smaller code on both targets and a lowering slowdown on eBPF.
+
+[R107 operand partitions and prefix depth](docs/LLVM.md#discover-operand-partitions-and-prefix-depth)
+(#150) derives live bit masks, signed or unsigned ranges and variable
+prefix lengths. The [measurements](benchmarks/meaning/README.md#r107-operand-partitions-and-prefix-depth)
+include two restricted RV64 runs.
+
+[R106 inverse discovery](docs/LLVM.md#infer-inverse-circuits-from-forward-meanings)
+(#150) derives immediate and predecessor circuits from SMT models.
+The [tests](benchmarks/meaning/README.md#r106-inverse-discovery)
+cover composed operations, carry propagation and rotated fields.
+
+[R105 variable shifts and wider seeds](docs/LLVM.md#use-wider-seeds-and-variable-shifts)
+(#150) bounds generated RV64 constant returns at nine instructions.
+The [comparison](benchmarks/meaning/README.md#r105-variable-shifts-and-wider-seeds)
+covers 384 RV64 functions.
+
+[R104 wide constants](docs/LLVM.md#construct-wide-constants)
+(#150) constructs any i64 literal in a free register on eBPF and RV64.
+The [measurements](benchmarks/meaning/README.md#r104-wide-constants)
+compare code size and verified-IR lowering time.
+
+[R103 leaf immediate ranges](docs/LLVM.md#derive-leaf-immediate-ranges)
+(#150) derives operand spellings, the zero register and signed immediate
+widths from the libraries. The [leaf tests](benchmarks/meaning/README.md#r103-leaf-immediate-ranges)
+cover all selected direct forms on eBPF and RV64.
+
+[R102 register constraints and encoding fields](docs/LLVM.md#discover-register-constraints-and-encoding-fields)
+(#150) derives operand ties, input reuse plans and masked encoders
+for eBPF and RV64. The [measurements](benchmarks/meaning/README.md#r102-register-constraints-and-encoding-fields)
+cover 21,420 operand bindings and a six-register RV64 regression.
+
+[R101 generated eBPF and RV64 leaves](docs/LLVM.md#generated-memory-and-branch-forms)
+(#150) adds small literals, aligned i64 memory operations and one
+conditional split. Both emitters use the same source. The
+[results](benchmarks/meaning/README.md#r101-one-generator-for-ebpf-and-rv64)
+include a C conditional store with a shared return.
+
+[R100 inductive transitions](docs/LLVM.md#carry-a-loop-result) (#150)
+proves 25 x64 loop rules. The [application runs](benchmarks/meaning/README.md#r100-inductive-loop-transitions)
+produced identical objects to R99. A separate [eBPF leaf compiler](docs/LLVM.md#generate-a-register-only-leaf-backend)
+generates a selector from ten register meanings and the volatile ABI.
+Run `make llvm-leaf-check` for the bitcode and VM tests.
+
+[R99 connected loop joins](docs/LLVM.md#connected-loop-joins) (#150)
+adds an x86-64 experiment under `--cfg-regions`. It shrank SQLite
+and Zstd text by 0.22% and 0.16%. The [native results](benchmarks/meaning/README.md#r99-connected-loop-joins)
+missed the 10% threshold. Default compilation skips the search.
+
+[R98 joint block oracle](docs/LLVM.md#joint-block-oracle) (#150)
+compares 93 scalar blocks against R97, Clang and a greedy control.
+The [native results](benchmarks/meaning/README.md#r98-joint-block-oracle)
+fell short of the 10% threshold for production integration.
+
+[R97 shared parameter graphs](docs/LLVM.md#share-parameterized-results-across-consumers)
+(#150) pairs two i64 results with independent parameters on x86-64.
+Use `--no-observers` for the previous compiler behavior.
+See the [measurements](benchmarks/meaning/README.md#r97-shared-parameter-graphs).
+
+[R96 address graphs](docs/LLVM.md#discover-address-graphs)
+(#150) derives bounded producer wiring and tracks shared address uses
+on x86-64. Use `--no-graphs` for the R95 control. See the
+[measurements](benchmarks/meaning/README.md#r96-discovered-address-graphs).
+
+[R95 x86-64 fusion](docs/LLVM.md#fuse-addresses-and-memory-predicates)
+(#150) folds nested addresses and selects memory predicates through
+extensions. Use `--no-fusion` to isolate both changes. The
+[measurements](benchmarks/meaning/README.md#r95-address-and-predicate-fusion)
+separate synthetic coverage from application use.
+
+[R94 machine representation selection](docs/LLVM.md#select-representations-during-machine-emission)
+(#150) selects result width in the emitter by default. Use `--ssa-reps`
+for the R93 control. The [measurements](benchmarks/meaning/README.md#r94-direct-representation-selection)
+compare text against R93 and compilation against R91.
+
+[R93 two-input representations](docs/LLVM.md#prove-two-input-representations-across-loop-feedback)
+(#150) uses SMT transfer tables for narrow arithmetic and loop feedback.
+The [measurements](benchmarks/meaning/README.md#r93-two-input-representations)
+compare compilation directly to R91 and isolate the new planner.
+
+[R92 shared representations](docs/LLVM.md#share-signed-representations-across-joins)
+(#150) propagates signed homes through proved consumers and bounded
+joins on x86-64, AArch64 and RV64. The [measurements](benchmarks/meaning/README.md#r92-shared-representations)
+separate shared regions, joins and AArch64 signed reads.
+
+[R91 mixed domains](docs/LLVM.md#select-mixed-domain-rv64-regions)
+(#150) selects RV64 arithmetic, shifts, comparisons, casts and reads
+by demanded representation. The [measurements](benchmarks/meaning/README.md#r91-mixed-domains)
+include SQLite and Zstd object size and paired compilation times.
+
+[R90 partial DAGs](docs/LLVM.md#rewrite-partial-dags-with-several-live-outputs)
+(#150) uses proved RV64 transitions across nonadjacent i32 and i64
+operations with multiple escaping results. The [measurements](benchmarks/meaning/README.md#r90-partial-dags)
+separate joint reuse from other simplifications in multi-output regions.
+
+[R89 regional grammar](docs/LLVM.md#generalize-regional-proofs-into-a-rewrite-grammar)
+(#150) generates 3,108 RV64 transitions and a leaf allocation path.
+The [three-seed comparison](benchmarks/meaning/README.md#r89-regional-grammar)
+separates allocation savings from rewriting. The measured SQLite and
+Zstd inputs had no matches.
+
+[R88 regional oracle](docs/LLVM.md#bound-regional-synthesis-offline)
+(#150) searches RV64 two-input DAGs through annotated price four.
+The [two-seed comparison](benchmarks/meaning/README.md#r88-bounded-regional-oracle)
+certified 115 of 256 minima within that grammar. Optimized LLVM retained
+the lower aggregate body cost on both seeds.
+
+[R87 joint outputs](docs/LLVM.md#select-a-register-result-and-several-predicates-together)
+(#150) derives 360 x64 predicate entries for 18 register forms.
+The [joint output checks](benchmarks/meaning/README.md#r87-joint-outputs)
+exercise up to four predicates sharing one live i32 or i64 result.
+
+[R86 final layout](docs/LLVM.md#choose-machine-decompositions-during-final-layout)
+(#150) weighs dependency latency, fetch boundaries and padding for
+x64 shift alternatives. The [layout checks](benchmarks/meaning/README.md#r86-final-layout)
+verify executed results and final loop targets after branch shortening.
+
+[R85 machine plans](docs/LLVM.md#select-machine-plans-after-allocation)
+(#150) derives 197 x64 literal choices for tied and distinct registers.
+The [application runs](benchmarks/meaning/README.md#r85-machine-plans)
+reduced optimized SQLite and zlib text with unchanged IR counts.
+
+[R84 integer widths](docs/LLVM.md#project-the-grammar-across-integer-widths)
+(#150) extends x64 selection to i8, i16 and i32 and folds private
+extensions. The [width experiment](benchmarks/meaning/README.md#r84-integer-widths)
+found 97 cuts on raw SQLite and zlib and zero on their O2 builds.
+
+[R83.1 unoptimized bitcode](benchmarks/meaning/README.md#r831-unoptimized-bitcode)
+(#150) measures the frozen R81 and R82 passes separately. Raw x64
+SQLite and zlib used 20 parameter cuts in total. Neither optimized
+library used either pass in this experiment.
+
+[R83 machine operands](docs/LLVM.md#discover-machine-operand-representations)
+(#150) derives 160 x64 comparison choices over registers, slices
+and memory. The [checks](benchmarks/meaning/README.md#r83-machine-operands)
+cover signed and unsigned predicates at four widths.
+
+[R82 parameter discovery](docs/LLVM.md#discover-parameter-relationships-across-a-graph)
+(#150) adds 50 unconditional rules and eight guarded chains. The
+[directed and random tests](benchmarks/meaning/README.md#r82-parameter-relationships)
+matched Clang under LLVM 18 and 23. SQLite and Zstd had no matches.
+
+[R81 grammar discovery](docs/LLVM.md#discover-a-decomposition-grammar)
+(#150) learns 40 states and 1,379 productions from Fiat meanings
+and costs. The [generated checks](benchmarks/meaning/README.md#r81-discovering-the-grammar)
+show smaller code on synthetic graphs. The new pass found no cuts
+on the SQLite or Zstd builds tested.
+
+[R80 two live outputs](docs/LLVM.md#search-larger-graphs-with-two-live-outputs)
+(#150) selects x64 integer producers and predicates together. The
+[generated tests](benchmarks/meaning/README.md#r80-two-live-outputs)
+exercise paths through six operations. SQLite and Zstd matched only
+direct producer and comparison pairs.
+
+[R79 offline predicate discovery](docs/LLVM.md#discover-predicate-covers-without-a-corpus)
+(#150) derives 161 x64 cases from Fiat meanings and costs. In
+[SQLite](benchmarks/meaning/README.md#r79-offline-predicate-discovery)
+the combined changes saved 1.65% of executed instructions with no
+clear native speedup.
+
+[R78 shared field addresses](docs/LLVM.md#fold-shared-field-addresses)
+(#150) removed 246,514 local load → LEA → load dependencies in
+[ten SQLite functions](benchmarks/meaning/README.md#r78-shared-field-addresses).
+The profiler now separates indexed, displaced and RIP-relative addresses.
+
+[R77 x86-64 comparisons and logical immediates](docs/LLVM.md#shorten-register-dependencies-on-x86-64)
+(#150) cut local MOVSX to CMP dependencies from 155,436 to 4,801 in
+[ten SQLite functions](benchmarks/meaning/README.md#r77-local-register-dependencies).
+The full trace executed 633,466 fewer instructions.
+
+[R76 register selection for signed division and branch edges](docs/LLVM.md#choose-registers-for-signed-division-and-branch-edges)
+(#150) cut 64-bit register copies by 18.0% across ten SQLite functions.
+The [trace and native trials](benchmarks/meaning/README.md#r76-signed-division-and-branch-transfers)
+show where the savings occurred. The x86-64 emitter uses generated
+plans for 62 signed divisors and shares general divides with remainders.
+
+[R75 operand forwarding](docs/LLVM.md#forward-address-and-predicate-operands) (#150)
+cut 1.34 million register copies in SQLite's ten hottest matched
+functions. [Native SQLite trials](benchmarks/meaning/README.md#r75-operand-forwarding)
+took 1.36× profiled Clang's time. The x86-64 backend took 735 ms
+for the trained module.
+
+[R74 allocator controls](docs/LLVM.md#compare-register-assignments) (#150)
+found that ranking by use frequency saved 1.51 million spill moves
+in ten SQLite functions. [Native trials](benchmarks/meaning/README.md#r74-sqlite-allocation-controls)
+showed no repeatable speedup. Production keeps the R73 allocator.
+
+[R73 memory operand selection](docs/LLVM.md#fold-memory-operands-and-narrow-results) (#150)
+reduced SQLite interpreter instructions by 4.4% and module text by
+1.9%. The [native trials](benchmarks/meaning/README.md#r73-memory-operands-and-narrow-results)
+show no clear speedup over R72. SQLite took 1.37–1.40× profiled
+Clang's time.
+
+[R72 dispatch state sharing](docs/LLVM.md#share-dispatch-loop-state) (#150)
+eliminated repeated transfers of four unchanged fields in SQLite.
+The [opcode measurements](benchmarks/meaning/README.md#r72-sqlite-dispatch)
+show 6.8% fewer interpreter instructions and about 3% lower median
+paired runtime than R71. Native SQLite still took 1.38–1.39× profiled
+Clang's time.
+
+[R71 edge repairs](docs/LLVM.md#split-spills-at-hot-joins) (#150)
+allow each predecessor to supply its own register or reload on the
+incoming edge. [Profiled SQLite](benchmarks/meaning/README.md#r71-edge-repairs)
+used 58 carries, up from 35. Native runtime stayed within measurement
+variation of R70 at 1.41–1.43× equally profiled Clang.
+
+[R70 register residency at joins](docs/LLVM.md#split-spills-at-hot-joins) (#150)
+carried 35 spilled values through profiled SQLite joins and filled 44
+locally. The [native results](benchmarks/meaning/README.md#r70-register-residency-at-joins)
+show no clear runtime change from R69. SQLite still took 1.45× the time
+of equally profiled Clang on x86-64.
+
+[R69 profile-guided layout](docs/LLVM.md#separate-hot-and-cold-blocks) (#150)
+uses branch weights for trace placement and register allocation. The
+[SQLite benchmark](benchmarks/meaning/README.md#r69-profile-guided-block-layout)
+measured 10–15% less native runtime than R68 using the same training
+profile. R69 still took 1.35–1.45× Clang's time. Without branch profiles,
+smaller x86-64 instructions reduced text by 4% with no clear speedup.
+
+[R68 SQLite function swaps](benchmarks/meaning/README.md#r68-sqlite-function-swaps) (#150)
+identified sqlite3VdbeExec as the largest of seven tested contributors.
+Replacing its body with Clang's reduced median paired time by 10.5–13.2%
+in the split build. The benchmark also checks two placements of the same
+body and optionally simulates instruction caches.
+
+[R67 dispatch allocation](docs/LLVM.md#keep-dispatch-inputs-in-registers) (#150)
+keeps SQLite's opcode and instruction counter in registers across dispatch.
+The [x86-64 trace](benchmarks/meaning/README.md#r67-sqlite-dispatch-profile)
+estimates 20.9% fewer stack accesses in sqlite3VdbeExec than R66.
+The interpreter still uses nearly three times as many as Clang.
+
+[R66 memory operands](docs/LLVM.md#fold-memory-comparisons-and-carry-spills) (#150)
+folds x86-64 comparisons against byte literals and keeps private spills
+in registers across pairs of blocks on all three targets. The
+[SQLite comparison](benchmarks/meaning/README.md#r66-sqlite-memory-operands)
+shows 2.2% less x86-64 text. Native runtime remained about 1.47× Clang's.
+
+[R65 scalar FP selection](docs/LLVM.md#derive-binary-fp-forms) (#150)
+derives 24 arithmetic forms from Fiat meanings. All three targets still
+emit every function in the binary64 SQLite build. The [paired comparison](benchmarks/meaning/README.md#r65-sqlite-comparison)
+measured 8.7% less x86-64 text and a median runtime ratio of 0.97
+against R64. Native runtime was 1.44× Clang's.
+
+[R64 standalone SQLite](benchmarks/meaning/README.md#r64-standalone-sqlite) (#150)
+emits every SQLite function from a binary64 build of 3.46.1 on x86-64,
+AArch64 and RV64 LP64D. The same in-memory SQL workload passed on each.
+On x86-64 the backend took 722 ms against Clang's 12.76 s. Native execution
+took 1.30× Clang's time and object text occupied 1.93× as many bytes.
+
+[R63 mixed SQLite](benchmarks/meaning/README.md#r63-mixed-sqlite) (#150) runs
+SQLite 3.46.1 on x86-64, AArch64 and RV64. Fiat emits 92.7–93.0% of the
+functions. Clang supplies the rest, including the SQL interpreter. On
+x86-64 the mixed build took 5.67 s including partitioning against 10.74 s
+for Clang from bitcode. The longer native run took 1.35× Clang's time.
+
+[R62 destructive chains](docs/LLVM.md#reuse-a-result-register-across-a-chain) (#150) adds the opt-in `--joint=chains` mode. It assigns single-use producers to the final result register and loads missing operands directly there when safe. In the three [Zstandard matchers](benchmarks/meaning/README.md#r62-destructive-chains), register MOVQs fell from 299 to 236 with 276 stack references in both builds. Timings favor keeping the existing default.
+
+[R61 shift counts](docs/LLVM.md#keep-repeated-shift-counts-in-a-fixed-register) (#150) derives the x86-64 count register from shift meanings and allocates repeated counts there across compatible live ranges. The three [Zstandard matchers](benchmarks/meaning/README.md#r61-fixed-register-shift-counts) dropped from 1722 to 1673 instructions. Register MOVQs rose by one.
+
+[R60 scalar storage](docs/LLVM.md#share-scalar-storage-across-casts) (#150) traces lossless casts through calls and phi edges. The [three x86-64 Zstandard matchers](benchmarks/meaning/README.md#r60-shared-scalar-storage) dropped from 1811 to 1722 instructions and from 350 to 329 stack references.
+
+[R59 prefetch cleanup](docs/LLVM.md#discard-private-prefetch-inputs) (#150) removes dead address chains and sends full-width arguments and select results directly to their assigned locations. The three x86-64 Zstandard row matchers [shrank from 1946 to 1811 instructions](benchmarks/meaning/README.md#r59-prefetch-inputs-and-register-transfers). Clang emits 1199.
+
+[R58 mask allocation](docs/LLVM.md#allocate-registers-across-byte-masks) (#150) keeps scalar values in registers across inline masks and non-emitting intrinsics. The [Zstandard profile](benchmarks/meaning/README.md#r58-register-allocation-across-byte-masks) shows fewer stack references and 60 reused broadcasts across 105 x86-64 mask sites. Runtime improvements vary by row width.
+
+[R57 SIMD byte masks](docs/LLVM.md#lower-simd-byte-masks) (#150) raises Zstandard 1.5.7 coverage with the original R55 flags to 84 of 84 objects. [The benchmark](benchmarks/meaning/README.md#r57-simd-byte-masks) also forces 16-, 32- and 64-byte row matching and compares the compressed frames with Clang. General SIMD operations remain unsupported.
+
+[R56 Zstandard](benchmarks/meaning/README.md#r56-zstandard) (#150) compiles the scalar library and both simple examples on x86-64, AArch64 and RV64. All 21 input and target combinations matched Clang and cross-decoded byte for byte. [Aggregate ABI support](docs/LLVM.md#pass-integer-aggregates-between-functions) covers a limited Linux subset.
+
+[R55 whole-program CoreMark](benchmarks/meaning/README.md#r55-whole-program-coremark) (#150) validates both standard seed sets on x86-64, AArch64 and RV64 with all six translation units emitted by Fiat. [Scalar intrinsic support](docs/LLVM.md#lower-scalar-llvm-intrinsics) raises Zstd object coverage to 58 of 84 target-module pairs.
+
+[R54 joint selection and allocation](docs/LLVM.md#learn-instruction-and-register-choices-together) (#150) adds an opt-in x86-64 policy trained on 1,190 compiler-generated expressions. The [evaluation](benchmarks/meaning/README.md#r54-joint-selection-and-allocation) checks 635 held-out SQLite expressions and full codec modules.
+
+[R53 offline calibration](docs/LLVM.md#calibrate-schedule-selection-offline) (#150) adds an opt-in x86-64 schedule filter. The [held-out measurements](benchmarks/meaning/README.md#r53-offline-schedule-calibration) favored the default scheduler by 0.16% on generated loops.
+
+[R52 loop scheduling](docs/LLVM.md#schedule-integer-operations-inside-loops) (#150) compares dependency and pressure priorities before x86-64 allocation. Six windows changed across three codec functions. The [measurements](benchmarks/meaning/README.md#r52-loop-scheduling) include a dictionary and stored-block driver.
+
+[R51 synchronized pointer advances](docs/LLVM.md#share-synchronized-pointer-advances) (#150) shares one update across two input streams on x86-64 and AArch64. Guard-page tests exercise early exits on all three targets. The [codec report](benchmarks/meaning/README.md#r51-synchronized-pointer-advances) separates the LZ4 loop trace from native timings.
+
+[R50 loop decomposition](docs/LLVM.md#combine-interacting-loop-recurrences) (#150) discovers two to four interacting values in a single-block loop from generated arithmetic laws. It replaces R49's fixed shapes. The [timings](benchmarks/meaning/README.md#r50-loop-decomposition-grammar) include compression and decompression separately.
+
+[R49 interacting recurrences](docs/LLVM.md#combine-interacting-loop-recurrences) (#150) uses solver-checked block summaries and a register pressure estimate on x86-64, AArch64 and RV64. The [codec report](benchmarks/meaning/README.md#r49-interacting-recurrences) separates Adler-32 from whole zlib round trips.
+
+[R48 loop-carried arithmetic](docs/LLVM.md#shorten-loop-carried-arithmetic) (#150) uses proven operand regroupings and x86-64 costs to shorten accumulator dependencies. The [codec report](benchmarks/meaning/README.md#r48-loop-carried-arithmetic) includes an isolated Adler-32 benchmark.
+
+[R47 local register reuse](docs/LLVM.md#reuse-registers-inside-loop-blocks) (#150) derives legal x86-64 operand ties offline and reuses registers for short intervals inside loops. [Codec traces](benchmarks/meaning/README.md#r47-local-register-reuse) show fewer copies, with no consistent native speedup over R46.
+
+[R46 loop residency](docs/LLVM.md#split-a-live-range-around-a-dependent-load) (#150) keeps selected x86-64 inputs in RAX across loop iterations. The [codec results](benchmarks/meaning/README.md#r46-loop-residency) include the remaining stack traffic. Other ISAs retain their existing allocation policy.
+
+[R45 scalar code generation](docs/LLVM.md#lower-scalar-funnel-shifts-and-x86-operands) (#150) adds constant-count funnel shifts and x86-64 operand forms. All seven bzip2 1.0.8 library modules build with `BZ_NO_STDIO`. [Measurements](benchmarks/meaning/README.md#r45-scalar-code-generation-and-bzip2) cover three codecs. Stack traffic and bzip2 code size remain high. Native AArch64 timing is open.
+
+[R44 caller bounds](docs/LLVM.md#infer-bounds-from-callers) (#150) propagates readable extents to local helpers for up to four call edges. The x86-64 allocator scores dependencies before choosing XMM or stack storage. [Results](benchmarks/meaning/README.md#r44-caller-bounds-and-spill-costs) include the GPR priority experiment.
+
+[R43 loop bounds and register pressure](docs/LLVM.md#bound-a-loop-scan) (#150) checks both pointer recurrences against known extents. On x86-64 the allocator can keep invariant spills in spare XMM registers and compare stack operands directly. [Codec measurements](benchmarks/meaning/README.md#r43-loop-bounds-and-register-pressure) cover the default contract.
+
+[R42 wide comparisons](docs/LLVM.md#compare-byte-sequences) (#150) uses generated word tests for bounded byte sequences and reuses x86-64 mismatch arithmetic. Widening loops without object bounds requires the explicit `--page-reads` memory contract. [Codec results](benchmarks/meaning/README.md#r42-wide-comparisons) separate the two modes.
+
+[R41 loop tests and register pairs](docs/LLVM.md#decompose-loop-tests) (#150) generates four Boolean branch plans and six guarded counter tests. [Codec results](benchmarks/meaning/README.md#r41-loop-tests-and-register-pairs) show 52.9–71.9 ms batches. Pinned native LZ4 and zlib improved by 5.2% and 7.1% over R40. Both missed 1.10× Clang and both regressed under RV64 QEMU.
+
+[R40 loop allocation and layout](docs/LLVM.md#allocate-and-lay-out-loops) (#150) reduces stack traffic and taken branches in two [traced loop regions](benchmarks/meaning/README.md#r40-loop-allocation-and-layout). All three batch medians stayed below 100 ms. The longer pinned native run took 1.34× Clang on LZ4 and 1.24× on zlib. The short run showed an LZ4 regression on all targets.
+
+[R39 memory operands](docs/LLVM.md#select-memory-operands) (#150) selects 11 proved operand orders and shares a bounded batch queue between two workers. [Codec medians](benchmarks/meaning/README.md#r39-memory-operands) were 48.5–73.4 ms per batch. Both native codecs missed the 1.20× Clang target. Native LZ4 took 6% less time than R38 and zlib took 1.1% longer.
+
+[R38 loop and memory rewrites](docs/LLVM.md#reuse-addresses-and-memory) (#150) run before scalar ELF allocation. [Paired native medians](benchmarks/meaning/README.md#r38-loop-and-memory-rewrites) fell 2.7% on LZ4 and 1.6% on zlib. Both still exceed 1.30× Clang. RV64 missed the 100 ms batch target.
+
+[R37 strength reduction](docs/LLVM.md#discover-strength-reductions) (#150) generates 109 unsigned quotient programs and four index forms offline. [Codec measurements](benchmarks/meaning/README.md#r37-constant-division-and-addresses) show sub-100 ms median batches with two concurrent modules. The paired native run improved LZ4 by 32% and slowed zlib by 1.7%. Both missed the 1.30× Clang runtime target.
+
+[R36 scalar ELF emission](docs/LLVM.md#compile-a-scalar-module-to-elf) (#150) uses block-level liveness, weighted register allocation and parallel phi moves. [LZ4 and zlib measurements](benchmarks/meaning/README.md#r36-loop-aware-allocation) cover x86-64, AArch64 and RV64. All three targets compiled the 14-module batch in under 100 ms at the median. Both native codecs missed the 1.30× Clang runtime target.
+
+[LLVM 23.1.8 bitcode](docs/LLVM.md) (#150) has generated record forms for all 67 serialized instruction IDs. R32 checks 29 typed rules, 11 portable binary covers and byte-exact module round-trips with `make llvmcheck`. R33 adds [resolved meanings](docs/LLVM.md#resolved-meanings) for the remaining 47 IDs. Each ID has at least one execution profile. Full LLVM type, memory and runtime semantics remain outside this profile.
+
+[Register result graphs](docs/FUNCTIONS.md#compiling-register-results-across-isas) (#150) compile through `fiatm synth --dag` and the C library. [R31](benchmarks/meaning/README.md#r31-guarded-results) found a common result binding on all three targets for 215 of 231 extracted forms (937 in the integer inventory). Seventeen families accept late-bound immediates. Flags, memory and traps remain outside the graph contract.
+
+[Native meaning builders](docs/MEANING_API.md) (#150) let callers compose and inspect programs in C, C++, Python, Rust and TypeScript. All five can [compile in process](docs/MEANING_API.md#direct-machine-code) through the optional C backend. Evaluation still goes through the text interpreter.
+
+[Induced rules](docs/FUNCTIONS.md#discovering-rules-for-conditional-steps) (#150) cover literal chains and conditional steps that stabilize after one update. [R25](benchmarks/meaning/README.md#r25-induced-rules) measured 1.033× Clang on three new x64 programs and 1.312× on the R24 holdouts. Zig regressed despite a shorter encoding.
+
+[Recurrence factoring](docs/FUNCTIONS.md#factoring-a-recurrence) (#150) moves a conditional inside a shared operation and can pair steps in bounded loops. [R24](benchmarks/meaning/README.md#r24-factoring-and-pairing) measured 1.046× Clang on three earlier x64 loops and 1.298× on three fresh loops. The largest new gap is bounce.
+
+[Pure helper inlining](docs/FUNCTIONS.md#pure-helpers-and-countdown-loops) (#150) covers unary diamonds and independent countdowns. The [R23 measurements](benchmarks/meaning/README.md#r23-pure-helpers-in-loops) put native x64 at 1.015× Clang on the R22 holdouts and 1.366× on three new loops. General CFG inlining remains open.
+
+[Bounded call expansion](docs/FUNCTIONS.md#call-optimization) (#150) uses target costs, live intervals and actual encoded sizes. The [R22 comparison](benchmarks/meaning/README.md#r22-bounded-inlining) measures all four policy combinations. Native x64 speed mode took 1.051× Clang on the original four kernels and 1.949× on three held-out programs. Branching helpers inside loops were the largest R22 gap.
+
+[Direct scalar calls](docs/FUNCTIONS.md#direct-scalar-calls) (#150) work in closed modules on x64, AArch64 and RV64IM. The interpreter and five ports share the syntax and execution limits. The C tool emits a linked code image. [R21 measurements](benchmarks/meaning/README.md#r21-direct-scalar-calls) cover nested calls, live values, argument permutations, long displacements and four kernels. External and buffer calls remain open.
+
+[Two-buffer maps](docs/FUNCTIONS.md#two-buffer-maps) (#150) implement copy, overlap-safe move and bitwise updates over equal-length byte ranges. The reference and all five host interpreters support the new return form. [Native x64 measurements](benchmarks/meaning/README.md#r20-two-buffer-maps) cover 415 size and address combinations against freestanding Clang loops. Independent lengths and arbitrary pointer arithmetic remain unsupported.
+
+[Ordered updates](docs/FUNCTIONS.md#ordered-coupled-updates) (#150) now handle eight coupled recurrences on three targets. The [fresh 24-program suite](benchmarks/meaning/README.md#r19-ordered-recurrence-discovery) improved from 3.068× to 1.256× Clang time on x64. The 1.05× target remains open on that set.
+
+[Partitioned updates](docs/FUNCTIONS.md#partitioning-two-updates) (#150) use a generated table of legal exchanges. Nine of 16 held-out loops changed on all targets. [Measured native x64 runtime](benchmarks/meaning/README.md#r18-learning-which-loop-updates-can-be-separated) fell from 2.255× to 1.081× Clang on the 24 held-out programs, missing 1.05×.
+
+[Bounded reductions](docs/FUNCTIONS.md#bounded-reductions) (#150) replace five types of terminal countdown loops. The [20-function measurements](benchmarks/meaning/README.md#r17-text-to-bytes-and-bounded-reductions) include parsing. Median warm compilation took 426–463 ns per scalar function across the three targets. Large streaming functions still take microseconds.
+
+[Bounded ranking](benchmarks/meaning/README.md#r16-bounded-ranking-and-scalar-emission) (#150) selects verified alternatives using precomputed rank tables and a dependency scan. Median emission from parsed input fell below 100 ns for each target on the 20-function suite. Compiling from text and native scalar runtime remain separate costs.
+
+[Function ranking](docs/FUNCTIONS.md#ranking-a-function) (#150) uses generated latency and micro-op weights after allocation. The first alternatives cover small constant multiplications. The [measurements](benchmarks/meaning/README.md) include code size, emission time and native runtime limitations.
+
+[Byte buffers](docs/FUNCTIONS.md#byte-buffers) (#150) compile through `fiatm synth --target` on x64, AArch64 and RV64IM. The reference and five ports accept the same guarded cursor operations. [XXH64 and in-place XOR](benchmarks/meaning/README.md) run directly on native x64 and under QEMU for AArch64 and RV64IM. The caller supplies a valid range. Unaligned accesses require target support. The scalar cursor form still supports a single range.
+
+[Register selection and fusion](docs/FUNCTIONS.md#register-selection-and-fusion) (#150) adds terminal conditional choices on x64 and AArch64, AArch64 arithmetic fusion and paired x64 shifts. The [benchmark](benchmarks/meaning/README.md) executes 17 functions per target plus a native fixed-key XXH64 comparison. The x64 pressure example no longer spills. Loop elimination and general memory-using functions remain outside this selector.
+
+[Immediate and branch selection](benchmarks/meaning/README.md) (#150) uses 827 checked operator/constant matches and 18 comparison branches in `fiatm synth --target`. Across five examples, x64 shrank from 334 to 204 bytes, AArch64 from 208 to 172, and RV64IM from 216 to 180. Emission took 89–100 ns per function by target median. The native x64 code still took 1.56× Clang's time.
+
+[Whole-function synthesis](docs/FUNCTIONS.md) (#150) compiles bounded-source unsigned integer leaves with branches and loops through `fiatm synth --target`. All five host ports interpret the language. The reference and ports passed 82 shared cases. On x64, AArch64 and RV64IM, emitted functions passed 10,000 seeded programs, four boundary programs and 5,120 comparisons with Clang per ISA. The [benchmark](benchmarks/meaning/run.py) covers five named examples. Calls, user memory and whole-function proofs remain open.
+
+[Direct register allocation](spikes/select/alloc/fused/README.md) (#150) emitted all 8,953 i64 slices at 291–339 ns per slice on first traversal, including allocation. Functions still write every SSA slot. The [next experiments](spikes/select/alloc/fused/ROADMAP.md) start with the whole-function ABI.
+
+[First-use emission](spikes/select/alloc/emit/README.md) (#150) emits executable i64 slices for all 22,259 R8 operations. Size, cost and hybrid modes average 127–193 ns/block on first traversal. LLVM allocation is measured separately. Cost-only selection added 448 bytes on x64 compared with the unpriced control.
+
+[Immediate and DAG experiment](spikes/select/alloc/dag/README.md) (#150) covers 22,259 numbered i64 operations with late constant binding. Warm planning averages 107–180 ns per eligible block. Checking new constants still costs 0.42–1.38 seconds per target on the benchmark corpus.
+
+[Multi-instruction selection](spikes/select/alloc/multi/README.md) (#150) discovers and checks two- and three-instruction sequences for i64 trees. It leaves uncovered operations to LLVM.
+
+The [allocation experiment](spikes/select/alloc/README.md) (#150) learns register templates for arithmetic and bitwise trees. It compares code after LLVM register allocation on three targets.
+
+[Selection by meaning](spikes/select/README.md) (#150) now has a block experiment for RV64, A64 and x64. It handles adjacent i64 shifts and bitwise operations with literal operands. LLVM handles the rest.
+
 AArch64 ADD, SUB and CMP preserve an x17 source for shifted immediates. Other constants requiring x17 as scratch are rejected when x17 is the source (#197). Explicit `lsl 12` immediate forms let the decoder recover these instructions (#199). Wide memory accesses reject x16 bases and integer stores from x16 before materializing the address (#198).
 
 The mutation checks stage deliberately broken libraries under `build/` so parallel site builds cannot publish them in the rule catalog or playground (#192).

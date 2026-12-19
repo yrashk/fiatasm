@@ -1,0 +1,17 @@
+module
+meaning stridepick_step(x:u64) -> u64
+    if x < 256
+        t = x * 5
+        return t - 333
+    end
+    return x + 783
+end
+---
+meaning stridepick(x:u64, n:u64) -> u64
+    n = n & 15
+    while n
+        x = call stridepick_step(x)
+        n = n - 1
+    end
+    return x
+end

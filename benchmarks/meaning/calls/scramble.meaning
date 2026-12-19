@@ -1,0 +1,18 @@
+module
+meaning scramble_step(x:u64) -> u64
+    flag = x & 8
+    if flag
+        t = x << 3
+        return t ^ 101
+    end
+    return x << 3
+end
+---
+meaning scramble(x:u64, n:u64) -> u64
+    n = n & 15
+    while n
+        x = call scramble_step(x)
+        n = n - 1
+    end
+    return x
+end

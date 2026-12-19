@@ -1,0 +1,3 @@
+meaning move(d: bytes, s: bytes, n: u64) -> bytes
+    map d = s
+end

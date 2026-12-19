@@ -1,0 +1,4 @@
+rv64.andn.reg.reg.reg 0 1
+x64.add.reg.reg 3 2
+a64.asrv.reg.reg.reg 4 1
+rv64.mul.reg.reg.reg 5 3

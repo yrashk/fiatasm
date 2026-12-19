@@ -1,0 +1,10 @@
+meaning pressure(a:u64,b:u64,c:u64,d:u64,e:u64,f:u64) -> u64
+    p = a + b
+    q = c - d
+    r = e ^ f
+    s = p * q
+    t = s + r
+    u = t & b
+    v = u / d
+    return v + c
+end

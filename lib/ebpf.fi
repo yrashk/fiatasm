@@ -11,6 +11,10 @@
 
 include "types.fi"
 
+; Scalar register forms count one VM instruction per slot. This cost
+; measures interpreter work in slots, independent of any particular JIT.
+state reg[11]
+
 let r0  : reg = 0
 let r1  : reg = 1
 let r2  : reg = 2
@@ -74,10 +78,12 @@ end
 @given a0, b0, mem
 @when add r0, -7
 @ensure result("add_imm", 64)
+@cost 1
 rule add d:reg, v
     bpf.require_imm v
     bpf.insn 0x07, d, 0, 0, v
 end
+means d = d + sext(32, v)
 @from "RFC 9669, §4.1 Arithmetic Instructions (ADD64 reg: 0x0F)"
 @property fields_add_reg bytes
 @given rd:u8, rs:u8
@@ -95,7 +101,9 @@ end
 @given a0, b0, mem
 @when add r0, r1
 @ensure result("add_reg", 64)
+@cost 1
 rule add d:reg, s:reg => bpf.insn 0x0F, d, s, 0, 0
+means d = d + s
 
 @from "RFC 9669, §4.1 Arithmetic Instructions (SUB64 imm: 0x17)"
 @property sub bytes
@@ -108,10 +116,12 @@ rule add d:reg, s:reg => bpf.insn 0x0F, d, s, 0, 0
 @given a0, b0, mem
 @when sub r0, -7
 @ensure result("sub_imm", 64)
+@cost 1
 rule sub d:reg, v
     bpf.require_imm v
     bpf.insn 0x17, d, 0, 0, v
 end
+means d = d - sext(32, v)
 @from "RFC 9669, §4.1 Arithmetic Instructions (SUB64 reg: 0x1F)"
 @property fields_sub_reg bytes
 @given rd:u8, rs:u8
@@ -129,7 +139,9 @@ end
 @given a0, b0, mem
 @when sub r0, r1
 @ensure result("sub_reg", 64)
+@cost 1
 rule sub d:reg, s:reg => bpf.insn 0x1F, d, s, 0, 0
+means d = d - s
 
 @from "RFC 9669, §4.1 Arithmetic Instructions (MUL64 imm: 0x27)"
 @property mul bytes
@@ -142,10 +154,12 @@ rule sub d:reg, s:reg => bpf.insn 0x1F, d, s, 0, 0
 @given a0, b0, mem
 @when mul r0, -7
 @ensure result("mul_imm", 64)
+@cost 1
 rule mul d:reg, v
     bpf.require_imm v
     bpf.insn 0x27, d, 0, 0, v
 end
+means d = d * sext(32, v)
 @from "RFC 9669, §4.1 Arithmetic Instructions (MUL64 reg: 0x2F)"
 @property fields_mul_reg bytes
 @given rd:u8, rs:u8
@@ -163,7 +177,9 @@ end
 @given a0, b0, mem
 @when mul r0, r1
 @ensure result("mul_reg", 64)
+@cost 1
 rule mul d:reg, s:reg => bpf.insn 0x2F, d, s, 0, 0
+means d = d * s
 
 @from "RFC 9669, §4.1 Arithmetic Instructions (DIV64 imm: 0x37)"
 @property div bytes
@@ -210,10 +226,12 @@ rule div d:reg, s:reg => bpf.insn 0x3F, d, s, 0, 0
 @given a0, b0, mem
 @when or r0, -7
 @ensure result("or_imm", 64)
+@cost 1
 rule or d:reg, v
     bpf.require_imm v
     bpf.insn 0x47, d, 0, 0, v
 end
+means d = d | sext(32, v)
 @from "RFC 9669, §4.1 Arithmetic Instructions (OR64 reg: 0x4F)"
 @property fields_or_reg bytes
 @given rd:u8, rs:u8
@@ -231,7 +249,9 @@ end
 @given a0, b0, mem
 @when or r0, r1
 @ensure result("or_reg", 64)
+@cost 1
 rule or d:reg, s:reg => bpf.insn 0x4F, d, s, 0, 0
+means d = d | s
 
 @from "RFC 9669, §4.1 Arithmetic Instructions (AND64 imm: 0x57)"
 @property and bytes
@@ -244,10 +264,12 @@ rule or d:reg, s:reg => bpf.insn 0x4F, d, s, 0, 0
 @given a0, b0, mem
 @when and r0, -7
 @ensure result("and_imm", 64)
+@cost 1
 rule and d:reg, v
     bpf.require_imm v
     bpf.insn 0x57, d, 0, 0, v
 end
+means d = d & sext(32, v)
 @from "RFC 9669, §4.1 Arithmetic Instructions (AND64 reg: 0x5F)"
 @property fields_and_reg bytes
 @given rd:u8, rs:u8
@@ -265,7 +287,9 @@ end
 @given a0, b0, mem
 @when and r0, r1
 @ensure result("and_reg", 64)
+@cost 1
 rule and d:reg, s:reg => bpf.insn 0x5F, d, s, 0, 0
+means d = d & s
 
 @from "RFC 9669, §4.1 Arithmetic Instructions (LSH64 imm: 0x67)"
 @property lsh bytes
@@ -278,10 +302,12 @@ rule and d:reg, s:reg => bpf.insn 0x5F, d, s, 0, 0
 @given a0, b0, mem
 @when lsh r0, 7
 @ensure result("lsh_imm", 64)
+@cost 1
 rule lsh d:reg, v
     bpf.require_imm v
     bpf.insn 0x67, d, 0, 0, v
 end
+means d = d << (v & 63)
 @from "RFC 9669, §4.1 Arithmetic Instructions (LSH64 reg: 0x6F)"
 @property fields_lsh_reg bytes
 @given rd:u8, rs:u8
@@ -299,7 +325,9 @@ end
 @given a0, b0, mem
 @when lsh r0, r1
 @ensure result("lsh_reg", 64)
+@cost 1
 rule lsh d:reg, s:reg => bpf.insn 0x6F, d, s, 0, 0
+means d = d << (s & 63)
 
 @from "RFC 9669, §4.1 Arithmetic Instructions (RSH64 imm: 0x77)"
 @property rsh bytes
@@ -333,7 +361,9 @@ end
 @given a0, b0, mem
 @when rsh r0, r1
 @ensure result("rsh_reg", 64)
+@cost 1
 rule rsh d:reg, s:reg => bpf.insn 0x7F, d, s, 0, 0
+means d = lshr(d, s & 63)
 
 @from "RFC 9669, §4.1 Arithmetic Instructions (NEG64: 0x87)"
 @property fields_neg bytes
@@ -397,10 +427,12 @@ rule mod d:reg, s:reg => bpf.insn 0x9F, d, s, 0, 0
 @given a0, b0, mem
 @when xor r0, -7
 @ensure result("xor_imm", 64)
+@cost 1
 rule xor d:reg, v
     bpf.require_imm v
     bpf.insn 0xA7, d, 0, 0, v
 end
+means d = d ^ sext(32, v)
 @from "RFC 9669, §4.1 Arithmetic Instructions (XOR64 reg: 0xAF)"
 @property fields_xor_reg bytes
 @given rd:u8, rs:u8
@@ -418,7 +450,9 @@ end
 @given a0, b0, mem
 @when xor r0, r1
 @ensure result("xor_reg", 64)
+@cost 1
 rule xor d:reg, s:reg => bpf.insn 0xAF, d, s, 0, 0
+means d = d ^ s
 
 @from "RFC 9669, §4.1 Arithmetic Instructions (MOV64 imm: 0xB7)"
 @property mov bytes
@@ -431,10 +465,12 @@ rule xor d:reg, s:reg => bpf.insn 0xAF, d, s, 0, 0
 @given a0, b0, mem
 @when mov r0, -7
 @ensure result("mov_imm", 64)
+@cost 1
 rule mov d:reg, v
     bpf.require_imm v
     bpf.insn 0xB7, d, 0, 0, v
 end
+means d = sext(32, v)
 @from "RFC 9669, §4.1 Arithmetic Instructions (MOV64 reg: 0xBF)"
 @property fields_mov_reg bytes
 @given rd:u8, rs:u8
@@ -452,7 +488,9 @@ end
 @given a0, b0, mem
 @when mov r0, r1
 @ensure result("mov_reg", 64)
+@cost 1
 rule mov d:reg, s:reg => bpf.insn 0xBF, d, s, 0, 0
+means d = s
 
 @from "RFC 9669, §4.1 Arithmetic Instructions (ARSH64 imm: 0xC7)"
 @property arsh bytes
@@ -486,7 +524,9 @@ end
 @given a0, b0, mem
 @when arsh r0, r1
 @ensure result("arsh_reg", 64)
+@cost 1
 rule arsh d:reg, s:reg => bpf.insn 0xCF, d, s, 0, 0
+means d = d >> (s & 63)
 
 ; ---- 32-bit ALU (BPF_ALU = 0x04) ----
 
@@ -617,6 +657,7 @@ rule mov32 d:reg, s:reg => bpf.insn 0xBC, d, s, 0, 0
 @given a0, b0, mem
 @when lddw r0, 0x76543210fedcba98
 @ensure result("lddw", 64)
+@cost 2
 rule lddw d:reg, v
     bpf.require_imm v
     emit 1, 0x18, d
@@ -626,6 +667,7 @@ rule lddw d:reg, v
     emit 2, 0
     emit 4, (v >> 32) & 0xFFFFFFFF
 end
+means d = v
 
 @from "RFC 9669, §5.1 Regular Load and Store Operations (LDXB: 0x71)"
 @property fields_ldxb bytes
@@ -707,10 +749,12 @@ end
 @given a0, b0, mem
 @when ldxdw r0, [r10 + -8]
 @ensure result("ldxdw", 64)
+@cost 1
 rule ldxdw d:reg, [b:reg + o]
     bpf.require_imm o
     bpf.insn 0x79, d, b, o, 0
 end
+means d = load(8, b + o)
 
 @from "RFC 9669, §5.1 Regular Load and Store Operations (STXB: 0x73)"
 @property fields_stxb_reg bytes
@@ -792,10 +836,12 @@ end
 @given a0, b0, mem
 @when stxdw [r10 + -8], r1
 @ensure result("stxdw", 64)
+@cost 1
 rule stxdw [b:reg + o], s:reg
     bpf.require_imm o
     bpf.insn 0x7B, b, s, o, 0
 end
+means store(8, b + o, s)
 
 ; ---- Jumps, calls, and exit (offsets in 8-byte instruction units from next insn) ----
 
@@ -864,9 +910,15 @@ end
 @given a0, b0, mem
 @when jeq r0, r1, $ + 16
 @ensure result("jeq_reg", 64)
+@cost 1
 rule jeq  d:reg, s:reg, t
     bpf.require_imm t
     bpf.jcc 0x1D, d, s, 0, t
+end
+means
+    if d == s
+        pc = t
+    end
 end
 @from "RFC 9669, §4.3 Jump Instructions (JGT imm: 0x25)"
 @property fields_jgt bytes
@@ -905,9 +957,15 @@ end
 @given a0, b0, mem
 @when jgt r0, r1, $ + 16
 @ensure result("jgt_reg", 64)
+@cost 1
 rule jgt  d:reg, s:reg, t
     bpf.require_imm t
     bpf.jcc 0x2D, d, s, 0, t
+end
+means
+    if ult(s, d)
+        pc = t
+    end
 end
 @from "RFC 9669, §4.3 Jump Instructions (JGE imm: 0x35)"
 @property fields_jge bytes
@@ -946,9 +1004,15 @@ end
 @given a0, b0, mem
 @when jge r0, r1, $ + 16
 @ensure result("jge_reg", 64)
+@cost 1
 rule jge  d:reg, s:reg, t
     bpf.require_imm t
     bpf.jcc 0x3D, d, s, 0, t
+end
+means
+    if ule(s, d)
+        pc = t
+    end
 end
 @from "RFC 9669, §4.3 Jump Instructions (JNE imm: 0x55)"
 @property fields_jne bytes
@@ -987,9 +1051,15 @@ end
 @given a0, b0, mem
 @when jne r0, r1, $ + 16
 @ensure result("jne_reg", 64)
+@cost 1
 rule jne  d:reg, s:reg, t
     bpf.require_imm t
     bpf.jcc 0x5D, d, s, 0, t
+end
+means
+    if d != s
+        pc = t
+    end
 end
 @from "RFC 9669, §4.3 Jump Instructions (JSGT imm: 0x65)"
 @property fields_jsgt bytes
@@ -1028,9 +1098,15 @@ end
 @given a0, b0, mem
 @when jsgt r0, r1, $ + 16
 @ensure result("jsgt_reg", 64)
+@cost 1
 rule jsgt d:reg, s:reg, t
     bpf.require_imm t
     bpf.jcc 0x6D, d, s, 0, t
+end
+means
+    if s < d
+        pc = t
+    end
 end
 @from "RFC 9669, §4.3 Jump Instructions (JLT imm: 0xA5)"
 @property fields_jlt bytes
@@ -1069,9 +1145,15 @@ end
 @given a0, b0, mem
 @when jlt r0, r1, $ + 16
 @ensure result("jlt_reg", 64)
+@cost 1
 rule jlt  d:reg, s:reg, t
     bpf.require_imm t
     bpf.jcc 0xAD, d, s, 0, t
+end
+means
+    if ult(d, s)
+        pc = t
+    end
 end
 @from "RFC 9669, §4.3 Jump Instructions (JLE imm: 0xB5)"
 @property fields_jle bytes
@@ -1110,9 +1192,15 @@ end
 @given a0, b0, mem
 @when jle r0, r1, $ + 16
 @ensure result("jle_reg", 64)
+@cost 1
 rule jle  d:reg, s:reg, t
     bpf.require_imm t
     bpf.jcc 0xBD, d, s, 0, t
+end
+means
+    if ule(d, s)
+        pc = t
+    end
 end
 
 @from "RFC 9669, §4.3 Jump Instructions (CALL helper: 0x85)"

@@ -1,0 +1,3 @@
+meaning parity(d: bytes, s: bytes, n: u64) -> bytes
+    map d = d ^ s
+end

@@ -24,6 +24,10 @@ fn main() {
 
 fn run() -> i32 {
     let argv = fiat::genrun::args();
+    if argv.len() > 1 && argv[1] == b"--eval-meaning" {
+        let args: Vec<_> = argv[2..].iter().map(|a| String::from_utf8_lossy(a).into_owned()).collect();
+        return fiat::function::main(&args);
+    }
     if argv.len() > 1 && argv[1] == b"--meanings" {
         let rest: Vec<String> = argv[2..].iter().map(|a| String::from_utf8_lossy(a).into_owned()).collect();
         return fiat::simulate::main(&rest);

@@ -268,6 +268,33 @@
           "sha256": "9004177fe6a46d1852860d49c24151448b14065b93f48dcb94b0b056b680cffc"
         }
       }
+    },
+    "llvm": {
+      "upstream": "https://github.com/llvm/llvm-project",
+      "revision": "llvmorg-23.1.8",
+      "license": "Apache-2.0 WITH LLVM-exception",
+      "files": {
+        "llvm/LangRef.md": {
+          "bytes": 1127894,
+          "sha256": "d05da7672c07beb53a01d77361b2c1a96f4fbd46aa30893cc40542a8a7c1ab2b"
+        },
+        "llvm/Instruction.def": {
+          "bytes": 8879,
+          "sha256": "558e6587da72368b753b6967024dd1a4b8cddc76655abb4c27763594e842ff93"
+        },
+        "llvm/LLVMBitCodes.h": {
+          "bytes": 34318,
+          "sha256": "1ff13be8120356dbb923b940900809987d9a8aeaeb03780239bfb03fb04237ec"
+        },
+        "llvm/InstrTypes.h": {
+          "bytes": 97882,
+          "sha256": "7eb23b6c8d9b4b15c02089e20839a64a6e5f96a1666d74cbbb9160f0d71ad302"
+        },
+        "llvm/LICENSE.TXT": {
+          "bytes": 15141,
+          "sha256": "8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee"
+        }
+      }
     }
   }
 }

@@ -3,7 +3,7 @@
 # from every src/*.c but genrun.c (the generated-code runner, see fiat-c-gen).
 d=$(dirname "$0")
 b="$d/build/fiat-c"
-if [ ! -x "$b" ] || [ -n "$(find "$d/src" "$d/include" -newer "$b" 2>/dev/null | head -1)" ]; then
+if [ ! -x "$b" ] || [ -n "$(find "$d/../common/meaning.h" "$d/src" "$d/include" -newer "$b" 2>/dev/null | head -1)" ]; then
   mkdir -p "$d/build" && (
     set --
     for f in "$d"/src/*.c; do [ "${f##*/}" = genrun.c ] || set -- "$@" "$f"; done
