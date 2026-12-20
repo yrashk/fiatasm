@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [R164 Reassign multiple neighbors for one register](benchmarks/meaning/README.md#r164-reassign-multiple-neighbors-for-one-register) (#150). A spill can overlap several unrelated short intervals that occupy one register at different times. Reassigning just one of those intervals leaves the register unavailable.
+
 - 2026-12-20. [R163 Follow spill slots through branches](benchmarks/meaning/README.md#r163-follow-spill-slots-through-branches) (#150). Distinguish a register surviving until a read from a value merely having one reader. On the R154 source run, over half a million single-read values crossed a translation boundary. Only 835 reached a read in the next two translations without an intervening write to RAX.
 
 - 2026-12-20. [R162 Infer register width bounds from meanings](benchmarks/meaning/README.md#r162-infer-register-width-bounds-from-meanings) (#150). Check physical representation separately from LLVM type. A truncation can share a register when every discarded bit is already zero, but the proof has to hold on every incoming edge.

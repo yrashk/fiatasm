@@ -11146,3 +11146,51 @@ using the two option sets from R159 and both archived objects as
 paired ratios was 1.0244 [1.0082, 1.0373], within the 5% budget.
 This measures the uninstrumented compiler including process startup,
 verification and object output.
+
+## R164 Reassign multiple neighbors for one register
+
+The local prototype starts with R154 after global assignment.
+Record which registers can be freed at each program point by
+moving an existing assignment to a register available for its
+entire live range. Exclude pinned intervals, incoming arguments
+and registers that would require additional saves. Consider
+loop-defined spills in decreasing allocator priority.
+
+To rescue a spill, intersect the free or movable masks across
+all its live segments. For each proposed register, check every
+overlapping owner again against the current occupancy. Commit
+the moves together only if every owner fits. Owners of the same
+register were already disjoint, so they can share a destination.
+Do not move an owner twice. The search has no eviction chain
+and creates no new spill.
+
+Single restricts the move to one non-phi neighbor with one
+segment and no paired assignment. Group allows multiple such
+neighbors. Wide also admits multi-segment and phi-related
+assignments. The one-neighbor experiment barely affected the
+source trace, so we timed the two group variants.
+
+| Policy | Spills rescued | Assignments moved | Source instructions | Decoder |
+| --- | ---: | ---: | ---: | ---: |
+| R154 | 0 | 0 | 16,357,356 | 4,266,125 |
+| Single | 74 | 74 | 16,357,038 | 4,266,150 |
+| Group | 126 | 278 | 16,278,805 | 4,189,257 |
+| Wide | 191 | 622 | 16,279,110 | 4,189,257 |
+
+The first two numeric columns are static counts over the whole
+38-module build. The last two count executed guest instructions
+on the source input. Group and Wide each matched Clang on
+73,728 generated high-pressure loop executions with variable
+shifts and indexed memory. The R132 checks used 48 trials per
+placement and seeds 164 and 1164.
+
+| Policy | Text bytes | Periodic / R154 | Source / R154 | Build ms |
+| --- | ---: | ---: | ---: | ---: |
+| R154 | 950,090 | 1 | 1 | 327 / 352 |
+| Group | 948,644 | 0.9933 [0.9874, 1.0007] | 0.9998 [0.9931, 1.0043] | 328 / 351 |
+| Wide | 948,639 | 0.9929 [0.9849, 1.0027] | 0.9950 [0.9886, 1.0020] | 339 / 354 |
+
+All intervals included 1. The extra moves in Wide left the
+decoder count unchanged from Group. Keep the simpler allocator
+and measure Group alongside independent changes before drawing
+a conclusion about combined savings.

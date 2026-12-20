@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R164 Reassign multiple neighbors for one register](benchmarks/meaning/README.md#r164-reassign-multiple-neighbors-for-one-register)
+(#150) compares post-allocation reassignment of single and multiple intervals to keep a loop value in a register.
+
 [R163 Follow spill slots through branches](benchmarks/meaning/README.md#r163-follow-spill-slots-through-branches)
 (#150) counts single-read spill slots and their distance across QEMU translations with the new `codec_spills.py --lifetimes` diagnostic.
 
