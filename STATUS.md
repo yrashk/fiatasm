@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R168 Combine the independent loop experiments](benchmarks/meaning/README.md#r168-combine-the-independent-loop-experiments)
+(#150) compares memory updates, width inference, instruction ordering, group reassignment and edge layout in one emitter against R154. The lowest guest count removes 661,322 instructions from a source round trip.
+
 [R167 Model frequently executed paths](benchmarks/meaning/README.md#r167-model-frequently-executed-paths)
 (#150) extracts repeated paths from executed translations and compares their modeled issue pressure with llvm-mca.
 

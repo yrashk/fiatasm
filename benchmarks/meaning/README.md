@@ -11373,3 +11373,53 @@ python3 benchmarks/meaning/path_mca.py "$d/run-natural-1-trace" "$d/blocks.trace
   ZSTD_encodeSequences ZSTD_compressBlock_doubleFast ZSTD_decompressSequences \
   HIST_count_parallel_wksp ZSTD_buildSequencesStatistics
 ```
+
+## R168 Combine the independent loop experiments
+
+Start at R154. Add the R151 indexed memory updates (**M**),
+R162 Short and Word together (**W**), R165 Depth (**D**),
+R164 Group (**G**) and R160 Both (**B**). Check that the
+individual W, D, G and B configurations reproduce their
+separate objects byte for byte. Every native candidate must
+match the Clang streams at all five placements.
+
+### Source round trip
+
+| Options | Guest instructions | Sequence encoder | Sequence decoder | Encoder stack references |
+| --- | ---: | ---: | ---: | ---: |
+| R154 | 16,357,356 | 3,547,178 | 4,266,125 | 1,058,834 |
+| M | 16,027,273 | 3,547,178 | 4,266,125 | 1,058,834 |
+| MW | 15,774,524 | 3,388,372 | 4,266,131 | 1,058,834 |
+| MWD | 15,827,438 | 3,441,302 | 4,266,131 | 820,629 |
+| MWG | 15,696,034 | 3,388,372 | 4,189,263 | 1,058,834 |
+| MWDG | 15,748,956 | 3,441,302 | 4,189,263 | 820,629 |
+| MWDGB | 15,754,357 | 3,441,302 | 4,189,263 | 820,629 |
+
+Adding D to MW reduces stack references in the encoder
+by 238,205 but increases its register copies from 370,622
+to 608,823. Its R167 repeated path goes from 128 instructions,
+132 micro-ops and 22.85 modeled cycles to 130 instructions,
+122 micro-ops and 26.25 modeled cycles.
+
+### Native Zstd
+
+Use R132 with 64 trials per placement and seeds 168 and 1168.
+Times are ratios to R154 at matched addresses. Build times
+are medians of eight rotations per session, periodic / source.
+
+| Options | Text bytes | Periodic | Source | Build ms |
+| --- | ---: | ---: | ---: | ---: |
+| R154 | 950,090 | 1 | 1 | 510 / 375 |
+| M | 949,351 | 1.0043 [0.9889, 1.0219] | 0.9942 [0.9813, 1.0027] | 440 / 374 |
+| MW | 946,575 | 1.0102 [0.9921, 1.0213] | 0.9849 [0.9788, 0.9954] | 448 / 378 |
+| MWD | 946,463 | 1.0061 [0.9912, 1.0169] | 0.9867 [0.9788, 0.9976] | 458 / 379 |
+| MWG | 945,312 | 1.0033 [0.9928, 1.0200] | 0.9857 [0.9758, 0.9955] | 473 / 380 |
+| MWDG | 945,200 | 1.0030 [0.9888, 1.0258] | 0.9899 [0.9787, 1.0030] | 492 / 391 |
+| MWDGB | 945,309 | 1.0096 [0.9860, 1.0266] | 0.9852 [0.9741, 0.9937] | 460 / 382 |
+
+Relative to R130, MW took 0.8475 on periodic and 0.8808 on
+source. Its gain over R154 on source did not carry over to
+periodic data. Every periodic interval against R154 includes
+1. Build times varied substantially, even for the two unchanged
+controls. The short rotations cannot certify a 5% budget.
+Keep these combinations out of the compiler and repeat W alone.

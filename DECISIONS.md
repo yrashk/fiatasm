@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [R168 Combine the independent loop experiments](benchmarks/meaning/README.md#r168-combine-the-independent-loop-experiments) (#150). Use the same binary for nested comparisons. The five changes affect instruction order, register pressure and final layout together. Individual changes in guest count or modeled issue pressure do not establish their combined effect on time.
+
 - 2026-12-20. [R167 Model frequently executed paths](benchmarks/meaning/README.md#r167-model-frequently-executed-paths) (#150). Use path replay to explain where a change might help. Verify with matched native timings before adopting it. The memory-order assumption alone changes the modeled cycles of the R154 encoder by more than a factor of ten.
 
 - 2026-12-20. [R166 Hold out three binary inputs](benchmarks/meaning/README.md#r166-hold-out-three-binary-inputs) (#150). Report each input separately. The periodic and source workloads exercise different proportions of search, bit packing and decompression. A speed target on two inputs does not predict a uniform improvement.
