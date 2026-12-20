@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R179 Certify the tightest unsigned width buckets](benchmarks/meaning/README.md#r179-certify-the-tightest-unsigned-width-buckets)
+(#150) adds an exact mode to the offline R162 search. It certifies 2,820 transfers, tightens 12 multiplication bounds and leaves the codec and SQLite objects unchanged.
+
 [R178 Swap five functions across five inputs](benchmarks/meaning/README.md#r178-swap-five-functions-across-five-inputs)
 (#150) extends the fixed-address comparison to the R154 option sequence and three additional inputs. The match finder and sequence encoder show the strongest repeatable substitution effects.
 

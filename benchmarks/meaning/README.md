@@ -11952,3 +11952,45 @@ These are intervention estimates at two layouts. Swapping all
 five together saved 8.3–14.5% in Fiat. Adding individual ratios
 would ignore interactions and differences in placement.
 Prioritize work that affects the match finder and encoder.
+
+## R179 Certify the tightest unsigned width buckets
+
+R162 could leave a conservative upper bound when a solver budget
+ran out. A separate check using input inequalities verified all
+2,820 previous bounds, including masked machine counts. It also
+ruled out tightness for 11 multiplication entries and left two
+tightness queries unresolved.
+
+The [exact mode](width_transfers.py) checks the common shift
+count representation on defined LLVM inputs and requires the
+masked operation to be total. For other operations require totality
+directly. This is a check on the value model. No claim about
+allocation or memory follows from it.
+
+Project arbitrary inputs onto each bucket by masking. This covers
+every member. Evaluate the same all-ones probe for each transfer.
+Any set bit witnesses a lower bound. Binary search the remaining
+buckets by checking whether the result can be unsigned greater
+than the largest number in the bucket. SAT raises the lower bound,
+UNSAT lowers the upper bound. The zero-width bucket contains just
+zero. The full 64-bit bucket is always sufficient. The search
+does not need an operator-specific bound.
+
+```sh
+PYTHONPATH=tools python3 benchmarks/meaning/width_transfers.py --exact > exact.h
+```
+
+Two runs with Z3 5.5.0 produced identical output. Default mode
+reproduced R162. Exact mode tightened 12 multiplication entries,
+including nine that had returned the full width. In total 2,099
+bounds are narrower than 64 bits. Exactness here is relative to
+the ten widths and a single operation with independent inputs.
+
+The local matcher used both tables on nine kernels multiplying
+masked operands with 15, 16 or 17 bits each. Each kernel observes
+the full product and its low word after zero extension. Exact
+mode shared four truncations, up from zero. Both builds matched
+Clang on all 73,728 inputs. Short, Short with Word and Deep gave
+identical objects across tables on the 38-module codec bitcode,
+SQLite and the R162 generated functions. That leaves their online
+code unchanged. No production change.
