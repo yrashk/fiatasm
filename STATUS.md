@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R185 Vary the distance for grouped address folding](benchmarks/meaning/README.md#r185-vary-the-distance-for-grouped-address-folding)
+(#150) measures the effect of extending same-block address folding to forty instructions.
+
 [R184 Stress narrow memory operations under pressure](benchmarks/meaning/README.md#r184-stress-narrow-memory-operations-under-pressure)
 (#150) extends the bitstream differential generator to challenge temporary registers with unaligned narrow accesses, irregular strides, immediate arithmetic and fixed shifts.
 

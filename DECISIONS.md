@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [R185 Vary the distance for grouped address folding](benchmarks/meaning/README.md#r185-vary-the-distance-for-grouped-address-folding) (#150). Check the final users after code motion. The span in the original bitcode can understate the distance or even put two accesses together that no longer execute in the same block.
+
 - 2026-12-20. [R184 Stress narrow memory operations under pressure](benchmarks/meaning/README.md#r184-stress-narrow-memory-operations-under-pressure) (#150). Test physical register reservations across the other recipes used within them. A shift can be correct in isolation while a nearby address calculation overwrites a reserved scratch register.
 
 - 2026-12-20. [R183 Price clean temporary register implementations](benchmarks/meaning/README.md#r183-price-clean-temporary-register-implementations) (#150). Use a conservative right-operand reservation. It gives up one static placement, avoids coupling the allocator to literal selection and stays inside the five percent compile-time budget in this measurement.

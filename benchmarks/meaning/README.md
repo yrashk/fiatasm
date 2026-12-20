@@ -12193,3 +12193,29 @@ generator's IR with the experimental generator for all 18,432
 functions and the original generator for 480 default functions.
 Repeated 98,304 extended cases with the clean compiler and
 24,576 default cases per mode with the release compiler.
+
+## R185 Vary the distance for grouped address folding
+
+A shared scaled GEP and its constant field pointers can feed
+memory operands directly. Keep the generated field modes and
+the existing checks for up to four uses, one use of each child
+pointer and signed 32-bit offsets. Change just the search radius
+from the GEP. Keep calls as barriers. Never change when memory
+is read or written.
+
+| Limit | Extra groups | Source instructions | Decoder instructions |
+| ---: | ---: | ---: | ---: |
+| 12 | 0 | 16,357,356 | 4,266,125 |
+| 16 | 38 | 16,355,279 | 4,266,125 |
+| 20 | 39 | 16,355,164 | 4,266,125 |
+| 24 | 39 | 16,355,164 | 4,266,125 |
+| 28 | 39 | 16,355,164 | 4,266,125 |
+| 32 | 41 | 16,355,224 | 4,266,125 |
+| 36 | 42 | 16,355,199 | 4,266,125 |
+| 40 | 49 | 16,355,199 | 4,266,125 |
+
+Counts use R132 source in one QEMU Zstd round trip. The best
+drop was 0.013%. The 40-position variant restricted to indexed
+roots added nine groups and 34 instructions. No native timing or
+production change. Inspect the remaining address uses at the point
+of allocation.
