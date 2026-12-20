@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [R158 Price register residency with generated operation costs](benchmarks/meaning/README.md#r158-price-register-residency-with-generated-operation-costs) (#150). A stack access has a latency and also consumes an instruction slot. Test the trade directly before changing which values win registers.
+
 - 2026-12-20. [R157 Combine spill priorities and register forwarding](benchmarks/meaning/README.md#r157-combine-spill-priorities-and-register-forwarding) (#150). Keep the R154 policy as the reference for subsequent trials. Count savings in the encoder need confirmation on both complete inputs.
 
 - 2026-12-20. [R156 Reuse stack copies across machine instructions](benchmarks/meaning/README.md#r156-reuse-stack-copies-across-machine-instructions) (#150). Keep the additional register facts experimental. Eliminating a stack reference can trade a load-port operation for a dependent register copy, and every path through the byte emitter must invalidate stale facts.

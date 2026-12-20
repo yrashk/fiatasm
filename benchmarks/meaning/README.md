@@ -10803,3 +10803,43 @@ time. Source input build medians were 323 ms for R130, 338 ms
 for R154 and 339 ms for R154 with Word and Same. These short
 rotations include experimental compiler paths. Use the separate
 paired release builds for the compilation budget.
+
+## R158 Price register residency with generated operation costs
+
+We kept the R154 cap on the length penalty of a value defined
+inside a loop and used four alternative scoring rules for non-phi
+definitions. Each term carries its loop frequency. Phi ranking
+stays fixed. The generated x86 constants in
+[`llvm_strength.h`](../../tools/llvm_strength.h) give a load 5,
+a stack round trip 6 and an ALU operation 1. Subtracting the load
+from the round trip gives a store price of 1.
+
+* Latency charges 5 per read, 1 per definition and another 5
+  per load or GEP address use. Divide by 5 to compare against
+  the untouched ranges.
+* Address keeps a unit read and definition but charges 5 extra
+  for each load or GEP address use.
+* Store extends R154's unit address bonus to the pointer operand
+  of a store.
+* Bits adds one ALU cost per use in a selected bitstream form
+  to the R154 count.
+
+| Policy | Source instructions | Text bytes | Periodic / R154 | Source / R154 |
+| --- | ---: | ---: | ---: | ---: |
+| R154 | 16,357,356 | 950,090 | 1 | 1 |
+| Latency | 16,594,268 | 948,591 | 1.0051 | 1.0072 |
+| Address | 16,491,504 | 952,634 | 0.9961 | 1.0098 |
+| Store | 16,334,971 | 949,978 | 1.0023 | 1.0116 |
+| Bits | 16,434,805 | 950,586 | 1.0083 | 1.0086 |
+
+All four paired 95% intervals included 1 on each input. The
+Store change cut 22,385 executed instructions on source but took
+1.0116 [0.9955, 1.0286] times as long as R154. The latency rule
+saved 1,499 static bytes while adding 236,912 executed instructions.
+Keep the original scoring rule.
+
+The R132 checks used 40 trials per matched placement with seeds
+158 and 1158. R154 took 0.8400 and 0.8884 times R130 on Zstd.
+The two sets of eight compile rotations gave R154 medians of
+390 and 382 ms, with alternatives ranging from 354 to 411 ms.
+Use the clean paired measurement for budget decisions.

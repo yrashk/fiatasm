@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R158 Price register residency with generated operation costs](benchmarks/meaning/README.md#r158-price-register-residency-with-generated-operation-costs)
+(#150) compares the R154 event counts with explicit prices for spill writes, address uses and bitstream operations.
+
 [R157 Combine spill priorities and register forwarding](benchmarks/meaning/README.md#r157-combine-spill-priorities-and-register-forwarding)
 (#150) checks whether the R153, R155 and R156 experiments reinforce the allocator change in R154.
 
