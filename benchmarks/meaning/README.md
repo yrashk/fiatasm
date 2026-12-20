@@ -10567,3 +10567,53 @@ Both modes matched Clang 23 on 3,072 functions with 192 inputs each.
 Each recorded 51,345 joins and 2,874 early reads. The default
 16-module run also passed. These checks exercise the allocator.
 They do not prove arbitrary CFGs correct.
+
+## R153 Verify both orientations of a register select
+
+### Matching by effect
+
+Run `PYTHONPATH=tools python3 benchmarks/meaning/select_forms.py`.
+Take the integer predicates from `lib/llvm.fi`, execute the x86-64
+comparison meaning and enumerate register forms with the emitter's
+CMOV encoding shape. For each of ten predicates, check both the
+direct and inverted conditions under the comparison state. Require
+path coverage and the selected value on every path, with two
+independent 64-bit payloads. Check the other register and memory
+effects and preservation of the comparison flags. The selected
+pairs have combined CMP and CMOV cost two and two micro-ops using
+the worse orientation. This is a register proof for the tested
+bindings. It assumes full-width ordinary pointer representations.
+
+### Testing in the emitter
+
+The local experiment starts at R148. An adjacent single-use
+comparison can supply flags directly to a pointer select. If the
+allocator writes the destination after the read point, the chosen
+output can overlap the true arm. In that case invert the condition
+and swap the payloads before materializing the destination.
+The last variant also tried a stack source for a conditional move.
+
+I generated 80 functions crossing ten predicates with pointer or
+integer comparison inputs, both arm orders and extra live values.
+All five modes matched Clang on 512 pairs per function. The tied
+pointer version reversed 40 predicates in this test. None of these
+80 functions exercised a memory source. The full codec did.
+
+Here are the R132 paired measurements against R148 with 40 trials
+per placement, seeds 153 and 1153. The changes accumulate down
+the table. Dynamic counts cover one source round trip.
+
+| Variant | Source instructions | Text bytes | Periodic Zstd | Source Zstd |
+| --- | ---: | ---: | ---: | ---: |
+| R148 | 17,043,748 | 958,991 | 1 | 1 |
+| Pointer flags | 16,964,273 | 958,675 | 1.007 | 0.997 |
+| Tie pointer arms | 16,937,794 | 958,620 | 0.993 | 0.999 |
+| Also tie integer arms | 16,933,122 | 957,693 | 1.004 | 0.995 |
+| Also read stack source | 16,931,043 | 957,393 | 0.999 | 1.000 |
+
+All eight paired intervals included 1. The tied pointer variant
+took 333 and 347 ms to build against 331 and 346 ms for R148.
+It eliminated four instructions per hot encoder iteration with
+no reduction in stack references. The object had 37 pointer
+selects. The final variant reversed 21 predicates and used 68
+stack sources. Only the checker ships in this round.

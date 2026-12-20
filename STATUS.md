@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R153 Verify both orientations of a register select](benchmarks/meaning/README.md#r153-verify-both-orientations-of-a-register-select)
+(#150) checks both select orientations for ten comparison predicates. Giving pointer selects the same treatment as integer selects removed 105,904 executed instructions from the sequence encoder.
+
 [R152 Repeat the checkpoint on three inputs](benchmarks/meaning/README.md#r152-repeat-the-checkpoint-on-three-inputs)
 (#150) adds paired compile timings and differential tests for generated loops. The longer R148 runs confirm the periodic win. More work remains on source.
 
