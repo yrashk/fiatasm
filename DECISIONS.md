@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [Measure scratch reuse inside translation blocks](benchmarks/meaning/README.md#r141-scratch-register-opportunities) (#150). Test same-register reuse and local RSI allocation separately. An idle interval alone does not establish liveness or predict runtime.
+
 - 2026-12-20. [Limit projected unary results to private counts](benchmarks/meaning/README.md#r140-project-shift-counts) (#150). The count consumer's meaning proves upper bits irrelevant. Generalizing to other contexts gave no reliable timing improvement. Revisit with register-pressure evidence.
 
 - 2026-12-20. [Reject both record packing prototypes](benchmarks/meaning/README.md#r139-packed-record-reads) (#150). Shifts added copies. Stack snapshots removed decoder instructions without consistent runtime gains. Revisit with cheaper field extraction or direct register reuse.

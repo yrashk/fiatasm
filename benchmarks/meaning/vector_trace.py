@@ -48,7 +48,7 @@ def block_pcs(lines):
             if not re.fullmatch(r"0x[0-9a-f]+:(?:\s+[0-9a-f]{2})+\s*", line)]
 
 
-def dispatch(trace):
+def translations(trace):
     # Fixed static ELF, no self-modifying code. Match disassembly by address,
     # excluding QEMU continuation lines for instructions longer than 8 bytes.
     blocks, times = {}, Counter()
@@ -66,9 +66,14 @@ def dispatch(trace):
                 times[int(line.split("/")[1], 16)] += 1
     if not times or times.keys() - blocks.keys():
         raise ValueError("missing translated blocks")
-    counts = Counter()
     for addr, n in times.items():
-        for pc in blocks[addr]:
+        yield blocks[addr], n
+
+
+def dispatch(trace):
+    counts = Counter()
+    for block, n in translations(trace):
+        for pc in block:
             counts[pc] += n
     return counts
 

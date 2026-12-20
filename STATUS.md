@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R141 scratch register opportunities](benchmarks/meaning/README.md#r141-scratch-register-opportunities)
+(#150) found 355,429 potentially redundant same-register reloads
+on source. The sequence encoder and decoder frequently leave RSI
+untouched between spill accesses.
+
 [R140 shift counts](benchmarks/meaning/README.md#r140-project-shift-counts)
 (#150) derives count widths and unary producers from Fiat meanings.
 The opt-in BMI2 pass removed 109,868 source Zstd instructions.

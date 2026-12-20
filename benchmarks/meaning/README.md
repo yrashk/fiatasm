@@ -9910,3 +9910,48 @@ and trial order.
 ```sh
 --variant='@previous --bitstream' --variant='--split-guards --delay-reads --bitstream'
 ```
+
+## R141 Scratch register opportunities
+
+R140 removed some arithmetic but left the decoder's stack traffic
+unchanged. We measured how often a reload could reuse a scratch
+register within one QEMU translation block. The allocation build
+had to produce the same object as the ordinary build. The R131
+frame labels exclude locals, outgoing arguments and saved registers.
+
+`codec_spills.py --scratch` records full-width MOV reloads from
+aligned spill slots. Repeat means an earlier access to the slot
+occurred in the block. Held means a full MOV read or write left the
+value in RAX, RDI or RSI without an intervening clobber. Same counts
+the subset where the reload targets that register. The final three
+columns count repeats with no intervening use or definition of the
+named register. Columns overlap. A read of RSI as an address base,
+for example, ends its idle interval but leaves its value intact.
+
+| Input and function | Reload | Repeat | Held | Same | RAX idle | RDI idle | RSI idle |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Periodic module | 998,488 | 412,952 | 174,740 | 150,345 | 143,691 | 51,047 | 324,541 |
+| Source module | 3,076,516 | 1,058,782 | 418,672 | 355,429 | 339,085 | 141,526 | 840,189 |
+| Source doubleFast | 1,312,319 | 271,670 | 142,858 | 142,858 | 170,423 | 114,097 | 65,502 |
+| Source decompressSequences | 902,206 | 345,295 | 133,256 | 80,315 | 133,125 | 133 | 344,875 |
+| Source encodeSequences | 741,142 | 370,580 | 105,876 | 105,874 | 0 | 8 | 370,560 |
+
+The counts describe individual gaps. Some overlap in time, some
+registers hold live values and reserving a register can change the
+instructions selected. They are not additive savings. The harness
+uses Capstone's register access data and assumes a fixed private
+frame. An emission pass must separately check clobbers and joins.
+
+Six local checks exercised a repeated reload, address use, partial
+and full register overwrites, and same-slot and disjoint stores.
+The original trace path still counted 17,521,919 instructions
+on source and 6,257,840 on periodic data. No compiler change.
+
+Build `llvm-allocation` and `llvm-object` from the same sources.
+Use R132 inputs. Omit `--input` for periodic data.
+
+```sh
+python3 benchmarks/meaning/codec_spills.py --scratch --input "$d/source" \
+  "$d/scratch" "$d/bmi.bc" "$LZ4/lib" "$ZLIB" "$z/lib" \
+  --split-guards --delay-reads --bitstream
+```
