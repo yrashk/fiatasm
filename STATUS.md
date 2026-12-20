@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R165 Schedule load chains within a loop](benchmarks/meaning/README.md#r165-schedule-load-chains-within-a-loop)
+(#150) compares four ways to schedule independent reads and their consumers against R154 on two inputs. The simplest traversal removed 17.5% of the encoder's stack references but increased executed instructions.
+
 [R164 Reassign multiple neighbors for one register](benchmarks/meaning/README.md#r164-reassign-multiple-neighbors-for-one-register)
 (#150) compares post-allocation reassignment of single and multiple intervals to keep a loop value in a register.
 

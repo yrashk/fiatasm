@@ -11194,3 +11194,61 @@ All intervals included 1. The extra moves in Wide left the
 decoder count unchanged from Group. Keep the simpler allocator
 and measure Group alongside independent changes before drawing
 a conclusion about combined savings.
+
+## R165 Schedule load chains within a loop
+
+The experimental scheduler builds a dependency graph for contiguous
+windows of 24 to 192 pure operations and simple reads, with at least
+three loads. Keep stores, volatile accesses and arbitrary calls as
+boundaries. For each escaping or unused value in original order,
+visit its inputs depth first, emitting shared dependencies once.
+Count live positions from definition to last use, extending escaping
+values through the window end. Keep a change only if the sum falls.
+
+- **Depth** requires a window containing a selected BMI2 operation.
+- **Demand** visits the more register-hungry input first, breaking
+  ties by longest dependency using the operation latencies.
+- **All** runs Depth without the BMI2 requirement.
+- **Early** runs All and moves independent loads up by at most
+  one modeled load latency in positions, respecting producer order.
+
+On the 38-module input Depth changed four windows, taking their
+total from 1,808 live positions to 1,630. All changed 144 windows
+(147,846 to 141,371). These are local estimates before allocation.
+All four policies matched Clang on 98,304 generated loop executions
+each (32 seeds of 24 kernels and 128 arguments with indexed reads,
+arithmetic and masked shifts). The test exercised 122 to 143
+changed windows per policy.
+
+### Source trace
+
+Count the entire round trip, then break down the sequence encoder.
+The stack column counts all instructions using RSP in a memory
+address, including LEA. Copies are register-to-register MOVs.
+
+| Order | Entire trace | Encoder | Stack | Copies | LEA |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| R154 | 16,357,356 | 3,547,178 | 1,058,834 | 555,895 | 317,662 |
+| Depth | 16,410,272 | 3,600,110 | 873,563 | 714,697 | 423,530 |
+| Demand | 16,436,737 | 3,626,575 | 900,030 | 714,695 | 397,063 |
+| All | 16,374,041 | 3,600,110 | 873,563 | 714,697 | 423,530 |
+| Early | 16,479,911 | 3,705,980 | 1,058,834 | 661,763 | 397,063 |
+
+### Whole-codec timing
+
+Use R132 with 40 trials per placement, seeds 165 and 1165.
+Report paired Zstd time divided by R154 and median build times (eight runs each)
+in periodic / source order.
+
+| Order | Text bytes | Periodic | Source | Build ms |
+| --- | ---: | ---: | ---: | ---: |
+| R154 | 950,090 | 1 | 1 | 386 / 354 |
+| Depth | 949,972 | 0.9932 [0.9861, 1.0103] | 0.9968 [0.9923, 1.0051] | 372 / 373 |
+| Demand | 949,981 | 1.0046 [0.9937, 1.0126] | 0.9976 [0.9917, 1.0068] | 378 / 367 |
+| All | 947,720 | 0.9920 [0.9818, 1.0020] | 0.9951 [0.9876, 1.0024] | 363 / 380 |
+| Early | 947,725 | 1.0021 [0.9931, 1.0105] | 1.0054 [0.9990, 1.0128] | 365 / 372 |
+
+All eight intervals include 1. Even with the smaller instruction
+footprint of All, the observed reduction in stack references does
+not establish a standalone speedup. Keep R154. Test Depth jointly
+with changes to the allocation and width passes.
