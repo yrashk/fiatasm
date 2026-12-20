@@ -22,7 +22,7 @@ def aggregate(samples, variant, control, codec):
     return geometric_mean(map(median, ratios)), estimates[25], estimates[974]
 
 
-def report(path, variant, control):
+def report(path, variant, control, by_placement=False):
     rows = {p: [] for p in ("0", "16", "32", "48")}
     for line in path.read_text().splitlines():
         if not line.startswith("sample "):
@@ -43,6 +43,10 @@ def report(path, variant, control):
     for index, label in enumerate(labels):
         ratio, low, high = aggregate(rows.values(), variant, control, index)
         print(f"{label} {ratio:.4f} [{low:.4f}, {high:.4f}]")
+        if by_placement:
+            for offset, group in rows.items():
+                ratio, low, high = aggregate([group], variant, control, index)
+                print(f"  +{offset} {ratio:.4f} [{low:.4f}, {high:.4f}]")
 
 
 if __name__ == "__main__":
@@ -50,5 +54,7 @@ if __name__ == "__main__":
     parser.add_argument("log", type=Path)
     parser.add_argument("variant", type=int)
     parser.add_argument("control", type=int, nargs="?", default=0)
+    parser.add_argument("--by-placement", action="store_true",
+                        help="also show paired intervals for each entry offset")
     args = parser.parse_args()
-    report(args.log, args.variant, args.control)
+    report(args.log, args.variant, args.control, args.by_placement)

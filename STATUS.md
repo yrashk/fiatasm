@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R159 Repeat the release comparison by placement](benchmarks/meaning/README.md#r159-repeat-the-release-comparison-by-placement)
+(#150) checks the R154 allocator against R130 on three inputs, reports uncertainty per placement and adds 512 new differential seeds.
+
 [R158 Price register residency with generated operation costs](benchmarks/meaning/README.md#r158-price-register-residency-with-generated-operation-costs)
 (#150) compares the R154 event counts with explicit prices for spill writes, address uses and bitstream operations.
 

@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [R159 Repeat the release comparison by placement](benchmarks/meaning/README.md#r159-repeat-the-release-comparison-by-placement) (#150). Report each placement alongside the four-placement result. A ten percent reduction in the aggregate can coexist with smaller gains at individual offsets.
+
 - 2026-12-20. [R158 Price register residency with generated operation costs](benchmarks/meaning/README.md#r158-price-register-residency-with-generated-operation-costs) (#150). A stack access has a latency and also consumes an instruction slot. Test the trade directly before changing which values win registers.
 
 - 2026-12-20. [R157 Combine spill priorities and register forwarding](benchmarks/meaning/README.md#r157-combine-spill-priorities-and-register-forwarding) (#150). Keep the R154 policy as the reference for subsequent trials. Count savings in the encoder need confirmation on both complete inputs.

@@ -10843,3 +10843,74 @@ The R132 checks used 40 trials per matched placement with seeds
 The two sets of eight compile rotations gave R154 medians of
 390 and 382 ms, with alternatives ranging from 354 to 411 ms.
 Use the clean paired measurement for budget decisions.
+
+## R159 Repeat the release comparison by placement
+
+Freeze the R154 choice before the repeat. Compare the same BMI2
+bitcode and driver with two Fiat builds. R130 uses `--bitstream`.
+R154 uses `--loop-spills --chain-blocks --split-guards --delay-reads
+--bitstream`. No other experimental options enter this comparison.
+The third input is the R152 SQLite source excerpt. All three are
+256 KiB. Every executable had to reproduce the Clang streams and
+pass the decompression checks before timing.
+
+We ran 128 trials at each matched entry offset and at the natural
+addresses, with seeds 159, 1159 and 2159. For the matched result,
+take the median paired time ratio at each offset, then the geometric
+mean of those four medians. Resample adjacent reversed pairs together
+across all offsets for 95% bootstrap intervals. These intervals
+describe run variation on this machine. They do not measure
+uncertainty about other machines or other workloads.
+
+### Whole codec
+
+The first three columns compare matched placements. The last
+compares Zstd at the natural addresses only. For reproduction use
+the [R152 invocation](#r152-repeat-the-checkpoint-on-three-inputs)
+with 128 trials, omitting its middle Fiat variant and using the
+saved R154 placement build for the candidate. R130 uses the R137
+placement harness. Both natural objects on the source run matched
+the release compiler objects byte for byte.
+
+| Input | LZ4 / R130 | zlib / R130 | Zstd / R130 | Zstd / Clang |
+| --- | ---: | ---: | ---: | ---: |
+| Periodic | 0.9995 | 1.0062 | 0.8398 [0.8328, 0.8501] | 1.1644 |
+| Source | 0.9945 | 1.0084 | 0.8984 [0.8931, 0.9024] | 1.0988 |
+| SQLite text | 0.9872 | 1.0059 | 0.8949 [0.8901, 0.9005] | 1.0884 |
+
+All three matched Zstd point estimates cleared 10%. The interval
+cleared it only on periodic data. LZ4 stayed close to baseline or
+improved. The small zlib slowdown on source was measurable
+[1.0036, 1.0143]. The other zlib intervals included 1.
+
+| Zstd / R130 | +0 | +16 | +32 | +48 |
+| --- | ---: | ---: | ---: | ---: |
+| Periodic | 0.8355 | 0.8462 | 0.8475 | 0.8300 |
+| Source | 0.8964 | 0.9028 | 0.8925 | 0.9020 |
+| SQLite text | 0.8950 | 0.8941 | 0.9019 | 0.8886 |
+
+Text fell from 985,734 to 950,090 bytes. The short compile
+rotations in these runs measured 353/348, 409/393 and 362/386 ms
+for R130/R154. Even their directions disagree. The 80-pair
+[R154 result](#r154-reprice-spilled-definitions-and-address-dependencies)
+is the current estimate for compilation overhead. A separate
+128-pair release comparison is queued.
+
+The reporting tool now accepts `--by-placement`. It uses the
+same resampling for each offset separately. The individual
+intervals are pointwise. Natural addresses remain outside the
+matched estimate. Synthetic logs checked three and six columns,
+constant ratios, a deliberately different natural result and
+rejection of incomplete trials. The default report matched the
+previous script on the R157 source log.
+
+```sh
+python3 benchmarks/meaning/placement_pairs.py "$d/log" 1 0 --by-placement
+python3 benchmarks/meaning/spill_loops.py "$d/check" --seed 1000 --trials 512 \
+  --options=--loop-spills \
+  --options='--loop-spills --chain-blocks --split-guards --delay-reads --bitstream'
+```
+
+Both modes matched all 1,179,648 results apiece against the
+Clang oracle. Each saw 112,877 joined spill slots and 1,002
+reads from a temporary register prefix.
