@@ -11423,3 +11423,65 @@ periodic data. Every periodic interval against R154 includes
 1. Build times varied substantially, even for the two unchanged
 controls. The short rotations cannot certify a 5% budget.
 Keep these combinations out of the compiler and repeat W alone.
+
+## R169 Assign short local ranges to temporary registers
+
+R143 tried one scratch role. Here start with the R154 assignments
+and consider spills with one segment inside a loop, no phi,
+no pinned home or early assignment and an end before the
+terminator. Limit the difference between first and last positions
+to 80. Intersect the available roles at every instruction including
+the endpoints. Reserve each chosen register through the last
+use before assigning the next range.
+
+Result lends RAX. Right lends RSI. All tries RAX, RDI and RSI
+in that order. The ordinary search uses spill order. Earliest
+end sorts the candidates by last use. Final read permits RAX
+at the last use for selected operations that can consume it
+before overwriting it. The experimental masks inspect operand
+homes and the current instruction class, including BMI2 shifts,
+simple addresses, folded indices and scalar memory operations.
+
+### Source round trip
+
+The assignment counts are static totals for the 38-module
+build. The last three columns count executed guest instructions.
+
+| Policy | RAX | RDI | RSI | Entire trace | Encoder | Decoder |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| R154 | 0 | 0 | 0 | 16,357,356 | 3,547,178 | 4,266,125 |
+| Result | 255 | 0 | 0 | 16,089,945 | 3,467,779 | 4,082,466 |
+| Right | 0 | 0 | 150 | 16,091,345 | 3,467,777 | 4,082,466 |
+| All | 256 | 5 | 83 | 15,954,789 | 3,361,911 | 4,055,985 |
+| Earliest end | 255 | 6 | 85 | 15,952,916 | 3,361,911 | 4,055,985 |
+| Result with final read | 259 | 0 | 0 | 16,036,915 | 3,414,845 | 4,082,370 |
+| All with final read | 259 | 8 | 81 | 15,954,693 | 3,361,911 | 4,055,889 |
+
+All six experiments matched Clang on 110,592 executions each of
+[spill_loops.py](spill_loops.py) using seeds 1536–1583. They also
+passed both native SQLite workloads. The SQLite builds seldom
+used the new assignments. Fused regions, implicit scratch uses
+and changes to a fallback remain reasons to keep this experimental.
+
+### Native Zstd
+
+Use R132 with 48 trials per placement and seeds 169 and 1169.
+Report matched ratios to R154 and median build times over eight
+rotations, periodic / source.
+
+| Policy | Text bytes | Periodic | Source | Build ms |
+| --- | ---: | ---: | ---: | ---: |
+| R154 | 950,090 | 1 | 1 | 356 / 358 |
+| Result | 946,637 | 0.9926 [0.9827, 1.0051] | 0.9911 [0.9780, 1.0060] | 342 / 360 |
+| Right | 948,273 | 0.9942 [0.9819, 1.0015] | 0.9881 [0.9805, 0.9980] | 348 / 350 |
+| All | 945,596 | 0.9716 [0.9556, 0.9806] | 0.9823 [0.9739, 0.9898] | 339 / 355 |
+| Earliest end | 945,596 | 0.9757 [0.9658, 0.9928] | 0.9865 [0.9750, 0.9971] | 351 / 362 |
+| Result with final read | 946,553 | 0.9916 [0.9791, 1.0045] | 0.9810 [0.9722, 0.9925] | 352 / 355 |
+| All with final read | 945,512 | 0.9751 [0.9638, 0.9896] | 0.9941 [0.9842, 1.0064] | 349 / 355 |
+
+All improved both point estimates with intervals below 1.
+Relative to R130 the ratios were 0.8191 [0.8094, 0.8305]
+on periodic and 0.8808 [0.8737, 0.8903] on source. Both
+versions with just one temporary register had intervals
+including 1 on periodic data. Keep All as a reference for
+testing stricter clobber checks. No production change.

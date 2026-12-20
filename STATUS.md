@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R169 Assign short local ranges to temporary registers](benchmarks/meaning/README.md#r169-assign-short-local-ranges-to-temporary-registers)
+(#150) tests three temporary register roles independently and together inside loops. Combining all three removes over 400,000 executed instructions on the source sample.
+
 [R168 Combine the independent loop experiments](benchmarks/meaning/README.md#r168-combine-the-independent-loop-experiments)
 (#150) compares memory updates, width inference, instruction ordering, group reassignment and edge layout in one emitter against R154. The lowest guest count removes 661,322 instructions from a source round trip.
 
