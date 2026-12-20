@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R143 Borrow RSI for short live ranges](benchmarks/meaning/README.md#r143-borrow-rsi-for-short-live-ranges)
+(#150) tested three points at which to borrow RSI in loops.
+Early assignments displaced useful register homes. Late
+assignments rarely covered hot values.
+
 [R142 Track reloads by register](benchmarks/meaning/README.md#r142-track-reloads-by-register)
 (#150) removed 188,633 executed instructions in a local
 prototype. The paired timings leave the benefit uncertain.

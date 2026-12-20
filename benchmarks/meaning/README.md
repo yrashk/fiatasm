@@ -9999,3 +9999,51 @@ R130, R140 and the prototype were 550, 552 and 534 ms in the first
 run and 387, 338 and 372 ms in the second. These runs cannot resolve
 a small compile-time penalty. The source result warrants testing
 reuse together with register allocation. We kept the compiler unchanged.
+
+## R143 Borrow RSI for short live ranges
+
+R141 found many gaps between uses of the same spill slot with no
+intervening RSI access. Could a whole live interval fit into one?
+
+The local experiments admitted single-block definitions inside
+loops with a live span of at most 80 positions. We scanned for
+possible RSI scratch uses, including unknown calls, right operands
+without an assigned home and variable-index address formation.
+The test was deliberately restrictive. It measures coverage and
+does not prove the legality of arbitrary loans.
+
+* Late scanned the remaining spills after register assignment.
+* Early assigned short eligible intervals before phi coalescing,
+  preferring earlier end points. It reserved their homes while the
+  ordinary allocator handled other values.
+* Displace moved already assigned intervals into RSI before local
+  reuse, only to make room for a particular spill. It checked
+  overlapping homes and excluded pinned assignments.
+
+| Prototype | Static loans | Executed source instructions |
+|---|---:|---:|
+| R140 | 0 | 17,521,919 |
+| Late | 118 | 17,516,744 |
+| Early | 3,921 | 17,702,946 |
+| Displace | 63 | 17,519,868 |
+
+The placement build reproduced the four ordinary objects exactly.
+Each QEMU source round trip matched the Clang control. Loan counts
+cover the entire 38-module input, including cold code.
+
+The native test used the R142 controls, 24 trials per placement
+and seeds 143 and 1143. Times are paired to R140 in the same
+trial. The last two columns give compile medians for the same
+bitcode in each run.
+
+| Prototype | Periodic Zstd | Source Zstd | Text bytes | Build ms, first | Build ms, second |
+|---|---:|---:|---:|---:|---:|
+| R140 | 1 | 1 | 976,023 | 370 | 329 |
+| Late | 1.0066 | 0.9967 | 974,863 | 382 | 325 |
+| Early | 1.0111 | 1.0019 | 973,560 | 370 | 336 |
+| Displace | 1.0059 | 0.9965 | 975,478 | 386 | 334 |
+
+All six paired bootstrap intervals included one. Relative to R130
+the three prototypes ranged from 0.894 to 0.909 on periodic data
+and 0.950 to 0.951 on source. LZ4 and zlib ratios ranged from
+0.981 to 1.014. We retained none of these policies.
