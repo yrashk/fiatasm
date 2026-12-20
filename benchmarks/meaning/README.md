@@ -12219,3 +12219,29 @@ drop was 0.013%. The 40-position variant restricted to indexed
 roots added nine groups and 34 instructions. No native timing or
 production change. Inspect the remaining address uses at the point
 of allocation.
+
+## R186 Locate split record reads after scheduling
+
+Dump LLVM IR at register allocation for the R154 code generator.
+In the original bitcode three scaled addresses (values 298, 299,
+300 in the sequence decoder) lead to a group of loads from offsets
+4, 2, 0 and 3. The first two sets stay close. When Fiat delays
+the other sets their reads land after the guard and intervening
+branches. At allocation the roots are values 274–276. All six
+early reads are in block 260. All six late reads are in block 391.
+This is a hardware-independent observation of the optimized IR.
+
+Use a temporary prototype extending R185 to 128 instructions for
+indexed addresses in loops. Then permit a load or store in a
+different block of the same loop when its field pointer is still
+defined in the original block. Exclude indices with an existing
+graph decomposition. Try both all bases and loop-invariant bases,
+with a minimum of one or three uses. Each of the eight experiments
+ran 16,357,390 guest instructions on R132 source with 4,266,125 in
+the sequence decoder, unchanged from the short indexed experiment.
+
+The source of the miss was the placement of the field pointer
+itself. The address calculation for offset 3 moved to block 391.
+An experiment that splits the scaled pointer can follow it there
+without speculating any loads. Leave the current folding limits
+in place pending a native comparison.

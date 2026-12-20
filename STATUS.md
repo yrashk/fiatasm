@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R186 Locate split record reads after scheduling](benchmarks/meaning/README.md#r186-locate-split-record-reads-after-scheduling)
+(#150) traces field consumers through private load motion to explain why longer same-block folding missed the decoder.
+
 [R185 Vary the distance for grouped address folding](benchmarks/meaning/README.md#r185-vary-the-distance-for-grouped-address-folding)
 (#150) measures the effect of extending same-block address folding to forty instructions.
 
