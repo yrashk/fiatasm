@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R176 Price scalar feedback paths at allocation](benchmarks/meaning/README.md#r176-price-scalar-feedback-paths-at-allocation)
+(#150) tests how much priority to give values on loop-carried dependency paths inferred from the SSA graph and generated operation costs.
+
 [R175 Follow dependence cycles through stack slots](benchmarks/meaning/README.md#r175-follow-dependence-cycles-through-stack-slots)
 (#150) adds a path recurrence diagnostic with per-input latency, byte-level stack dependencies and a witness for the maximum modeled cycle mean. The decoder has two stack transfers on its longest modeled cycle.
 

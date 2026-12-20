@@ -11787,3 +11787,53 @@ on 1,000 random graphs of up to six operations, including cycles
 that span multiple traversals. Local cases covered partial register
 writes, overlapping and disjoint frame accesses, folded arithmetic,
 zeroing idioms and rejection of a push.
+
+## R176 Price scalar feedback paths at allocation
+
+Start with innermost loops containing a selected bit operation,
+up to 128 blocks. For each scalar header phi, follow its incoming
+expressions backwards within the loop. Count a path only if it
+returns to that same phi. Stop at other header phis. Memoize
+each subproblem for the current root. Limit traversal to 64 levels
+and 4,096 operand visits per loop. Use the scalar scheduler's costs
+and the generated BMI2 latency. Charge a unit ALU operation for
+comparisons and selects. Phi transfers themselves initially cost
+zero. No benchmark names, frequencies or instruction addresses
+enter the selection.
+
+Keep paths at least one load latency long. Initially require
+a load on the longest path. Root boosts just the phi's allocation
+priority by half. Path also boosts its internal definitions.
+Double gives those same values twice their ordinary priority.
+Any uses Path and removes the load requirement. Use one bonus
+per definition, even if several roots reach it.
+
+| Policy | Paths | Guest instructions | Sequence encoder | Encoder cycle score |
+| --- | ---: | ---: | ---: | ---: |
+| R154 | — | 16,357,356 | 3,547,178 | 19 |
+| Root | 74 | 16,383,818 | 3,573,649 | 19 |
+| Path | 74 | 16,409,747 | 3,600,120 | 19 |
+| Double | 74 | 16,409,784 | 3,600,114 | 19 |
+| Any | 131 | 16,249,451 | 3,441,314 | 19 |
+
+Paths are static selections. The guest counts and R175 cycle
+scores use the source input. The decoder's modal path was
+unchanged in all four cases. Each candidate also matched Clang
+on 110,592 executions of spill_loops.py, seeds 1750–1797.
+
+Use R132 with 48 trials per placement, seeds 176 and 1176.
+Report matched ratios to R154 and eight-build medians,
+periodic / source.
+
+| Policy | Text bytes | Periodic | Source | Build ms |
+| --- | ---: | ---: | ---: | ---: |
+| R154 | 950,090 | 1 | 1 | 410 / 384 |
+| Root | 950,227 | 1.0048 [0.9891, 1.0189] | 1.0055 [0.9956, 1.0126] | 402 / 373 |
+| Path | 950,195 | 1.0027 [0.9901, 1.0155] | 1.0077 [0.9932, 1.0188] | 396 / 378 |
+| Double | 950,166 | 1.0055 [0.9918, 1.0269] | 1.0002 [0.9949, 1.0077] | 393 / 383 |
+| Any | 949,327 | 1.0030 [0.9907, 1.0189] | 0.9974 [0.9903, 1.0059] | 396 / 439 |
+
+None of the eight intervals excludes one. Despite 107,905 fewer
+instructions for Any, its source timing was within 0.3% of R154.
+Leave the default priority unchanged. Inspect cycles that cross
+nested loops before assuming this covers the decoder recurrence.

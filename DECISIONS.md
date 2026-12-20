@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [R176 Price scalar feedback paths at allocation](benchmarks/meaning/README.md#r176-price-scalar-feedback-paths-at-allocation) (#150). Keep the longest-path estimate separate from register eligibility and semantics. It can rank existing allocations, but a long graph path may combine mutually exclusive blocks.
+
 - 2026-12-20. [R175 Follow dependence cycles through stack slots](benchmarks/meaning/README.md#r175-follow-dependence-cycles-through-stack-slots) (#150). Keep path modeling separate from the compiler. A shared throughput estimate can hide a dependence across a store and a reload. Check the sensitivity to both memory and address costs before choosing a new allocator policy.
 
 - 2026-12-20. [R174 Split live values at block entries](benchmarks/meaning/README.md#r174-split-live-values-at-block-entries) (#150). Count the new assignments on the edges. A shorter interval in the receiving block can impose an extra transfer on every incoming path.
