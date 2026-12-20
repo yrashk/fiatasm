@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [R150 Reprice branches after allocation](benchmarks/meaning/README.md#r150-reprice-branches-after-allocation) (#150). Retain the R145 layout. Weighting edges by unresolved copies reduced executed jumps, but paid for a second layout pass and gave no reliable speedup.
+
 - 2026-12-20. [R149 Recheck encoder and decoder headroom after block chaining](benchmarks/meaning/README.md#r149-recheck-encoder-and-decoder-headroom-after-block-chaining) (#150). Investigate the encoder and match finder before more decoder work. Substitution in both directions still shows a gap for each. Keep these controls separate from the normal ABI and intact module.
 
 - 2026-12-20. [R148 Share loop spill slots and keep early reads in registers](benchmarks/meaning/README.md#r148-share-loop-spill-slots-and-keep-early-reads-in-registers) (#150). Keep both spill changes behind `--loop-spills`. The R147 groups fit the compile budget after scanning stack slots in banks. Early register copies still need a stack store. Retest before enabling either by default.

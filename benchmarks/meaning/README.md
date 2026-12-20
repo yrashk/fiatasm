@@ -10396,3 +10396,35 @@ unchanged from R145. The match finder fell from 6,556,636 to
 6,474,527. Neither count predicts a specific timing gain. The swap
 changes the ABI and module boundaries, and isolated savings can
 interact. This round leaves production code unchanged.
+
+## R150 Reprice branches after allocation
+
+The R145 layout precedes register assignment. I tried a second
+layout after allocation in a local build. On conditional edges to
+a phi block, Triangle multiplies the weight by four if the other
+successor also leads directly there by a single edge. Copies uses
+the same factor when any incoming value lacks the destination home.
+
+Speculate tried to issue up to three phi copies before a branch
+instead of putting them behind a conditional edge. The prototype
+required source homes, destinations in registers marked free at
+the terminator, and no active repairs or streams. It skipped blocks
+with local windows and functions with preheader reloads. This
+screen does not establish flag preservation or safety on every
+untaken edge. I kept it out of the compiler.
+
+| Variant | Source guest instructions | Text bytes | Periodic Zstd | Source Zstd |
+| --- | ---: | ---: | ---: | ---: |
+| R145 | 17,363,225 | 962,898 | 1 | 1 |
+| Triangle | 17,291,506 | 966,386 | 0.996 | 0.991 |
+| Copies | 17,272,261 | 959,572 | 0.995 | 0.997 |
+| Speculate | 17,357,524 | 959,402 | 1.017 | 0.999 |
+| Copies and Speculate | 17,266,601 | 957,557 | 1.000 | 0.999 |
+
+These are matched ratios to R145 in the R132 harness, 24 trials per
+placement, seeds 150 and 1150. All outputs matched. Triangle
+favored 1,344 edges, Copies 6,819. With Copies, 346 branches
+used speculative moves. In the match finder, dynamic jumps went
+from 684,003 to 665,533 with Copies. All eight paired bootstrap
+intervals included 1. The combined build took 344 and 359 ms
+against 335 and 346 ms for R145 in the two short compile samples.
