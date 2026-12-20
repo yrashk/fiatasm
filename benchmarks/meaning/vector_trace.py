@@ -10,31 +10,59 @@ DRIVER = """
 #include "codec.c"
 #undef main
 int main(void) {
+#ifdef CODEC_STDIN
+  if (fread(input, 1, N, stdin) != N || getchar() != EOF || ferror(stdin))
+    return 2;
+#else
   uint32_t seed = 42;
   for (int j = 0; j < N; ++j) {
     seed = 1664525u * seed + 1013904223u;
     input[j] = j % 53 == 0 ? seed >> 24 : j % 127;
   }
+#endif
   roundtrip(2, N, 1);
   return 0;
 }
 """
 
 
+def block_pcs(lines):
+    # QEMU can split an x86 instruction at a disassembly chunk boundary,
+    # then decode subsequent bytes at the wrong offsets. A .byte marks
+    # that failure. Decode the complete translation block in that case.
+    if any(".byte" in line for line in lines):
+        from capstone import Cs, CS_ARCH_X86, CS_MODE_64
+        raw = bytearray()
+        start = int(lines[0].split(":")[0], 16)
+        for line in lines:
+            addr, data = line.split(":", 1)
+            if int(addr, 16) != start + len(raw):
+                raise ValueError("noncontiguous translation block")
+            raw.extend(bytes.fromhex(data.strip().split("  ", 1)[0]))
+        md = Cs(CS_ARCH_X86, CS_MODE_64)
+        decoded = list(md.disasm_lite(bytes(raw), start))
+        if not decoded or decoded[-1][0] + decoded[-1][1] != start + len(raw):
+            raise ValueError(f"incomplete block at {start:x}")
+        return [i[0] for i in decoded]
+    return [int(line.split(":")[0], 16) for line in lines
+            if not re.fullmatch(r"0x[0-9a-f]+:(?:\s+[0-9a-f]{2})+\s*", line)]
+
+
 def dispatch(trace):
     # Fixed static ELF, no self-modifying code. Match disassembly by address,
     # excluding QEMU continuation lines for instructions longer than 8 bytes.
     blocks, times = {}, Counter()
+    raw = []
     with trace.open() as lines:
         for line in lines:
-            if line.startswith("IN:"):
-                pcs = []
-            elif line.startswith("0x"):
-                if re.fullmatch(r"0x[0-9a-f]+:(?:\s+[0-9a-f]{2})+\s*", line):
-                    continue
-                pcs.append(int(line.split(":")[0], 16))
+            if line.startswith("0x"):
+                raw.append(line)
+                continue
+            if raw:
+                pcs = block_pcs(raw)
                 blocks[pcs[0]] = pcs
-            elif line.startswith("Trace "):
+                raw = []
+            if line.startswith("Trace "):
                 times[int(line.split("/")[1], 16)] += 1
     if not times or times.keys() - blocks.keys():
         raise ValueError("missing translated blocks")
@@ -87,16 +115,19 @@ if __name__ == "__main__":
     parser.add_argument("root", type=Path)
     parser.add_argument("include", type=Path, nargs=3)
     parser.add_argument("--bitstream", action="store_true", help="report variable shifts, RCX moves and stack references")
+    parser.add_argument("--input", type=Path, help="256 KiB file for the round trip")
+    parser.add_argument("--variants", type=int, default=4, help="number of Fiat builds")
     args = parser.parse_args()
+    payload = args.input.read_bytes() if args.input else None
     driver = args.root/"one.c"
     driver.write_text(DRIVER)
-    for name in ["ref", *(f"run-natural-{i}" for i in range(4))]:
+    for name in ["ref", *(f"run-natural-{i}" for i in range(args.variants))]:
         exe, obj = args.root/(name+"-trace"), args.root/(name+".o")
         run("clang", "-O2", "-static", "-fuse-ld=lld", "-Ibenchmarks/meaning",
             "-DPAIR_CODECS", "-DSLIDE_WINDOW", *["-I"+str(p) for p in args.include],
-            driver, obj, "-o", exe)
+            *(["-DCODEC_STDIN"] if args.input else []), driver, obj, "-o", exe)
         log = args.root/"blocks.trace"
-        data = run("qemu-x86_64", "-d", "exec,nochain,in_asm", "-D", log, exe)
+        data = run("qemu-x86_64", "-d", "exec,nochain,in_asm", "-D", log, exe, input=payload)
         if name == "ref":
             expected = data
         elif data != expected:

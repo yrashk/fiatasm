@@ -357,6 +357,29 @@ The proof covers the register operation. Allocation, addressing,
 instruction bytes and feature selection rely on differential tests.
 See the [R126 results](../benchmarks/meaning/README.md#r126-fixed-integer-vectors).
 
+## Delay reads across private writes
+
+For x86-64, `--delay-reads` enables [private field removal](#eliminate-unread-private-fields)
+and tries to shorten live ranges. Use it before the normal option.
+
+```sh
+build/llvm-object --delay-reads --bitstream tools/llvm_covers.json input.bc output.o
+```
+
+R134 (#150) moves an ordinary integer load to its first consumer
+when all consumers use it in one other block. It can move a constant
+address offset and single-use zero extensions with the load. The
+address must trace back to an argument, global or loaded pointer.
+The pass checks all paths back to the original load. It can cross
+writes through private stack pointers whose addresses never escape.
+Calls, ordered accesses, other side effects and cycles back to the
+destination without the original load block the move.
+
+The pass considers loads with up to four uses. It follows up to
+16 address calculations, 256 instructions and 256 predecessor edges
+per candidate. A failed check leaves the read in place.
+See [the measurements](../benchmarks/meaning/README.md#r134-delayed-reads).
+
 ## Eliminate unread private fields
 
 On x86-64, place `--private-fields` before the usual option to try

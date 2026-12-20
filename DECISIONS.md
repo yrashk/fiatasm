@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [Delay reads across private writes](benchmarks/meaning/README.md#r134-delayed-reads) (#150). The new option shortened decoder live ranges on both inputs. Keep default selection until results exceed placement and control variation. Next isolate encoder and match-finder costs.
+
 - 2026-12-20. [Keep private field removal opt-in](benchmarks/meaning/README.md#r133-unread-private-fields) (#150). It reduced stack traffic independently of spills, but the source-input timing changes were within control variation. Revisit after reducing live ranges across the same region.
 
 - 2026-12-20. [Retain backedge reservations](benchmarks/meaning/README.md#r132-backedge-reservations-on-two-inputs) (#150). Pricing reduced spill traffic with the local priority boost, but grew code and missed the second-input gate. Revisit after shrinking the set of live values.

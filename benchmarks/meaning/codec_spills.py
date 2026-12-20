@@ -79,6 +79,7 @@ def measure(binary, obj, trace, frames):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
+    parser.add_argument("--input", type=Path, help="256 KiB file for the round trip")
     parser.add_argument("root", type=Path)
     parser.add_argument("bc", type=Path)
     parser.add_argument("include", type=Path, nargs=3)
@@ -92,6 +93,7 @@ if __name__ == "__main__":
     frames = frames_for(args.root, obj, args.bc, args.flags)
     run("clang", "-O2", "-static", "-fuse-ld=lld", "-Ibenchmarks/meaning",
         "-DPAIR_CODECS", "-DSLIDE_WINDOW", *["-I"+str(p) for p in args.include],
-        driver, obj, "-o", binary)
-    run("qemu-x86_64", "-d", "exec,nochain,in_asm", "-D", trace, binary)
+        *(["-DCODEC_STDIN"] if args.input else []), driver, obj, "-o", binary)
+    run("qemu-x86_64", "-d", "exec,nochain,in_asm", "-D", trace, binary,
+        input=args.input.read_bytes() if args.input else None)
     measure(binary, obj, trace, frames)

@@ -9418,3 +9418,76 @@ for run in periodic source; do
     --variant=--bitstream --variant='--private-fields --bitstream'
 done
 ```
+
+## R134 Delayed reads
+
+The [new option](../../docs/LLVM.md#delay-reads-across-private-writes)
+moves six decoder table reads through a group of branches. R133 already
+identified the private writes that separated the reads from their users.
+The original values occupied spill slots across 21 live segments.
+Moving the reads keeps the three table pointers live instead. It also
+avoids reading fields on paths that skip the consumer.
+
+| Code | Periodic instructions | Decoder RSP operands | Source instructions | Decoder RSP operands |
+|---|---:|---:|---:|---:|
+| Clang | 4,561,608 | 522,077 | 13,067,072 | 1,455,887 |
+| R130 paired | 6,652,368 | 926,477 | 19,004,673 | 2,517,012 |
+| R133 fields | 6,544,631 | 857,828 | 18,687,541 | 2,305,710 |
+| R134 delayed | 6,455,860 | 729,743 | 18,346,454 | 1,910,231 |
+| Delayed plus weight | 6,368,869 | 621,450 | 18,174,182 | 1,721,462 |
+
+QEMU counts cover the linked module. The decoder column counts
+RSP-relative operands in `ZSTD_decompressSequences` alone. On the
+source input QEMU 10.0.13 sometimes split an x86 instruction inside
+a long translation block. The trace reader now re-decodes blocks
+containing `.byte` with Capstone from their contiguous raw bytes.
+Periodic totals for the two earlier builds stayed unchanged.
+
+### Native timings
+
+Same CPU, inputs and 24-trial protocol as R132. Ratios compare Zstd
+round trips to R130 paired at each placement. The first runs (seeds
+134 and 1134) included R133 and a scratch variant with R133's
+fivefold loop weight. The repeats (seed 2134) compared only paired
+and delayed. Each run checked all streams and entry addresses.
+The opt-in object reproduced the scratch variant without weighting.
+
+| Input | Variant | Natural | 0 | 16 | 32 | 48 |
+|---|---|---:|---:|---:|---:|---:|
+| Periodic | Delayed | 0.864 | 0.979 | 0.900 | 0.908 | 0.867 |
+| Periodic | Delayed plus weight | 0.893 | 0.878 | 0.907 | 0.906 | 0.918 |
+| Periodic | Delayed repeat | 0.905 | 0.942 | 0.933 | 0.938 | 0.924 |
+| Source | Delayed | 0.957 | 0.963 | 0.976 | 0.995 | 0.969 |
+| Source | Delayed plus weight | 0.966 | 0.937 | 0.971 | 0.948 | 0.954 |
+| Source | Delayed repeat | 0.976 | 0.967 | 0.986 | 0.981 | 0.981 |
+
+On repeat the natural Zstd ratios to Clang went from 1.407× to
+1.310× on periodic data and 1.239× to 1.202× on source. Median compile
+times over eight builds went from 389 to 387 ms and 374 to 380 ms.
+Clang took 5,164 and 5,094 ms. Function bytes fell from 985,734 to
+983,423. Adding the weight raised this to 988,028. The unweighted
+pass changed no LZ4 or zlib bodies, yet repeat ratios on those
+controls ranged from 0.955 to 1.074. This shared host ran other checks
+on separate cores. The source gains remain small relative to that
+noise. Neither variant met the 10% gate on both inputs.
+
+### Checks
+
+LLVM 18 and 23 matched Clang on 4,096 inputs each. A diamond allows
+one move. A store that may alias on one arm, a load from the object
+itself and a cycle through the destination each block it. An array
+SMT check found no difference when moving an eight-byte read through
+a disjoint eight-byte write and found a counterexample without the
+guard. The path and escape checks rely on the implementation tests.
+
+Repeat R133's commands with `--delay-reads` in place of
+`--private-fields` and seed 2134. For the source trace, use Capstone 5
+and the directory containing the two natural builds.
+
+```sh
+python3 benchmarks/meaning/vector_trace.py "$d/fields-source" \
+  "$LZ4/lib" "$ZLIB" "$z/lib" --variants 2 --input "$d/source" --bitstream
+make build/llvm-allocation
+python3 benchmarks/meaning/codec_spills.py --input "$d/source" "$d/spills-source" \
+  "$d/bmi.bc" "$LZ4/lib" "$ZLIB" "$z/lib" --delay-reads --bitstream
+```

@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R134 delayed reads](benchmarks/meaning/README.md#r134-delayed-reads)
+(#150) moves ordinary reads through private writes after checking
+all paths. On repeat it saved 5.8–7.6% on periodic data and 1.4–3.3%
+on source across controlled placements. It remains [opt-in](docs/LLVM.md#delay-reads-across-private-writes).
+
 [R133 private fields](benchmarks/meaning/README.md#r133-unread-private-fields)
 (#150) removes stores to unread bytes of private stack objects with
 [an x86-64 option](docs/LLVM.md#eliminate-unread-private-fields).

@@ -57,16 +57,64 @@ define void @escape(ptr %dst) {{
   ret void
 }
 '''
+    # Both arms update a private slot. An external write on either path
+    # prevents motion, as does a load from the slot itself.
+    for name, base, write in (("delay", "%p", ""), ("local", "%obj", ""),
+                              ("alias", "%p", "store i32 99, ptr %addr, align 4")):
+        ir += f'''define i64 @{name}(ptr %p, i64 %x) {{
+entry:
+  %obj = alloca i64, align 8
+  store i64 %x, ptr %obj
+  %addr = getelementptr inbounds i8, ptr {base}, i64 4
+  %v = load i32, ptr %addr, align 4
+  %w = zext i32 %v to i64
+  %k = icmp ult i64 %x, 9223372036854775808
+  br i1 %k, label %a, label %b
+a:
+  store i64 11, ptr %obj
+  br label %join
+b:
+  {write}
+  store i64 23, ptr %obj
+  br label %join
+join:
+  %other = load i64, ptr %obj
+  %out = add i64 %w, %other
+  ret i64 %out
+}}
+'''
+    ir += '''define i64 @repeat(ptr %p, i64 %n) {
+entry:
+  %obj = alloca i64
+  store i64 0, ptr %obj
+  %v = load i64, ptr %p
+  br label %loop
+loop:
+  %i = phi i64 [ %n, %entry ], [ %next, %loop ]
+  %old = load i64, ptr %obj
+  %sum = add i64 %old, %v
+  store i64 %sum, ptr %obj
+  %next = sub i64 %i, 1
+  %again = icmp ne i64 %next, 0
+  br i1 %again, label %loop, label %exit
+exit:
+  ret i64 %sum
+}
+'''
     driver = '''
 #include <stdint.h>
 #include <stdio.h>
 typedef uint64_t U;
 extern U fields(U,U), backwards(U,U), overlap(U);
+extern U delay(U*,U), local(U*,U), alias(U*,U), repeat(U*,U);
 int main(void) {
   U x = 123;
   for (int i = 0; i < 4096; ++i) {
     x = x * 6364136223846793005ULL + 1;
-    U a[] = {fields(x, i&1), backwards(x, -(i&1)), overlap(x)};
+    U p = x;
+    U a[] = {fields(x, i&1), backwards(x, -(i&1)), overlap(x),
+             delay(&p,x), local(&p,x), repeat(&p,(i&3)+1), 0};
+    a[6] = alias(&p,x);
     fwrite(a, 1, sizeof a, stdout);
   }
 }
@@ -75,21 +123,24 @@ int main(void) {
     source.write_text(driver)
     sp.run(["llvm-as", "-o", bc], input=ir, text=True, check=True)
     expected = None
-    for mode in ("clang", "default", "private-fields"):
+    for mode in ("clang", "default", "private-fields", "delay-reads"):
         if mode == "clang":
             sp.run(["clang", "-O2", "-c", bc, "-o", obj], check=True)
         else:
-            flags = [] if mode == "default" else ["--private-fields"]
+            flags = [] if mode == "default" else ["--"+mode]
             log = sp.check_output(["build/llvm-object", *flags, "tools/llvm_covers.json", bc, obj],
                                   stderr=sp.STDOUT, text=True)
             removed = int(re.search(r"(\d+) dead stores", log)[1])
+            delayed = int(re.search(r"(\d+) delayed reads", log)[1])
+            if delayed != int(mode == "delay-reads"):
+                raise ValueError(f"{mode} delayed {delayed} reads")
             if removed != (1 + bool(advance) if flags else 0):
                 raise ValueError(f"{mode} removed {removed} stores")
         sp.run(["clang", "-O2", "-static", "-fuse-ld=lld", source, obj, "-o", exe], check=True)
         data = sp.check_output(["qemu-x86_64", exe])
         if expected is None:
             expected = data
-        if data != expected or len(data) != 4096*24:
+        if data != expected or len(data) != 4096*56:
             raise ValueError(mode)
     sp.run(["llvm-as", "-o", bc], input=volatile, text=True, check=True)
     result = sp.run(["build/llvm-object", "--private-fields", "tools/llvm_covers.json", bc, obj],
