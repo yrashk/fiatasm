@@ -10617,3 +10617,68 @@ It eliminated four instructions per hot encoder iteration with
 no reduction in stack references. The object had 37 pointer
 selects. The final variant reversed 21 predicates and used 68
 stack sources. Only the checker ships in this round.
+
+## R154 Reprice spilled definitions and address dependencies
+
+The R148 allocator gives a phi credit for the cost of its incoming
+edges and limits its length penalty to eight positions. Other long
+values can lose to many short temporaries even when they lie on a
+chain of address computations. A spill then adds a dependent read
+before the actual load.
+
+I tried four policies on values defined inside loops. For ordinary
+values, Cap gives the same eight-position limit as a phi. Address
+also counts a use twice when the resolved consumer is a load or
+address calculation in a loop. Definition adds the estimated
+execution frequency at the definition to account for the store.
+Each change accumulates. Phi weights stay as they were. These are
+frequency weights, with no instruction latency multiplier.
+
+Busy uses the same weights as Definition, charging at most eight
+positions where the number of live values exceeds the register
+palette. A difference array and a prefix sum give these durations
+from the live segments. It ignores holes in the available palette
+due to calls and fixed operands. The compiler still honors those
+constraints during assignment. The four variants were compared at
+the R148 option settings. The unmodified R148 control reproduced
+the checkpoint object.
+
+Each variant matched Clang on 73,728 cases from `spill_loops.py`
+(seeds 320 through 351), and passed both native SQLite checks.
+These are local compiler experiments. Codec numbers use the R132
+protocol with 48 trials per placement and seeds 154 and 1154.
+
+| Variant | Source instructions | Text bytes | Periodic Zstd / R130 | Source Zstd / R130 |
+| --- | ---: | ---: | ---: | ---: |
+| R148 | 17,043,748 | 958,991 | 0.852 | 0.919 |
+| Cap | 16,674,726 | 949,311 | 0.843 | 0.901 |
+| Address | 16,588,759 | 949,141 | 0.824 | 0.898 |
+| Definition | 16,357,356 | 950,090 | 0.837 | 0.891 |
+| Busy | 16,360,316 | 951,292 | 0.834 | 0.891 |
+
+Definition had matched-placement intervals of 0.828–0.845 and
+0.884–0.897. Per-offset medians ranged from 0.826 to 0.848 and
+0.881 to 0.907. The aggregate beat the target on both inputs.
+One individual source placement missed it. LZ4 ran at 0.992 and
+0.991, zlib at 1.000 and 1.003. Natural Zstd times against Clang
+were 1.179 and 1.107. The comparison uses the same optimized
+bitcode with Clang 23's LLVM passes disabled.
+
+I chose Definition for the existing x86-64 `--loop-spills` option.
+Address did better on periodic data but its source interval
+extended to 0.910. Busy needed extra work and storage for nearly
+the same point estimates. The clean build reproduced the winning
+object byte for byte. Without loop spills it reproduced the R145
+control. The new ranking removed all early register copies from
+the previous differential test. Adding a second use at loop exit
+restored coverage, and the test checks the address counter too.
+
+LLVM 18 and 23 matched Clang on the strengthened loops. The LLVM
+23 object suite passed. The two short compile samples gave 350
+and 357 ms against R130's 343 and 338 ms. To check the margin
+I repeated R152's `compile_pairs.py` protocol for 80 trials with
+seed 154 and the saved R130, R148 and clean R154 binaries.
+Every timed object matched the corresponding runtime control.
+Median wall times on the shared host were 612, 623 and 624 ms.
+R154's paired build ratio was 1.027 [1.013, 1.043]. A longer
+runtime replication with the clean compiler is still needed.

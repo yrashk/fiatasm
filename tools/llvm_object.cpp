@@ -4085,7 +4085,11 @@ struct Emitter : Native {
           work.push_back(bb);
         }
       };
-      unsigned weight = 0;
+      // A spilled definition in a loop costs a store on every execution.
+      // Phis already pay for stores on their incoming edges.
+      int start = iv.live.front().start;
+      bool local = loopSpills && depth[start] && !isa<PHINode>(iv.val);
+      unsigned weight = local ? frequency(start) : 0;
       auto consume = [&](const Use &u) {
         auto *user = cast<Instruction>(u.getUser());
         while (fold(user))
@@ -4093,7 +4097,14 @@ struct Emitter : Native {
         if (auto *p = dyn_cast<PHINode>(user))
           user = p->getIncomingBlock(u)->getTerminator();
         int end = pos.lookup(user);
-        weight += frequency(end);
+        unsigned uses = frequency(end);
+        weight += uses;
+        // Address operands can serialize a reload with a second load.
+        // Count the resolved consumer, after following folded expressions.
+        if (local && depth[end] && isa<LoadInst, GetElementPtrInst>(user)) {
+          weight += uses;
+          ++addressUses;
+        }
         if (trial)
           memoryCost[&iv - ranges.data()] += (1ULL + frequency(end)) * loadCost;
         visit(user->getParent(), end);
@@ -4148,10 +4159,11 @@ struct Emitter : Native {
       if (auto *phi = dyn_cast<PHINode>(iv.val)) {
         for (auto *pred : phi->blocks())
           weight += frequency(pos.lookup(pred->getTerminator()));
-        // Charge at most eight positions to keep backedge copies
-        // competitive with short temporaries in the loop body.
-        span = std::min(span, 8u);
       }
+      // Use the same cap for local definitions so that long chains
+      // of address calculations can compete with short temporaries.
+      if (local || isa<PHINode>(iv.val))
+        span = std::min(span, 8u);
       // Repeated address uses pay for a dependent reload on every
       // access. Cap the length penalty for shared bases too.
       if (iv.val->getType()->isPointerTy() && !iv.val->hasOneUse())
@@ -6912,7 +6924,8 @@ int main(int argc, char **argv) try {
         << " short jumps, " << e.recipes
         << " DAG recipes, " << e.patterns << " register patterns, " << e.fused
         << " fused branches, " << e.chained << " chain edges, "
-        << e.joinedSpills << " joined slots, " << e.prefixHits << " prefix reads, " << e.deadWrites << " dead stores, "
+        << e.joinedSpills << " joined slots, " << e.prefixHits << " prefix reads, "
+        << e.addressUses << " weighted addresses, " << e.deadWrites << " dead stores, "
         << e.guards << " split guards, " << e.guardedReads << " guarded loads, "
         << e.delayedReads << " delayed reads, " << e.pairs << " paired divisions, " << e.reduced
         << " reductions, " << e.addresses << " simplified indices, " << e.copies

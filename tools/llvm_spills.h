@@ -10,7 +10,7 @@ struct Range {
   bool pinned = false;
 };
 bool loopSpills = false;
-unsigned joinedSpills = 0, prefixHits = 0;
+unsigned joinedSpills = 0, prefixHits = 0, addressUses = 0;
 struct Prefix {
   int home;
   bool emitted = false;

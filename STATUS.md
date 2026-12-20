@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R154 Reprice spilled definitions and address dependencies](benchmarks/meaning/README.md#r154-reprice-spilled-definitions-and-address-dependencies)
+(#150) tests register allocation policies for long loop values against the R148 checkpoint.
+
 [R153 Verify both orientations of a register select](benchmarks/meaning/README.md#r153-verify-both-orientations-of-a-register-select)
 (#150) checks both select orientations for ten comparison predicates. Giving pointer selects the same treatment as integer selects removed 105,904 executed instructions from the sequence encoder.
 

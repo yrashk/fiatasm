@@ -366,6 +366,15 @@ on a BMI2 target run
 build/llvm-object --loop-spills --chain-blocks --split-guards --delay-reads --bitstream tools/llvm_covers.json input.bc output.o
 ```
 
+For a non-phi value defined in a loop, the allocator counts the
+definition as well as the uses when estimating spill traffic.
+It counts an in-loop use twice if the consumer after folding is a
+load or an address calculation. A reload there can delay the next
+memory access. The `weighted addresses` counter records these uses.
+Like a phi, a loop definition pays a length penalty of at most
+eight positions. This cap affects the ranking only. The register
+must still be available throughout the live range.
+
 The allocator tries to give a spilled phi and its spilled loop
 input the same stack slot. It takes high-frequency edges first
 and checks the inclusive live segments of every pair of members

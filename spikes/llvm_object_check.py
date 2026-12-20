@@ -2695,24 +2695,33 @@ def loop_spill_check(cc, header, root):
                    "right:", "br label %via", "via:", "br label %tail",
                    "tail:", "br label %join", "join:",
                    "%z = phi i64 [%p1, %left], [%p2, %tail]", "%new = load i64, ptr %a"]
+            # A second use after the chain keeps the narrow values live
+            # beyond the point where an early register copy is useful.
             v = "%new"
+            widths = []
             for i in range(size):
                 op = rng.choice(("add", "sub", "xor", "mul"))
                 w = rng.choice((8, 16, 32))
+                widths.append(w)
                 ir += [f"%small{i} = trunc i64 %p{i} to i{w}",
                        f"%wide{i} = sext i{w} %small{i} to i64",
                        f"%mix{i} = {op} i64 %wide{i}, {v}",
                        f"%out{i} = add i64 %mix{i}, %z"]
                 v = f"%out{i}"
             ir += ["%next = add i64 %iter, 1", "%again = icmp ult i64 %next, 9",
-                   "br i1 %again, label %loop, label %exit", "exit:", f"ret i64 {v}", "}"]
+                   "br i1 %again, label %loop, label %exit", "exit:"]
+            for i, w in enumerate(widths):
+                ir += [f"%last{i} = zext i{w} %small{i} to i64",
+                       f"%sum{i} = add i64 %last{i}, {v}"]
+                v = f"%sum{i}"
+            ir += [f"ret i64 {v}", "}"]
     text = "\n".join(ir)
     bc = root / "spill.bc"
     sp.run(["llvm-as", "-o", bc], input=text, text=True, check=True)
     for options in ([], ["--loop-spills"], ["--loop-spills", "--chain-blocks"]):
         log = sp.run(["build/llvm-object", *options, "tools/llvm_covers.json", bc,
                       root / "machine.o"], stderr=sp.PIPE, text=True, check=True).stderr
-        for counter in ("joined slots", "prefix reads"):
+        for counter in ("joined slots", "prefix reads", "weighted addresses"):
             assert bool(re.search(r"[1-9]\d* " + counter, log)) == bool(options), log[:500]
         if "--chain-blocks" in options:
             assert re.search(r"[1-9]\d* chain edges", log)
