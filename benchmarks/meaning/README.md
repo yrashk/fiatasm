@@ -9559,3 +9559,78 @@ samples in the output directory and prints the three ratios per case.
 taskset -c 2 python3 benchmarks/meaning/codec_swap.py "$d/swaps" \
   "$d/bmi.bc" "$d/source" "$LZ4/lib" "$ZLIB" "$z/lib"
 ```
+
+## R136 Split guards
+
+R135 isolated the match finder. Its main path materialized both
+comparisons before testing a compound condition. Can the first
+comparison sometimes decide the branch on its own?
+
+`tools/llvm_guards.py` checks x64 CMP and the conditional jumps
+against all ten integer predicates. For each total binary form in
+the predicate search it asks whether one stopping bit makes
+`x == stop ? stop : y` equivalent on all four i1 assignments.
+It charges the extra jump against the materialized results and the
+binary operation using Fiat costs. AND and MUL stop at zero, OR at
+one. XOR has no such bit. No profile enters that search.
+
+The x64 option `--split-guards` repairs the join edges and guards
+adjacent ordinary reads used only by the second comparison. LLVM
+18 and 23 differential tests matched Clang on 83,968 calls each,
+including reversed operands, shared predicates, a store between
+load and comparison and two successors with phi inputs. The checks
+also require 31 splits and 60 guarded loads in the test module.
+
+### Zstd and controls
+
+The 38-module BMI2 build split 466 guards and guarded 49 loads.
+A preliminary restriction to pairs of reads found eleven guards.
+QEMU instruction counts include one compression and decompression.
+The last column isolates the source input's match finder.
+
+| Build | Periodic | Source | Source doubleFast |
+|---|---:|---:|---:|
+| R130 | 6,652,368 | 19,004,673 | 7,141,821 |
+| R134 | 6,455,860 | 18,346,454 | 7,141,821 |
+| R134 + pairs only | 6,366,666 | 18,037,403 | 6,832,770 |
+| R134 + all splits | 6,336,685 | 17,764,812 | 6,561,861 |
+
+We retested the three reproducible builds with 64 trials per
+placement on the R132 inputs, checking streams against Clang and
+function bodies against their natural builds. Each number below
+is a median of paired whole-codec time ratios to R130. The last
+column takes the geometric mean across the four matched offsets.
+
+| Input | Passes | Natural | 0 | 16 | 32 | 48 | Matched |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Periodic | R134 | 0.912 | 0.908 | 0.923 | 0.919 | 0.890 | 0.910 |
+| Periodic | R134 + splits | 0.922 | 0.881 | 0.923 | 0.896 | 0.889 | 0.897 |
+| Source | R134 | 0.968 | 0.989 | 0.958 | 0.983 | 0.965 | 0.973 |
+| Source | R134 + splits | 0.971 | 0.965 | 0.953 | 0.962 | 0.959 | 0.960 |
+
+The full option set measured 1.317× Clang in natural layout on
+periodic data and 1.201× on source. Matched LZ4 and zlib ratios
+to R130 were 0.966 and 1.005 on periodic, 1.002 and 1.002 on source.
+Function bytes fell from 985,734 to 976,968. Median compile time
+over eight builds went from 461 to 454 ms on the first run and
+479 to 468 ms on the second. Clang took 5,664 and 6,984 ms.
+
+`placement_pairs.py` resamples the 32 forward/reverse pairs 1,000
+times, keeping all four placements together. The middle 95% for the
+combined Zstd ratio to R130 spans 0.884–0.915 on periodic and
+0.951–0.971 on source. This quantifies variation within one run on
+a shared host. It excludes differences across runs and machines.
+The splits alone versus R134 measured 0.983 and 0.984 at matched
+offsets, with a small loss at natural placement on both. The 10%
+goal still needs work on the second input. Keep the flag optional.
+
+Use the same R132 inputs. Omit `--input` for periodic data.
+
+```sh
+taskset -c 2 python3 benchmarks/meaning/vector_blocks.py "$d/guards" \
+  "$d/bmi.bc" "$LZ4/lib" "$ZLIB" "$z/lib" --seed 2136 --trials 64 \
+  --input "$d/source" --variant=--bitstream --variant='--delay-reads --bitstream' \
+  --variant='--split-guards --delay-reads --bitstream' > "$d/times"
+python3 benchmarks/meaning/placement_pairs.py "$d/times" 2
+python3 benchmarks/meaning/placement_pairs.py "$d/times" 2 1
+```

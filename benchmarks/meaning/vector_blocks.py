@@ -12,7 +12,7 @@ FLAGS = [["--no-scan"], ["--vector-only"], [], ["--vector-blocks"]]
 
 
 def measure(root, bc, include, seed, bitstream=False, allocation=False,
-            variants=None, corpus=None, split=False):
+            variants=None, corpus=None, split=False, trials=24):
     modes = [[], ["--bit-shifts"], ["--bit-fields"], ["--bit-priority"]] if bitstream else FLAGS
     if allocation:
         modes = [[], ["--bit-fields"], ["--bit-priority"], ["--bitstream"]]
@@ -74,7 +74,7 @@ def measure(root, bc, include, seed, bitstream=False, allocation=False,
     if split:
         labels = [f"{codec}-{op}" for codec in labels for op in ("encode", "decode")]
         extra = ["--phases"]
-    for trial in range(24):
+    for trial in range(trials):
         if not trial % 2:
             rng.shuffle(phases)
             orders = []
@@ -120,6 +120,9 @@ if __name__ == "__main__":
                        help="one flag string per build, e.g. --variant='' --variant=--bitstream")
     parser.add_argument("--input", type=Path, help="exactly 256 KiB to replace the periodic input")
     parser.add_argument("--phases", action="store_true", help="measure encoding and decoding separately")
+    parser.add_argument("--trials", type=int, default=24)
     args = parser.parse_args()
+    if args.trials <= 0 or args.trials % 2:
+        parser.error("--trials requires a positive even count")
     measure(args.root, args.bc, args.include, args.seed, args.bitstream, args.allocation,
-            args.variant, args.input, args.phases)
+            args.variant, args.input, args.phases, args.trials)

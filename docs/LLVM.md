@@ -357,6 +357,25 @@ The proof covers the register operation. Allocation, addressing,
 instruction bytes and feature selection rely on differential tests.
 See the [R126 results](../benchmarks/meaning/README.md#r126-fixed-integer-vectors).
 
+## Split compound guards
+
+Prefix the x64 options with `--split-guards` to try two conditional
+branches for a pair of integer comparisons. For example, use
+`--split-guards --delay-reads --bitstream` on a BMI2 machine.
+`tools/llvm_guards.py` checks the x64 condition codes against LLVM
+predicates. It then searches for a stopping value on canonical i1
+operands and compares the extra jump with the saved Boolean work.
+Regenerate `tools/llvm_guards.h` by redirecting the script's stdout.
+
+Only a single-use operation immediately before a branch qualifies.
+The second comparison must immediately precede that operation and
+have no other use. The pass also moves adjacent single-use ordinary
+loads into the second block if that comparison consumes them. It
+leaves stores, volatile and atomic accesses in place, repairs both
+successors' phi inputs and drops the old branch weights. The solver
+checks the predicate identities. It does not prove the CFG edits,
+instruction scheduling or a runtime gain.
+
 ## Delay reads across private writes
 
 For x86-64, `--delay-reads` enables [private field removal](#eliminate-unread-private-fields)

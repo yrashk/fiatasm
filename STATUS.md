@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R136 split guards](benchmarks/meaning/README.md#r136-split-guards)
+(#150) derives short-circuit branches from Boolean meanings and x64
+costs. The optional pass saved 582 thousand executed instructions on
+the source input over R134. The sequence encoder remains a priority.
+
 [R135 codec function swaps](benchmarks/meaning/README.md#r135-codec-function-swaps)
 (#150) isolated the match finder and sequence encoder as the largest
 compression opportunities on two inputs. The harness compares both

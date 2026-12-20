@@ -70,6 +70,7 @@ static string symbol(const GlobalValue *g) {
 #include "llvm_native.h"
 namespace {
 #include "llvm_private.h"
+#include "llvm_guards.h"
 enum class Field { Zero, One, Literal, Negative, Power };
 struct IndexRule {
   StringLiteral opcode;
@@ -6124,6 +6125,67 @@ struct Emitter : Native {
     allocate(f, bytes, count);
   }
 
+  bool useGuards = false;
+  unsigned guards = 0, guardedReads = 0;
+
+  // Lower two comparisons straight to conditional edges. A register
+  // holding the first result can otherwise survive an entire loop.
+  void splitGuards(Function &f) {
+    for (auto &bb : make_early_inc_range(f)) {
+#if LLVM_VERSION_MAJOR >= 23
+      auto *br = dyn_cast<CondBrInst>(bb.getTerminator());
+      if (!br)
+        continue;
+#else
+      auto *br = dyn_cast<BranchInst>(bb.getTerminator());
+      if (!br || br->isUnconditional())
+        continue;
+#endif
+      auto *logic = dyn_cast<BinaryOperator>(br->getCondition());
+      if (!logic || !logic->hasOneUse() || logic->getNextNode() != br)
+        continue;
+      auto *yes = br->getSuccessor(0), *no = br->getSuccessor(1);
+      if (yes == no || yes == &bb || no == &bb)
+        continue;
+      auto *cmp = dyn_cast_or_null<ICmpInst>(logic->getPrevNode());
+      if (!cmp || !cmp->hasOneUse())
+        continue;
+      unsigned side = logic->getOperand(1) == cmp ? 1 : 0;
+      if (logic->getOperand(side) != cmp)
+        continue;
+      auto *left = dyn_cast<ICmpInst>(logic->getOperand(1 - side));
+      if (!left)
+        continue;
+      int stop = earlyExit(logic->getOpcode(), left->hasOneUse());
+      if (stop < 0)
+        continue;
+
+      auto *next = BasicBlock::Create(f.getContext(), "", &f, bb.getNextNode());
+      // Only take a contiguous suffix of ordinary reads consumed by
+      // this one comparison. Move them in their original order.
+      while (auto *ld = dyn_cast_or_null<LoadInst>(cmp->getPrevNode())) {
+        if (!ld->isSimple() || !ld->hasOneUse() || *ld->user_begin() != cmp)
+          break;
+        ld->moveBefore(*next, next->begin());
+        ++guardedReads;
+      }
+      cmp->moveBefore(*next, next->end());
+      IRBuilder<NoFolder>(next).CreateCondBr(cmp, yes, no);
+
+      // The early exit gains a predecessor. Only the second comparison
+      // reaches the other successor, so replace its old predecessor.
+      for (auto &p : (stop ? yes : no)->phis())
+        p.addIncoming(p.getIncomingValueForBlock(&bb), next);
+      for (auto &p : (stop ? no : yes)->phis())
+        p.setIncomingBlock(p.getBasicBlockIndex(&bb), next);
+      br->setCondition(left);
+      br->setSuccessor(stop ? 1 : 0, next);
+      br->setMetadata(LLVMContext::MD_prof, nullptr);
+      logic->eraseFromParent();
+      ++guards;
+    }
+  }
+
   bool privateFields = false, deferLoads = false;
   unsigned deadWrites = 0, delayedReads = 0;
   void function(Function &f) {
@@ -6148,6 +6210,8 @@ struct Emitter : Native {
           internalRegions(f);
       }
     }
+    if (useGuards)
+      splitGuards(f);
     if (privateFields) {
       SmallPtrSet<StoreInst *, 32> local;
       deadWrites += discardPrivateFields(f, dl, local);
@@ -6590,6 +6654,11 @@ struct Emitter : Native {
   }
 };
 int main(int argc, char **argv) try {
+  bool guards = argc > 1 && StringRef(argv[1]) == "--split-guards";
+  if (guards) {
+    ++argv;
+    --argc;
+  }
   bool delay = argc > 1 && StringRef(argv[1]) == "--delay-reads";
   bool fields = delay || (argc > 1 && StringRef(argv[1]) == "--private-fields");
   if (fields) {
@@ -6669,7 +6738,7 @@ int main(int argc, char **argv) try {
     --argc;
   }
   require(argc >= 4 && argc % 2 == 0,
-          "usage: llvm-object [--private-fields|--delay-reads] [--bit-shifts|--bit-fields|--bit-priority|--bitstream|--no-scan|--vector-only|--vector-blocks|--timed-values|--block-values|--carry|--cfg-regions|--no-observers|--no-graphs|--no-fusion|--ssa-reps|--no-emission|--no-compat|--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
+          "usage: llvm-object [--split-guards] [--private-fields|--delay-reads] [--bit-shifts|--bit-fields|--bit-priority|--bitstream|--no-scan|--vector-only|--vector-blocks|--timed-values|--block-values|--carry|--cfg-regions|--no-observers|--no-graphs|--no-fusion|--ssa-reps|--no-emission|--no-compat|--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
           "--schedule-candidates|--schedule-learned|"
           "--joint=forms|ties|both|learned|chains|loops|loop-ranges|paths|path-ranges|local-paths|priced|priced-ranges|budget|hot|hot-ranges|hot-spills|abi|entry|wrap|bind] "
           "tools/llvm_covers.json input.bc "
@@ -6703,6 +6772,7 @@ int main(int argc, char **argv) try {
     e.cfgRegions = cfg;
     e.useRegions = regions;
     e.usePacked = !noPacked;
+    e.useGuards = guards && e.x;
     e.privateFields = fields && e.x;
     e.deferLoads = delay;
     e.bitMode = e.x ? bits : 0;
@@ -6747,6 +6817,7 @@ int main(int argc, char **argv) try {
         << " short jumps, " << e.recipes
         << " DAG recipes, " << e.patterns << " register patterns, " << e.fused
         << " fused branches, " << e.deadWrites << " dead stores, "
+        << e.guards << " split guards, " << e.guardedReads << " guarded loads, "
         << e.delayedReads << " delayed reads, " << e.pairs << " paired divisions, " << e.reduced
         << " reductions, " << e.addresses << " simplified indices, " << e.copies
         << " inline copies, " << e.loops.hoists << " hoists, " << e.loops.recurs
