@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [R172 Repeat width inference and word selection](benchmarks/meaning/README.md#r172-repeat-width-inference-and-word-selection) (#150). Keep both comparisons in the report. R130 measures cumulative progress. R154 isolates the incremental effect of removing redundant word normalization and sharing clean truncations.
+
 - 2026-12-20. [R171 Separate compilation costs from execution time](benchmarks/meaning/README.md#r171-separate-compilation-costs-from-execution-time) (#150). Use a separate executable for stage profiling. Verify the wall-clock effect in release builds without probes and keep LLVM module verification in the timed path.
 
 - 2026-12-20. [R170 Stress temporary registers in bitstream loops](benchmarks/meaning/README.md#r170-stress-temporary-registers-in-bitstream-loops) (#150). Count actual assignments in addition to test inputs. The SQLite checks exercised very few temporary homes. Retain the generated workload as an independent differential test even if no new policy ships.

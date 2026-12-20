@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R172 Repeat width inference and word selection](benchmarks/meaning/README.md#r172-repeat-width-inference-and-word-selection)
+(#150) repeats R162 Short and Word on three inputs with the original object and placement controls. The measurements isolate the combined width change from scheduling and memory updates.
+
 [R171 Separate compilation costs from execution time](benchmarks/meaning/README.md#r171-separate-compilation-costs-from-execution-time)
 (#150) profiles the frozen compiler by stage and tests reusing folding decisions during live-range construction. The matched compiler comparison checks every object byte for byte.
 

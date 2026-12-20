@@ -11575,3 +11575,38 @@ R130 or R154 file as appropriate.
 The direct paired ratio to R154 is 1.0013 [0.9913, 1.0238].
 Paired medians need not equal the ratio of the two medians.
 All objects matched. Keep the existing live-range builder.
+
+## R172 Repeat width inference and word selection
+
+Freeze the [R162](#r162-infer-register-width-bounds-from-meanings)
+Short and Word experiment. Infer a bound with a 12-node budget
+and use the full word result of the chosen 32-bit BMI2 forms.
+This run includes neither memory updates nor experimental
+register loans. On the 38-module input the matcher shares
+15 truncations and skips 872 normalizations. Text falls from
+950,090 to 947,378 bytes. The source run's natural candidate
+object matched the saved R162 experiment byte for byte.
+
+Use the three R159 inputs, seeds 172, 1172 and 2172 with 96
+trials per placement. Report paired Zstd ratios for whole round
+trips across the four matched placements. The last column gives
+the candidate at natural addresses against the Clang executable.
+
+| Input | R154 / R130 | Candidate / R130 | Candidate / R154 | Candidate / Clang |
+| --- | ---: | ---: | ---: | ---: |
+| Periodic | 0.8420 | 0.8377 [0.8295, 0.8444] | 0.9855 [0.9740, 0.9961] | 1.1874 |
+| Source | 0.8926 | 0.8854 [0.8799, 0.8920] | 0.9943 [0.9872, 0.9994] | 1.0898 |
+| SQLite text | 0.8931 | 0.8921 [0.8855, 0.8971] | 0.9932 [0.9865, 1.0006] | 1.0877 |
+
+All three candidate intervals against R130 cleared 10%. Against
+R154 the effect was small, with the SQLite input interval still
+including 1. LZ4 and zlib ratios against R130 were 0.9987 / 0.9952
+on periodic, 0.9942 / 1.0020 on source and 0.9878 / 1.0013 on
+SQLite text. The eight-rotation compiler medians in R130,
+R154 and candidate order were 386 / 391 / 378, 419 / 414 / 411
+and 402 / 395 / 401 ms. Those short runs do not isolate changes
+of a few percent.
+
+Retain the pair for a joint trial with R169. Before adoption,
+check the machine count representation, alias lifetimes and
+the generated table independently. No compiler change here.
