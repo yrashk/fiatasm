@@ -12366,3 +12366,77 @@ clear additional gain. The form without address folding did not
 establish a win on any input. Retain this as an experiment until
 the extra indexing and its interaction with other allocation
 choices are checked.
+
+## R190 Measure temporary registers and word writes together
+
+Combine R183 Strict with R155 Word. Use a standalone C++ build
+without experiment selectors. This drops the extra width lookup
+for smaller projections. On R130 bitcode it allocates 343 temporary
+ranges. The object matches the corresponding experimental build
+byte for byte. Natural placement objects for all three compilers
+also match their release builds.
+
+### Compilation
+
+Run [compile_pairs.py](compile_pairs.py) with seed 190 on core 2.
+Use the 38-module R130 bitcode. Supply the R130 compiler with
+`--bitstream` and both later compilers with
+`--loop-spills --chain-blocks --split-guards --delay-reads --bitstream`.
+One warm process and 192 measured processes for each compiler
+all produced their expected object. The ratio is the median of
+paired times with a 95% bootstrap interval over reversed pairs.
+
+| Compiler | Median ms | Ratio to R130 | Function bytes |
+| --- | ---: | ---: | ---: |
+| R130 | 373.81 | 1 | 985,734 |
+| R154 | 387.01 | 1.0189 [1.0102, 1.0296] | 950,090 |
+| Combined | 387.70 | 1.0330 [1.0220, 1.0430] | 943,148 |
+
+### Execution
+
+Use the R132 codec protocol with 96 trials per placement on core
+3. Use seeds 190, 1190, 2190, 3190, 4190 and 5190 in table order.
+SQLite denotes source text. Code is x86-64 machine code. Compare
+whole Zstd round trips against each Fiat baseline at matching
+function addresses. Clang is timed at natural placement only.
+Report 95% intervals by resampling reversed pairs within placements.
+
+| Input | Combined / R130 | Combined / R154 | Natural / Clang |
+| --- | ---: | ---: | ---: |
+| Periodic | 0.8159 [0.8059, 0.8244] | 0.9671 [0.9551, 0.9846] | 1.1580 [1.1245, 1.1796] |
+| Source | 0.8800 [0.8747, 0.8854] | 0.9732 [0.9670, 0.9830] | 1.0702 [1.0544, 1.0904] |
+| SQLite | 0.8785 [0.8740, 0.8848] | 0.9832 [0.9762, 0.9893] | 1.0818 [1.0712, 1.0998] |
+| Code | 0.8909 [0.8856, 0.8986] | 0.9790 [0.9734, 0.9855] | 1.1171 [1.1076, 1.1378] |
+| PDF | 0.9485 [0.9369, 0.9621] | 0.9912 [0.9828, 1.0047] | 1.1946 [1.1603, 1.2228] |
+| DVI | 0.8732 [0.8689, 0.8777] | 0.9835 [0.9786, 0.9880] | 1.1002 [1.0935, 1.1110] |
+
+The geometric means across inputs in those columns were 0.8803, 0.9795 and 1.1195, respectively.
+
+| Combined / R130 | 0 | 16 | 32 | 48 |
+| --- | ---: | ---: | ---: | ---: |
+| Periodic | 0.8122 | 0.8069 | 0.8185 | 0.8264 |
+| Source | 0.8705 | 0.8824 | 0.8845 | 0.8828 |
+| SQLite | 0.8631 | 0.8854 | 0.8871 | 0.8786 |
+| Code | 0.8860 | 0.8858 | 0.8934 | 0.8982 |
+| PDF | 0.9430 | 0.9668 | 0.9432 | 0.9412 |
+| DVI | 0.8712 | 0.8716 | 0.8717 | 0.8784 |
+
+| Combined / R130 | LZ4 | zlib |
+| --- | ---: | ---: |
+| Periodic | 0.9833 [0.9717, 0.9973] | 0.9971 [0.9825, 1.0085] |
+| Source | 0.9870 [0.9799, 0.9929] | 1.0174 [1.0061, 1.0288] |
+| SQLite | 0.9817 [0.9759, 0.9894] | 1.0052 [0.9970, 1.0132] |
+| Code | 0.9677 [0.9575, 0.9758] | 1.0202 [1.0121, 1.0270] |
+| PDF | 0.9756 [0.9597, 0.9971] | 0.9855 [0.9756, 1.0012] |
+| DVI | 0.9863 [0.9776, 0.9922] | 1.0056 [0.9999, 1.0146] |
+
+Five inputs cleared 10% at all four offsets. The PDF reduction
+was 5.15% overall. The other codecs did not move in lockstep.
+LZ4 improved on all six inputs. Zlib slowed by 1.74% on source
+and 2.02% on Code. Direct zlib comparisons to R154 for those two
+were 0.9992 [0.9871, 1.0137] and 1.0013 [0.9914, 1.0097].
+Each statistic uses a separate median, so these ratios need
+not multiply exactly. Retain both as regression checks. The
+natural-placement comparison still puts Fiat 11.95% behind
+Clang across the six inputs. Schedule a separate measurement
+with Clang's entries also fixed.

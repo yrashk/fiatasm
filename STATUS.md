@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R190 Measure temporary registers and word writes together](benchmarks/meaning/README.md#r190-measure-temporary-registers-and-word-writes-together)
+(#150) compares a clean combined build to both earlier compilers on six inputs and checks the resulting objects against the measurement builds.
+
 [R189 Repeat memory updates on a histogram heavy input](benchmarks/meaning/README.md#r189-repeat-memory-updates-on-a-histogram-heavy-input)
 (#150) checks whether unary memory operations that removed little time on source become useful on an input with more histogram work.
 

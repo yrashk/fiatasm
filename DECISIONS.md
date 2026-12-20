@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [R190 Measure temporary registers and word writes together](benchmarks/meaning/README.md#r190-measure-temporary-registers-and-word-writes-together) (#150). Measure the exact code that would ship. The temporary register policy and the simplified word writes affect the same instructions and can change each other's allocation and layout.
+
 - 2026-12-20. [R189 Repeat memory updates on a histogram heavy input](benchmarks/meaning/README.md#r189-repeat-memory-updates-on-a-histogram-heavy-input) (#150). Measure the entire round trip as well as instruction savings within the optimized function. Accounting for a larger fraction of executed instructions need not imply the same fraction of run time.
 
 - 2026-12-20. [R188 Compare instruction gaps across six inputs](benchmarks/meaning/README.md#r188-compare-instruction-gaps-across-six-inputs) (#150). Report the mix of functions as well as total instruction counts. A codec may spend most of its time on different stages for different inputs.
