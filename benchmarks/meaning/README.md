@@ -11485,3 +11485,46 @@ on periodic and 0.8808 [0.8737, 0.8903] on source. Both
 versions with just one temporary register had intervals
 including 1 on periodic data. Keep All as a reference for
 testing stricter clobber checks. No production change.
+
+## R170 Stress temporary registers in bitstream loops
+
+[bit_loops.py](bit_loops.py) generates 24 functions per seed.
+Each loop keeps 8–25 values live through a permuted backedge.
+Within each iteration, select 24–64 operations with random
+dependencies. Include 32- and 64-bit variable shifts with masked
+counts, low-field masks, arithmetic, selects, truncations, signed
+and unsigned extensions and indexed loads and stores. Each index
+is in the initialized 64-word array. The driver observes the
+entire array and return value separately after each call.
+
+```sh
+python3 benchmarks/meaning/bit_loops.py "$d/pressure" --trials 512
+```
+
+Run on native x86-64 with BMI2. The public script defaults to
+the bitstream selector alone and the complete R154 configuration.
+Each run needs a fresh directory. On a mismatch, the seed, kernel,
+input number and output word identify the failing case. Word 64
+is the return value.
+
+The local experiment used seeds 0–511 with 128 inputs per
+function. Each row matched the Clang oracle on 1,572,864
+executions. Every build selected 135,160 variable shifts.
+The following counts are static assignments made by the R169
+experimental allocator, summed over all 512 modules.
+
+| Policy | RAX | RDI | RSI |
+| --- | ---: | ---: | ---: |
+| R154 | 0 | 0 | 0 |
+| Result | 5,042 | 0 | 0 |
+| Right | 0 | 0 | 18,915 |
+| All | 5,170 | 9,387 | 8,468 |
+| Earliest end | 5,048 | 9,484 | 8,514 |
+| Result with final read | 12,960 | 0 | 0 |
+| All with final read | 13,018 | 2,733 | 8,023 |
+
+This test exercises pure integer recipes, private BMI2 forms,
+memory and backedges. It does not establish scratch availability
+for arbitrary instructions, calls, region fusion or exceptional
+paths. The public script also passed a separate 16-seed run in
+both default modes, with 49,152 matching executions per mode.

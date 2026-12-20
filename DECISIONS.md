@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [R170 Stress temporary registers in bitstream loops](benchmarks/meaning/README.md#r170-stress-temporary-registers-in-bitstream-loops) (#150). Count actual assignments in addition to test inputs. The SQLite checks exercised very few temporary homes. Retain the generated workload as an independent differential test even if no new policy ships.
+
 - 2026-12-20. [R169 Assign short local ranges to temporary registers](benchmarks/meaning/README.md#r169-assign-short-local-ranges-to-temporary-registers) (#150). Require an independent clobber check for every lowering before generalizing the temporary register assignments. A successful set of codec tests cannot prove that a fallback recipe leaves a specific register untouched.
 
 - 2026-12-20. [R168 Combine the independent loop experiments](benchmarks/meaning/README.md#r168-combine-the-independent-loop-experiments) (#150). Use the same binary for nested comparisons. The five changes affect instruction order, register pressure and final layout together. Individual changes in guest count or modeled issue pressure do not establish their combined effect on time.

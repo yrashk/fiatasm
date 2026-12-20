@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R170 Stress temporary registers in bitstream loops](benchmarks/meaning/README.md#r170-stress-temporary-registers-in-bitstream-loops)
+(#150) adds a defined BMI2 loop generator and tests the R169 scratch assignments on 12,288 functions with simultaneous register and memory outputs.
+
 [R169 Assign short local ranges to temporary registers](benchmarks/meaning/README.md#r169-assign-short-local-ranges-to-temporary-registers)
 (#150) tests three temporary register roles independently and together inside loops. Combining all three removes over 400,000 executed instructions on the source sample.
 
