@@ -35,7 +35,7 @@ def instructions(binary, names):
     return code, owner
 
 
-def paths(binary, trace, names):
+def paths(binary, trace, names, addresses=False):
     code, owner = instructions(binary, names)
     pcs = {}
     weights = {name: Counter() for name in names}
@@ -77,7 +77,7 @@ def paths(binary, trace, names):
         if not repeats[name]:
             raise ValueError(f"no return path within 128 translations for {name}")
         route, count = repeats[name].most_common(1)[0]
-        sequence = [code[p] for key in route for p in pcs[key]]
+        sequence = [p if addresses else code[p] for key in route for p in pcs[key]]
         yield name, start[name], weights[name][start[name]], count, sequence
 
 

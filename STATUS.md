@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R175 Follow dependence cycles through stack slots](benchmarks/meaning/README.md#r175-follow-dependence-cycles-through-stack-slots)
+(#150) adds a path recurrence diagnostic with per-input latency, byte-level stack dependencies and a witness for the maximum modeled cycle mean. The decoder has two stack transfers on its longest modeled cycle.
+
 [R174 Split live values at block entries](benchmarks/meaning/README.md#r174-split-live-values-at-block-entries)
 (#150) tests whether giving an input a fresh home at a loop block boundary reduces pressure enough to pay for the incoming copies.
 

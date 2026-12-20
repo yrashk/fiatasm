@@ -11717,3 +11717,73 @@ Local slowed periodic by about 1.9%. Invariant removed 27,220
 instructions on the source input but neither runtime interval
 excluded one. Both policies increased text and median build time.
 Keep the R154 allocator.
+
+## R175 Follow dependence cycles through stack slots
+
+[The cycle tool](path_cycles.py) uses the observed paths from
+[R167](#r167-model-frequently-executed-paths). Decode the actual
+instructions with Capstone. Track individual GPR bytes, including
+zeroing the upper half on 32-bit writes. Track other registers as
+reported, including flags as one resource. A fixed RSP displacement
+names a sequence of frame bytes. Read and write those resources
+in addition to the explicit register operands. Reject calls,
+returns and changes to RSP.
+
+Read scalar `@cost` values from x64.fi and x64-ext.fi. Group
+costs by mnemonic where they agree. Distinguish copies, loads,
+stores and indexed or simple LEAs. Use ADD for unpriced or
+ambiguous scalar operations and ordinary register extensions.
+Charge a folded load to its address and memory inputs. Charging
+it to the other register input as well raised the Fiat encoder
+estimate from 19 to 30 because a register chain included several
+adds with independent memory operands.
+
+Each writer at the end of a traversal supplies an initial token
+for the next one. Propagate the longest dependency from each token
+to each final writer. For the resulting graph, find the maximum
+weight of a closed walk divided by its length in traversals.
+The maximum can be attained by a simple cycle, so check lengths
+through the number of boundary writers. The detail option prints
+instruction addresses and costs on one such cycle.
+
+### Source paths
+
+Entries are Fiat R154 / Clang. Free stack removes the cost of
+fixed stack loads and stores while retaining the data edges.
+Simple LEA charges one cycle for every LEA instead of three for
+indexed forms. These are separate changes to the full model.
+
+| Repeated path | Full | Free stack | Simple LEA |
+| --- | ---: | ---: | ---: |
+| Sequence encoder | 19 / 17 | 13 / 11 | 15 / 15 |
+| doubleFast | 6 / 6 | 3 / 2 | 6 / 6 |
+| Sequence decoder | 32 / 20 | 20 / 14 | 26 / 20 |
+| Histogram | 1 / 1 | 1 / 1 | 1 / 1 |
+| Sequence statistics | 1 / 1 | 1 / 1 | 1 / 1 |
+
+The decoder cycle runs from a reload at RSP+96 through an indexed
+address and a byte read, then through a store and dependent add
+at RSP+40, a variable shift, a low-field extraction and an address
+calculation back to the store at RSP+96. With all LEAs at one
+cycle the gap halves. The encoder gap disappears in that model.
+
+The model assumes an identical path repeats indefinitely. It
+ignores resource limits, front-end stalls, branch prediction,
+dependencies through other memory, partial flag updates and
+unobserved paths. In particular the histogram's indexed updates
+can alias. The values are diagnostic scores, not hardware cycles
+per iteration or predicted speedups. No compiler change.
+
+Use the same binary, trace and function names as path_mca.py.
+Run from the repository root.
+
+```sh
+python3 benchmarks/meaning/path_cycles.py "$exe" "$trace" \
+  ZSTD_encodeSequences ZSTD_decompressSequences --detail
+```
+
+Checked the cycle mean against exhaustive simple-cycle enumeration
+on 1,000 random graphs of up to six operations, including cycles
+that span multiple traversals. Local cases covered partial register
+writes, overlapping and disjoint frame accesses, folded arithmetic,
+zeroing idioms and rejection of a push.
