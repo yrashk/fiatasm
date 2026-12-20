@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [R177 Follow feedback paths through outer loops](benchmarks/meaning/README.md#r177-follow-feedback-paths-through-outer-loops) (#150). Validate scheduling and allocation effects on the whole codec. Giving more registers to a critical chain can force spills onto other paths in the same loop.
+
 - 2026-12-20. [R176 Price scalar feedback paths at allocation](benchmarks/meaning/README.md#r176-price-scalar-feedback-paths-at-allocation) (#150). Keep the longest-path estimate separate from register eligibility and semantics. It can rank existing allocations, but a long graph path may combine mutually exclusive blocks.
 
 - 2026-12-20. [R175 Follow dependence cycles through stack slots](benchmarks/meaning/README.md#r175-follow-dependence-cycles-through-stack-slots) (#150). Keep path modeling separate from the compiler. A shared throughput estimate can hide a dependence across a store and a reload. Check the sensitivity to both memory and address costs before choosing a new allocator policy.

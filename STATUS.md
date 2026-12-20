@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R177 Follow feedback paths through outer loops](benchmarks/meaning/README.md#r177-follow-feedback-paths-through-outer-loops)
+(#150) extends R176 across nested loops and tests whether faster modeled recurrences improve the entire round trip.
+
 [R176 Price scalar feedback paths at allocation](benchmarks/meaning/README.md#r176-price-scalar-feedback-paths-at-allocation)
 (#150) tests how much priority to give values on loop-carried dependency paths inferred from the SSA graph and generated operation costs.
 

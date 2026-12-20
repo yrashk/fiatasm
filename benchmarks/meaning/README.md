@@ -11837,3 +11837,52 @@ None of the eight intervals excludes one. Despite 107,905 fewer
 instructions for Any, its source timing was within 0.3% of R154.
 Leave the default priority unchanged. Inspect cycles that cross
 nested loops before assuming this covers the decoder recurrence.
+
+## R177 Follow feedback paths through outer loops
+
+The decoder recurrence crossed a 58-block outer loop with 11
+header phis. Its innermost loops had only short induction chains.
+Allow loops up to 512 blocks, 192 levels and 32,768 operand visits.
+Keep the scope restricted to loops with selected bit operations.
+R176's graph search now finds three load-dependent cycles at
+that outer header, with estimated SSA costs of 23, 24 and 13.
+These scores precede allocation and differ from the executed
+path measurements below.
+
+Use R176 Path and Any. Interior boosts only internal definitions
+by half. Root twice doubles just the phi priority. Root plus
+adds 1,024 times the estimated block frequency to each qualifying
+root. The policy requiring a load selected 160 paths. Any selected
+248. Keep the original allocator for unrelated values.
+
+| Policy | Source instructions | Decoder instructions | Encoder score | Decoder score |
+| --- | ---: | ---: | ---: | ---: |
+| R154 | 16,357,356 | 4,266,125 | 19 | 32 |
+| Path | 16,407,683 | 4,318,408 | 19 | 34 |
+| Interior | 16,459,873 | 4,291,112 | 27 | 34 |
+| Root twice | 16,355,820 | 4,184,675 | 25 | 36 |
+| Root plus | 16,331,112 | 4,159,939 | 25 | 28 |
+| Any | 16,353,945 | 4,425,009 | 19 | 27 |
+
+The scores use R175 on the most frequent observed return to each
+entry. Any cut the decoder score by five while adding 158,884
+decoder instructions. Root plus reduced both measures in the
+decoder but raised the encoder score by six.
+
+Use R132 with 40 trials per placement, seeds 177 and 1177.
+Times compare with R154. Build times show eight-run medians,
+periodic / source.
+
+| Policy | Text bytes | Periodic | Source | Build ms |
+| --- | ---: | ---: | ---: | ---: |
+| R154 | 950,090 | 1 | 1 | 358 / 379 |
+| Path | 950,513 | 0.9953 [0.9819, 1.0103] | 1.0023 [0.9917, 1.0094] | 361 / 368 |
+| Interior | 949,820 | 1.0062 [0.9908, 1.0185] | 1.0007 [0.9947, 1.0099] | 364 / 377 |
+| Root twice | 951,062 | 0.9907 [0.9780, 1.0127] | 1.0052 [0.9981, 1.0093] | 369 / 375 |
+| Root plus | 951,154 | 0.9999 [0.9887, 1.0086] | 0.9969 [0.9905, 1.0041] | 366 / 397 |
+| Any | 949,521 | 0.9972 [0.9823, 1.0077] | 1.0000 [0.9896, 1.0091] | 361 / 379 |
+
+All ten intervals include one. Root plus reduced the decoder's
+instruction count by 106,186, yet whole-codec source time was
+0.9969 with an interval reaching 1.0041. Do not enable an
+allocation bonus for every loop with a qualifying feedback path.
