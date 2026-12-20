@@ -11528,3 +11528,50 @@ memory and backedges. It does not establish scratch availability
 for arbitrary instructions, calls, region fusion or exceptional
 paths. The public script also passed a separate 16-seed run in
 both default modes, with 49,152 matching executions per mode.
+
+## R171 Separate compilation costs from execution time
+
+A local R154 build reads the compiler thread's CPU clock at
+stage boundaries. Attribute each interval to the boundary it
+reaches. This is approximate when an early exit skips a boundary.
+Take the median of nine builds per stage in milliseconds. Totals
+sum those medians from context setup through emission, excluding
+process startup, final file output and teardown. Instrumentation
+did not change either object.
+
+| Stage | Codec module | SQLite |
+| --- | ---: | ---: |
+| Parse | 74.0 | 150.2 |
+| Verify | 34.0 | 70.9 |
+| Loop optimization | 20.1 | 25.3 |
+| Layout | 19.5 | 7.2 |
+| Define positions | 21.1 | 26.4 |
+| Live ranges and weights | 41.9 | 45.8 |
+| Assign registers | 24.5 | 23.5 |
+| Residency | 17.4 | 19.9 |
+| Emission interval | 47.3 | 71.3 |
+| All stages | 338.4 | 484.1 |
+
+The first experiment cached the folding decision at each
+position, the block start for each position or the predecessor
+terminators for each block. On the codec module none of these
+alone saved more than 2% of compiler CPU time. For the release
+test retain just the fold cache and skip a block lookup on a
+local use. This version also produced identical objects for
+both modules.
+
+Use [compile_pairs.py](compile_pairs.py) on the 38-module
+bitcode, with 96 trials pinned to one core, seed 171. The
+process time includes parsing, verification, code generation
+and object output. Compare every object with the original
+R130 or R154 file as appropriate.
+
+| Build | Median ms | Paired ratio to R130 |
+| --- | ---: | ---: |
+| R130 | 392.97 | 1 |
+| R154 | 395.94 | 1.0099 [1.0002, 1.0311] |
+| Cache and local lookup | 397.73 | 1.0018 [0.9877, 1.0287] |
+
+The direct paired ratio to R154 is 1.0013 [0.9913, 1.0238].
+Paired medians need not equal the ratio of the two medians.
+All objects matched. Keep the existing live-range builder.

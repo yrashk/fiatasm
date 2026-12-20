@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R171 Separate compilation costs from execution time](benchmarks/meaning/README.md#r171-separate-compilation-costs-from-execution-time)
+(#150) profiles the frozen compiler by stage and tests reusing folding decisions during live-range construction. The matched compiler comparison checks every object byte for byte.
+
 [R170 Stress temporary registers in bitstream loops](benchmarks/meaning/README.md#r170-stress-temporary-registers-in-bitstream-loops)
 (#150) adds a defined BMI2 loop generator and tests the R169 scratch assignments on 12,288 functions with simultaneous register and memory outputs.
 
