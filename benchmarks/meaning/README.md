@@ -9955,3 +9955,47 @@ python3 benchmarks/meaning/codec_spills.py --scratch --input "$d/source" \
   "$d/scratch" "$d/bmi.bc" "$LZ4/lib" "$ZLIB" "$z/lib" \
   --split-guards --delay-reads --bitstream
 ```
+
+## R142 Track reloads by register
+
+We kept the last aligned eight-byte stack offset for each physical
+register on x86-64. A full reload can disappear if the destination
+still holds the requested slot. Writes kill facts for the destination.
+A known stack store kills other copies of its slot. Unknown code,
+untracked stores, labels and rewinding the emitter discard the facts.
+We extended the tracking from copies and reloads to immediate and
+arithmetic operations, addresses, signed reads and BMI2 forms.
+
+The last experiment also carried facts across stores with a base
+other than RSP. A different base can still point into the frame.
+This measures potential savings only. It would need a disjointness
+argument before use.
+
+| Local build | Source instructions | Encoder | Decoder | Text bytes |
+|---|---:|---:|---:|---:|
+| R140 | 17,521,919 | 3,811,848 | 4,739,622 | 976,023 |
+| Tracked writes | 17,333,286 | 3,705,980 | 4,660,123 | 973,106 |
+| Carry across stores | 17,265,520 | 3,705,978 | 4,660,119 | 970,776 |
+
+The counts use QEMU and the R132 source round trip. R140 here
+and below means the R141 tree with `--split-guards`, `--delay-reads`
+and `--bitstream`. The matched native runs used the same BMI2 bitcode
+and checked outputs against Clang. In 24 trials per placement,
+tracking writes took 0.9761 and 0.9962 times R140 on periodic and
+source data. Carrying facts across more stores took 1.0153 and
+1.0089 times the tracked version.
+
+We repeated the conservative comparison for 64 trials per placement
+with seeds 4142 and 5142. Each ratio uses the four matched placements.
+Brackets give paired bootstrap intervals from `placement_pairs.py`.
+
+| Input | Zstd / R140 | Zstd / R130 | LZ4 / R130 | zlib / R130 |
+|---|---:|---:|---:|---:|
+| Periodic | 0.9931 [0.9840, 1.0030] | 0.9084 | 0.9825 | 1.0054 |
+| Source | 0.9862 [0.9748, 0.9993] | 0.9394 | 1.0148 | 0.9896 |
+
+The shared host varied considerably. Whole-module build medians for
+R130, R140 and the prototype were 550, 552 and 534 ms in the first
+run and 387, 338 and 372 ms in the second. These runs cannot resolve
+a small compile-time penalty. The source result warrants testing
+reuse together with register allocation. We kept the compiler unchanged.

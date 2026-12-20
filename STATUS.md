@@ -102,6 +102,10 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R142 Track reloads by register](benchmarks/meaning/README.md#r142-track-reloads-by-register)
+(#150) removed 188,633 executed instructions in a local
+prototype. The paired timings leave the benefit uncertain.
+
 [R141 scratch register opportunities](benchmarks/meaning/README.md#r141-scratch-register-opportunities)
 (#150) found 355,429 potentially redundant same-register reloads
 on source. The sequence encoder and decoder frequently leave RSI
