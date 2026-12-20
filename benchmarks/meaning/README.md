@@ -9491,3 +9491,71 @@ make build/llvm-allocation
 python3 benchmarks/meaning/codec_spills.py --input "$d/source" "$d/spills-source" \
   "$d/bmi.bc" "$LZ4/lib" "$ZLIB" "$z/lib" --delay-reads --bitstream
 ```
+
+## R135 Codec function swaps
+
+Where does the remaining time go? We replaced five Zstd functions
+individually and together in the R134 paired driver. Each replacement
+uses a Clang body with the rest compiled by Fiat. We also ran the
+reverse experiment. Selection of these five functions used R134's
+profiles on both inputs. This diagnostic adds no compiler policy.
+
+### Protocol
+
+The harness normalizes internal fastcc calls and definitions to the
+C ABI before extracting the functions. Both compilers read the same
+split modules. Fiat uses `--delay-reads --bitstream` and Clang 23 uses
+`-O2 -Xclang -disable-llvm-passes`. Both sets of bodies stay linked.
+Only the five target aliases change. We checked all other text symbol
+addresses and sizes within each group. FC places Fiat's copy first
+and CF reverses the order. Separate compilation and the calling
+convention change can affect absolute runtime, so keep these ratios
+separate from the whole-module timings.
+
+Each of 28 executables matched the unmodified Clang module's codec
+streams, including both timing inputs. A second build reproduced
+all 28 executables byte for byte. The host was the R134 Xeon. We
+pinned execution to one CPU. Other checks ran on separate CPUs.
+Each of 64 trials ran seven bindings in each of eight groups. Each
+sample timed 48 compressions and 48 decompressions separately.
+We shuffled the groups and bindings and played the next trial in
+reverse. The tables show the median of 32 paired geometric means
+of the within-trial ratios to unchanged bindings.
+
+### Replacing one function
+
+The two numbers in each cell give FC and CF. The first two rows per
+input measure compression time. The decoder row measures decompression.
+The last two columns swap in opposite directions.
+
+| Input | Function | Clang in Fiat | Fiat in Clang |
+|---|---|---:|---:|
+| Periodic | ZSTD_compressBlock_doubleFast | 0.885 / 0.894 | 1.138 / 1.157 |
+| Periodic | ZSTD_encodeSequences | 0.888 / 0.914 | 1.166 / 1.134 |
+| Periodic | ZSTD_decompressSequences | 0.863 / 0.926 | 1.123 / 1.100 |
+| Source | ZSTD_compressBlock_doubleFast | 0.933 / 0.905 | 1.075 / 1.102 |
+| Source | ZSTD_encodeSequences | 0.968 / 0.931 | 1.067 / 1.084 |
+| Source | ZSTD_decompressSequences | 0.892 / 0.876 | 1.121 / 1.159 |
+
+Replacing `HIST_count_parallel_wksp` in Fiat gave compression ratios
+of 0.992–1.020 across inputs and layouts. For
+`ZSTD_buildSequencesStatistics` the range was 0.951–1.025.
+Both varied in direction. The match finder and sequence encoder
+showed consistent gains on both inputs. Together these deserve the
+next experiments. Isolated percentages need not add.
+
+### Replacing all five
+
+Sum the two phase times before dividing. In the Fiat module the
+ratios were 0.778 / 0.820 on periodic and 0.858 / 0.843 on source.
+In the Clang module the reverse swaps gave 1.254 / 1.243 and
+1.193 / 1.228. This estimates headroom. The swapped executables
+are measurement controls only.
+
+Use the R132 input files and header directories. This writes timing
+samples in the output directory and prints the three ratios per case.
+
+```sh
+taskset -c 2 python3 benchmarks/meaning/codec_swap.py "$d/swaps" \
+  "$d/bmi.bc" "$d/source" "$LZ4/lib" "$ZLIB" "$z/lib"
+```

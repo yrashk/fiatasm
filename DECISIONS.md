@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [Prioritize match finding and encoding](benchmarks/meaning/README.md#r135-codec-function-swaps) (#150). Both swaps helped in two link orders and both reverse swaps hurt. Recheck after optimizing these paths or adding a workload with a different profile.
+
 - 2026-12-20. [Delay reads across private writes](benchmarks/meaning/README.md#r134-delayed-reads) (#150). The new option shortened decoder live ranges on both inputs. Keep default selection until results exceed placement and control variation. Next isolate encoder and match-finder costs.
 
 - 2026-12-20. [Keep private field removal opt-in](benchmarks/meaning/README.md#r133-unread-private-fields) (#150). It reduced stack traffic independently of spills, but the source-input timing changes were within control variation. Revisit after reducing live ranges across the same region.
