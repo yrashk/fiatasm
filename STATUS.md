@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R162 Infer register width bounds from meanings](benchmarks/meaning/README.md#r162-infer-register-width-bounds-from-meanings)
+(#150) derives 2,820 abstract transfer entries for i64 expressions and tests sharing a physical home across truncations, selectors and join points.
+
 [R161 Derive shared literal count expressions](benchmarks/meaning/README.md#r161-derive-shared-literal-count-expressions)
 (#150) uses the projected count widths from bitstream selection to prove 565 replacements for two-operation count expressions.
 

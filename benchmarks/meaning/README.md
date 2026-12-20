@@ -11034,3 +11034,58 @@ The other intervals included 1. Both runs gave short build medians
 of 343–355 ms for R154 and its variants. Keep the rules offline.
 The generated header also compiled against LLVM 23 and returned
 the expected AND and signed literal for the example.
+
+## R162 Infer register width bounds from meanings
+
+[The generator](width_transfers.py) takes the LLVM operation and
+its definedness guard from the model. It admits six total operators
+with costed native register matches plus the three shifts. Abstract
+inputs cover 0 bits, 1 bit and each whole-byte width up to 64 bits.
+For every pair, search for a small result bucket by asking whether
+a defined result can have any bit above the proposed limit set.
+Only UNSAT moves the upper bound down. Shifts also get separate
+entries for literal counts 0 through 63.
+
+```sh
+PYTHONPATH=tools python3 benchmarks/meaning/width_transfers.py > widths.h
+```
+
+Of the 2,820 queries for transfer entries, 2,090 gave a bound
+below 64 bits. Each entry can take several solver calls. Header
+generation is offline. The experimental matcher consults the
+table when a truncation might already be in the required form.
+It recognizes constants and zero extensions, takes the wider
+bound at selects and phis and uses the full type width on budget
+exhaustion. This terminates even on cyclic graphs. Aliasing a
+result extends the producer's allocation to the actual reads.
+The larger search also tried eliminating contiguous low masks.
+
+On 512 generated functions with 1,024 inputs each, all experimental
+objects matched Clang. The larger search shared 140 truncations
+and removed 286 masks. These tests include selects, a branch,
+a phi, variable shifts, a full-width observer and a zero-extended
+narrow observer. The solver proves the single-operation transfers.
+Traversal and allocation received differential tests.
+
+### Application check
+
+Short uses a 12-node traversal budget. Deep allows 48 nodes and
+also considers masks. The short version shared 15 truncations
+in the codec modules. The longer search shared 17 and eliminated
+no masks. Word is the separate R155 BMI2 output experiment.
+
+| Variant | Source instructions | Text bytes | Periodic / R154 | Source / R154 |
+| --- | ---: | ---: | ---: | ---: |
+| R154 | 16,357,356 | 950,090 | 1 | 1 |
+| Short | 16,304,306 | 950,075 | 1.0025 | 1.0035 |
+| Deep | 16,304,184 | 950,085 | 1.0031 | 1.0037 |
+| Word | 16,210,593 | 947,402 | 0.9998 | 0.9999 |
+| Short and Word | 16,104,607 | 947,378 | 0.9891 | 0.9915 |
+
+The R132 comparisons used 40 trials per placement and seeds
+162 and 1162. Neither change alone improved native times.
+Together they measured 0.9891 [0.9793, 0.9980] and 0.9915
+[0.9885, 0.9981]. The combination took 342 and 339 ms to
+compile in the short rotations, versus 349 and 344 ms for R154.
+These are small gains from a screen of several variants. Repeat
+the combined choice independently before changing the compiler.

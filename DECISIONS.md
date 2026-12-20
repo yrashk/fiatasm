@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [R162 Infer register width bounds from meanings](benchmarks/meaning/README.md#r162-infer-register-width-bounds-from-meanings) (#150). Check physical representation separately from LLVM type. A truncation can share a register when every discarded bit is already zero, but the proof has to hold on every incoming edge.
+
 - 2026-12-20. [R161 Derive shared literal count expressions](benchmarks/meaning/README.md#r161-derive-shared-literal-count-expressions) (#150). Require an allocation check for replacements that bypass a shared producer. Equivalence of the consumed bits does not imply that keeping an older operand live is profitable.
 
 - 2026-12-20. [R160 Keep short circuit paths adjacent](benchmarks/meaning/README.md#r160-keep-short-circuit-paths-adjacent) (#150). Count transfers directly from adjacent dispatched translations. A taken branch count cannot tell us how many branches the processor predicted correctly.
