@@ -18,6 +18,8 @@ def measure(root, bc, include, seed, bitstream=False, allocation=False,
         modes = [[], ["--bit-fields"], ["--bit-priority"], ["--bitstream"]]
     if variants:
         modes = [shlex.split(flags) for flags in variants]
+    policies = [flags.pop(0)[1:] if flags and flags[0] in ("@reads", "@unary") else None
+                for flags in modes]
     ref_id = len(modes)
     payload = corpus.read_bytes() if corpus else None
     if payload is not None and len(payload) != 262144:
@@ -37,16 +39,25 @@ def measure(root, bc, include, seed, bitstream=False, allocation=False,
     phases = ["natural", 0, 16, 32, 48]
     times = [[] for _ in modes]
     env = os.environ.copy()
-    for var in ("FIAT_NATURAL", "FIAT_PAIR"):
+    for var in ("FIAT_NATURAL", "FIAT_PAIR", "FIAT_SINK"):
         env.pop(var, None)
+
+    def emit(index, obj, data=None):
+        options = env.copy()
+        if policies[index]:
+            options["FIAT_SINK"] = policies[index]
+        if data is None:
+            options["FIAT_NATURAL"] = "1"
+        tool = "build/llvm-placement" if data is not None or any(policies) else "build/llvm-object"
+        run(tool, *modes[index], "tools/llvm_covers.json", bc, obj, input=data, env=options)
+
     for phase in phases:
         offsets = None if phase == "natural" else plan(tables, phase)
         data = "".join(f"{x}\n" for x in (offsets or {}).values()).encode()
-        for m, flags in enumerate(modes):
+        for m in range(ref_id):
             exe = root/f"run-{phase}-{m}"
             obj = exe.with_suffix(".o")
-            tool = "build/llvm-placement" if offsets else "build/llvm-object"
-            run(tool, *flags, "tools/llvm_covers.json", bc, obj, input=data, env=env)
+            emit(m, obj, data if offsets else None)
             table = symbols(obj)
             body = bodies(obj, table)
             if not table or (tables and list(table) != list(tables[0])):
@@ -101,7 +112,7 @@ def measure(root, bc, include, seed, bitstream=False, allocation=False,
         for m in range(ref_id):
             j = (i+m) % ref_id
             start = time.perf_counter()
-            run("build/llvm-object", *modes[j], "tools/llvm_covers.json", bc, root/"time.o", env=env)
+            emit(j, root/"time.o")
             times[j].append(1000*(time.perf_counter()-start))
     print("ms", *map(median, times))
 
@@ -117,7 +128,7 @@ if __name__ == "__main__":
     modes.add_argument("--bitstream", action="store_true",
                         help="compare BMI2 shift, low-field and register allocation stages")
     modes.add_argument("--variant", action="append",
-                       help="one flag string per build, e.g. --variant='' --variant=--bitstream")
+                       help="one flag string per build, optionally prefixed with @unary or @reads")
     parser.add_argument("--input", type=Path, help="exactly 256 KiB to replace the periodic input")
     parser.add_argument("--phases", action="store_true", help="measure encoding and decoding separately")
     parser.add_argument("--trials", type=int, default=24)

@@ -9634,3 +9634,71 @@ taskset -c 2 python3 benchmarks/meaning/vector_blocks.py "$d/guards" \
 python3 benchmarks/meaning/placement_pairs.py "$d/times" 2
 python3 benchmarks/meaning/placement_pairs.py "$d/times" 2 1
 ```
+
+## R137 Delay work inside a block
+
+R135 identified the sequence encoder as a compression bottleneck.
+In the R136 object, three table lookup chains start close together.
+Some of the results occupy stack slots until all three updates finish.
+Can we shorten those lifetimes without hurting load overlap?
+
+The placement harness now tries two stable schedules. It considers
+blocks of at least 32 instructions and windows of 28–256 operations
+with at least three simple reads. It admits operations with a cost
+from the loop scheduler and private BMI2 markers. It stops at stores,
+ordered accesses, ordinary calls, divisions and control flow.
+
+Walk backwards, assigning each movable operation the earliest rank
+of its consumers in the window. Break ties in original order. Keep
+the order only if it reduces total distance from each definition to
+its last use, counting outside uses at the end. This proxy misses
+live-ins and the final machine operand choices. `@unary` moves nodes
+with at most one input defined in the window. `@reads` moves just
+loads, casts and address calculations.
+
+### Source input
+
+We screened seven schedules, including advancing merges, delaying
+all operations and leaving latency slack. Delaying all operations
+reduced summed distances in a 72-operation encoder window from 831
+to 588 but added 52,934 executed encoder instructions. The best
+distance score gave the worst encoder count.
+
+| Policy | Distance | Encoder instructions | RSP operands | Register moves | Module instructions |
+|---|---:|---:|---:|---:|---:|
+| R136 | 831 | 3,944,191 | 1,244,089 | 555,899 | 17,764,812 |
+| Unary | 594 | 3,917,726 | 1,111,752 | 661,767 | 17,688,302 |
+| Reads | 608 | 3,838,325 | 1,085,285 | 635,300 | 17,610,280 |
+| Clang | — | 2,752,976 | 502,931 | 211,774 | 13,067,072 |
+
+These are QEMU counts on the R132 source input. RSP operands include
+address calculations. Register moves count MOV between registers.
+
+### Native results
+
+Each cell gives the geometric mean of four matched-placement medians
+relative to R136, with 24 trials on each input. Brackets show R136's
+paired resampling range.
+
+| Policy | Periodic Zstd | Source Zstd | Function bytes |
+|---|---:|---:|---:|
+| R136 | 1 | 1 | 976,968 |
+| Unary | 0.973 [0.935, 1.010] | 0.999 [0.966, 1.024] | 973,548 |
+| Reads | 0.992 [0.954, 1.026] | 1.000 [0.978, 1.022] | 974,199 |
+
+LZ4 and zlib ratios ranged from 0.971 to 1.032. The natural source
+ratio to Clang rose from 1.154 to 1.179 and 1.215. Across the two
+runs, compilation took 525 ms on R136, 526–528 ms for Unary and
+531–548 ms for Reads. Each build matched Clang's streams. The
+placement implementation reproduced the timing prototypes' natural
+objects byte for byte. Keep both schedules in the harness only.
+Next test whether removing dependent table reads changes the result.
+
+Use the R136 command with these variants, seed 137 for periodic data
+or 1137 for source and 24 trials. The `@` prefixes are harness options.
+
+```sh
+--variant=--bitstream --variant='--split-guards --delay-reads --bitstream' \
+--variant='@unary --split-guards --delay-reads --bitstream' \
+--variant='@reads --split-guards --delay-reads --bitstream'
+```

@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [Limit read scheduling to placement experiments](benchmarks/meaning/README.md#r137-delay-work-inside-a-block) (#150). Shorter live ranges led to extra copies and no clear source runtime improvement. Retest after eliminating dependent table reads.
+
 - 2026-12-20. [Keep guard splitting optional](benchmarks/meaning/README.md#r136-split-guards) (#150). Two conditional edges avoid materializing comparison results and can skip loads. Branch prediction still affects whether this pays. Revisit after measuring over a wider workload mix.
 
 - 2026-12-20. [Prioritize match finding and encoding](benchmarks/meaning/README.md#r135-codec-function-swaps) (#150). Both swaps helped in two link orders and both reverse swaps hurt. Recheck after optimizing these paths or adding a workload with a different profile.

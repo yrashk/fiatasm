@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R137 block schedules](benchmarks/meaning/README.md#r137-delay-work-inside-a-block)
+(#150) reduced encoder stack references by 12.8% on source text.
+Runtime stayed within measurement variation. Both schedules remain
+in the placement harness.
+
 [R136 split guards](benchmarks/meaning/README.md#r136-split-guards)
 (#150) derives short-circuit branches from Boolean meanings and x64
 costs. The optional pass saved 582 thousand executed instructions on

@@ -3538,6 +3538,7 @@ struct Emitter : Native {
     }
   }
 #ifdef FIAT_PLACEMENT_BENCH
+#include "../benchmarks/meaning/windows.h"
   // Apply the slots after resolving intra-function branches and tables.
   // External references remain symbolic until link time.
   void placeResolved() {
@@ -6225,6 +6226,10 @@ struct Emitter : Native {
     combineComparisons(f);
     if (bitMode)
       bitRegions(f);
+#ifdef FIAT_PLACEMENT_BENCH
+    if (x && sinkPolicy)
+      sinkWindows(f);
+#endif
     planJoint(f);
     slot.clear();
     storage.clear();
