@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R184 Stress narrow memory operations under pressure](benchmarks/meaning/README.md#r184-stress-narrow-memory-operations-under-pressure)
+(#150) extends the bitstream differential generator to challenge temporary registers with unaligned narrow accesses, irregular strides, immediate arithmetic and fixed shifts.
+
 [R183 Price clean temporary register implementations](benchmarks/meaning/README.md#r183-price-clean-temporary-register-implementations)
 (#150) times two independent release builds of the R180 policies and verifies the complete object on every trial.
 

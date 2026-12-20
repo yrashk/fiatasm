@@ -14,7 +14,7 @@ COUNT = 24
 CASES = 128
 
 
-def function(seed, index):
+def function(seed, index, extended=False):
     rng = random.Random(seed)
     width = rng.randint(8, 25)
     code = [f"define i64 @kernel{index}(ptr %base, i64 %x, i64 %y) #0 {{", "entry:"]
@@ -57,7 +57,7 @@ def function(seed, index):
     for _ in range(rng.randint(24, 64)):
         j, k = rng.sample(range(width), 2)
         a, b = active[j], active[k]
-        kind = rng.randrange(9)
+        kind = rng.randrange(14 if extended else 9)
         if kind < 3:
             val = shift(a, b)
         elif kind == 3:
@@ -73,6 +73,27 @@ def function(seed, index):
         elif kind == 6:
             code.append(f"  store i64 {a}, ptr {ptr(b)}, align 8")
             val = simple(a, rng.getrandbits(64))
+        elif extended and kind == 7:
+            val = simple(a, rng.choice([-128, -1, 2, 7, 127, 128, 255, 65535, 2**31]))
+        elif extended and kind == 8:
+            op = rng.choice(["shl", "ashr", "lshr"])
+            val = emit(f"{op} i64 {a}, {rng.randint(0,63)}")
+        elif kind in (9, 10, 11):
+            # At most 31 * 16 + 4 bytes into a 512-byte initialized buffer.
+            w = rng.choice([8, 16, 32])
+            stride = rng.choice([1, 2, 3, 4, 5, 8, 12, 16])
+            idx = emit(f"and i64 {b}, {rng.choice([7,15,31])}")
+            iw = rng.choice([32, 64])
+            if iw == 32:
+                idx = emit(f"trunc i64 {idx} to i32")
+            addr = emit(f"getelementptr [{stride} x i8], ptr %base, i{iw} {idx}")
+            if kind == 9:
+                t = emit(f"trunc i64 {a} to i{w}")
+                code.append(f"  store i{w} {t}, ptr {addr}, align 1")
+                val = simple(a, b)
+            else:
+                t = emit(f"load i{w}, ptr {addr}, align 1")
+                val = emit(f'{rng.choice(["zext","sext"])} i{w} {t} to i64')
         else:
             val = simple(a, b)
         active[j] = val
@@ -130,7 +151,7 @@ def run(*args):
     return sp.check_output(args, timeout=90)
 
 
-def test(root, compiler, seeds, variants):
+def test(root, compiler, seeds, variants, extended=False):
     counts = [[0, 0] for _ in variants]
     root.mkdir(parents=True, exist_ok=False)
     ll = root / "test.ll"
@@ -146,7 +167,7 @@ def test(root, compiler, seeds, variants):
 
     for seed in seeds:
         text = ['target triple = "x86_64-pc-linux-gnu"']
-        text.extend(function(seed * COUNT + i, i) for i in range(COUNT))
+        text.extend(function(seed * COUNT + i, i, extended) for i in range(COUNT))
         text.append('attributes #0 = { "target-features"="+bmi2" }')
         ll.write_text("\n".join(text) + "\n")
         run("llvm-as", ll, "-o", bc)
@@ -211,6 +232,11 @@ if __name__ == "__main__":
     )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--trials", type=int, default=16)
+    parser.add_argument(
+        "--extended",
+        action="store_true",
+        help="Include narrow unaligned memory, varied strides, immediate arithmetic and shifts",
+    )
     args = parser.parse_args()
     if args.trials < 1:
         parser.error("expected positive trial count")
@@ -220,4 +246,5 @@ if __name__ == "__main__":
         range(args.seed, args.seed + args.trials),
         args.options
         or ["--bitstream", "--loop-spills --chain-blocks --split-guards --delay-reads --bitstream"],
+        extended=args.extended,
     )

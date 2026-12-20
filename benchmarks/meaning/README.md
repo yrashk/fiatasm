@@ -12164,3 +12164,32 @@ resample adjacent forward/reverse pairs. All's upper endpoint
 exceeds 1.05. Strict's upper endpoint is 1.0407. Check the
 combined compiler on its own before transferring this result
 to the version with Word enabled.
+
+## R184 Stress narrow memory operations under pressure
+
+The new optional mode in [bit_loops.py](bit_loops.py) combines
+R170 with 8, 16 and 32-bit loads and stores at arbitrary byte
+alignment, using 32 or 64-bit indices and strides from 1 to 16.
+The largest end offset is 500 bytes in a 512-byte initialized
+buffer. Include fixed shifts from 0 to 63 and constants near the
+signed-byte and signed-word encoding boundaries. Retain the same
+full-buffer oracle and the original seed stream without the option.
+
+Use the R183 clean Strict prototype. Run the following with the
+prototype selected by the compiler option.
+
+```sh
+python3 benchmarks/meaning/bit_loops.py /tmp/bit-extended \
+  --extended --seed 2048 --trials 768 --compiler "$compiler" \
+  --options='--loop-spills --chain-blocks --split-guards --delay-reads --bitstream'
+```
+
+The 768 modules used 106,185 joined slots and 130,033 bit
+shifts. All 2,359,296 executions matched Clang on 65 words
+each. R181's diagnostic build reproduced every object. It checked
+8,743 reservations, including 11 expanded tails, without a
+clobber or missing read. Separately compared the committed
+generator's IR with the experimental generator for all 18,432
+functions and the original generator for 480 default functions.
+Repeated 98,304 extended cases with the clean compiler and
+24,576 default cases per mode with the release compiler.

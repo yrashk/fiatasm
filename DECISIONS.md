@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [R184 Stress narrow memory operations under pressure](benchmarks/meaning/README.md#r184-stress-narrow-memory-operations-under-pressure) (#150). Test physical register reservations across the other recipes used within them. A shift can be correct in isolation while a nearby address calculation overwrites a reserved scratch register.
+
 - 2026-12-20. [R183 Price clean temporary register implementations](benchmarks/meaning/README.md#r183-price-clean-temporary-register-implementations) (#150). Use a conservative right-operand reservation. It gives up one static placement, avoids coupling the allocator to literal selection and stays inside the five percent compile-time budget in this measurement.
 
 - 2026-12-20. [R182 Combine word results and temporary registers](benchmarks/meaning/README.md#r182-combine-word-results-and-temporary-registers) (#150). Keep the components independently switchable until the joint measurements are in. Sharing a truncation can lengthen a live range and change the decisions made by the allocator.
