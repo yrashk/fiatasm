@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [R156 Reuse stack copies across machine instructions](benchmarks/meaning/README.md#r156-reuse-stack-copies-across-machine-instructions) (#150). Keep the additional register facts experimental. Eliminating a stack reference can trade a load-port operation for a dependent register copy, and every path through the byte emitter must invalidate stale facts.
+
 - 2026-12-20. [R155 Check the whole result of word bit operations](benchmarks/meaning/README.md#r155-check-the-whole-result-of-word-bit-operations) (#150). Require word forms to establish a fully zero-extended result even outside the field mask domain. Keep the current emission path until the simpler code shows a benefit with the new allocator.
 
 - 2026-12-20. [R154 Reprice spilled definitions and address dependencies](benchmarks/meaning/README.md#r154-reprice-spilled-definitions-and-address-dependencies) (#150). Treat the spill penalty as a ranking heuristic. The choice of a home changes both copies and operand folding. The number of references removed alone cannot determine runtime.

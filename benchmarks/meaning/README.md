@@ -10725,3 +10725,43 @@ periodic data. Full's source interval just excluded 1 at
 0.980–0.9996. I kept the stronger checks. The shared-index
 experiment still needs a full audit of folded consumers and
 the changes gave no repeatable win across inputs.
+
+## R156 Reuse stack copies across machine instructions
+
+This screening continues [R142](#r142-track-reloads-by-register).
+It uses R148 as the base so the results can be combined with the
+other independent experiments. The prototype remembers which
+aligned, eight-byte frame slot each register still represents.
+An untracked byte range, an unknown store, a label or a rewind
+invalidates the record. Known aligned stack stores invalidate
+other registers for the same slot. Register definitions invalidate
+the affected destination.
+
+Same skips a reload into a register that still holds the value.
+Store additionally drops a store of an unchanged copy to its
+own slot. Move instead looks for the slot in any other register.
+Both permits all three operations. This is a local experiment.
+It requires a complete review of writes, labels and rewinding
+before adoption.
+
+Same skipped 867 static reloads. Store removed 21 more sites but
+left the dynamic instruction count unchanged on source. Move
+issued 1,594 conversions, including cases already handled by the
+previous one-slot forwarding path. The counting point is before
+that older path. Propagating facts through copies left the source
+totals unchanged in all four variants.
+
+| Variant | Source instructions | Text bytes | Periodic Zstd / R148 | Source Zstd / R148 |
+| --- | ---: | ---: | ---: | ---: |
+| R148 | 17,043,748 | 958,991 | 1 | 1 |
+| Same | 16,850,270 | 956,638 | 0.997 | 0.991 |
+| Store | 16,850,270 | 956,510 | 0.995 | 0.999 |
+| Move | 16,879,145 | 954,321 | 0.980 | 0.995 |
+| Both | 16,879,145 | 954,193 | 0.996 | 0.992 |
+
+Each run used the R132 checks and 32 trials per placement, seeds
+156 and 1156. Every paired interval included 1. The closest was
+Move on periodic data at 0.968–1.0006. Same's two short compile
+samples took 377 and 456 ms against 378 and 405 ms for R148.
+The large variation makes these poor estimates of overhead.
+There is no case here for shipping the extra tracking alone.

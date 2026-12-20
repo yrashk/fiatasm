@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R156 Reuse stack copies across machine instructions](benchmarks/meaning/README.md#r156-reuse-stack-copies-across-machine-instructions)
+(#150) measures exact-register reload reuse, forwarding from other registers and redundant stores against the fixed R148 control.
+
 [R155 Check the whole result of word bit operations](benchmarks/meaning/README.md#r155-check-the-whole-result-of-word-bit-operations)
 (#150) verifies zero high halves for BMI2 word results with SMT and wider differential outputs. Skipping extension saved 2,115 bytes but gave no clear runtime gain.
 
