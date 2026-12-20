@@ -69,6 +69,7 @@ static string symbol(const GlobalValue *g) {
 #endif
 #include "llvm_native.h"
 namespace {
+#include "llvm_private.h"
 enum class Field { Zero, One, Literal, Negative, Power };
 struct IndexRule {
   StringLiteral opcode;
@@ -6123,6 +6124,8 @@ struct Emitter : Native {
     allocate(f, bytes, count);
   }
 
+  bool privateFields = false;
+  unsigned deadWrites = 0;
   void function(Function &f) {
     if (joint == Hot && loopReport)
       loopColors.clear();
@@ -6145,6 +6148,8 @@ struct Emitter : Native {
           internalRegions(f);
       }
     }
+    if (privateFields)
+      deadWrites += discardPrivateFields(f, dl);
     loops.optimize(f, saved.size(), x, useSSA, [&](ArrayRef<Instruction *> observers) {
       if (useSSA)
         demandRegionsIn(observers);
@@ -6581,6 +6586,11 @@ struct Emitter : Native {
   }
 };
 int main(int argc, char **argv) try {
+  bool fields = argc > 1 && StringRef(argv[1]) == "--private-fields";
+  if (fields) {
+    ++argv;
+    --argc;
+  }
   bool carry = argc > 1 && StringRef(argv[1]) == "--carry";
   bool cfg = argc > 1 && StringRef(argv[1]) == "--cfg-regions";
   StringRef bitOption = argc > 1 ? argv[1] : "";
@@ -6654,7 +6664,7 @@ int main(int argc, char **argv) try {
     --argc;
   }
   require(argc >= 4 && argc % 2 == 0,
-          "usage: llvm-object [--bit-shifts|--bit-fields|--bit-priority|--bitstream|--no-scan|--vector-only|--vector-blocks|--timed-values|--block-values|--carry|--cfg-regions|--no-observers|--no-graphs|--no-fusion|--ssa-reps|--no-emission|--no-compat|--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
+          "usage: llvm-object [--private-fields] [--bit-shifts|--bit-fields|--bit-priority|--bitstream|--no-scan|--vector-only|--vector-blocks|--timed-values|--block-values|--carry|--cfg-regions|--no-observers|--no-graphs|--no-fusion|--ssa-reps|--no-emission|--no-compat|--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
           "--schedule-candidates|--schedule-learned|"
           "--joint=forms|ties|both|learned|chains|loops|loop-ranges|paths|path-ranges|local-paths|priced|priced-ranges|budget|hot|hot-ranges|hot-spills|abi|entry|wrap|bind] "
           "tools/llvm_covers.json input.bc "
@@ -6688,6 +6698,7 @@ int main(int argc, char **argv) try {
     e.cfgRegions = cfg;
     e.useRegions = regions;
     e.usePacked = !noPacked;
+    e.privateFields = fields && e.x;
     e.bitMode = e.x ? bits : 0;
     e.useBlocks = e.x && (blocks || vectorOnly);
     e.useScan = !noScan && !vectorOnly;
@@ -6729,7 +6740,8 @@ int main(int argc, char **argv) try {
         << " FP hits, " << e.fpBypasses << " FP bypasses, " << e.shortened
         << " short jumps, " << e.recipes
         << " DAG recipes, " << e.patterns << " register patterns, " << e.fused
-        << " fused branches, " << e.pairs << " paired divisions, " << e.reduced
+        << " fused branches, " << e.deadWrites << " dead stores, "
+        << e.pairs << " paired divisions, " << e.reduced
         << " reductions, " << e.addresses << " simplified indices, " << e.copies
         << " inline copies, " << e.loops.hoists << " hoists, " << e.loops.recurs
         << " recurrences, " << e.loops.pairs << " feedback pairs, "

@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [Keep private field removal opt-in](benchmarks/meaning/README.md#r133-unread-private-fields) (#150). It reduced stack traffic independently of spills, but the source-input timing changes were within control variation. Revisit after reducing live ranges across the same region.
+
 - 2026-12-20. [Retain backedge reservations](benchmarks/meaning/README.md#r132-backedge-reservations-on-two-inputs) (#150). Pricing reduced spill traffic with the local priority boost, but grew code and missed the second-input gate. Revisit after shrinking the set of live values.
 
 - 2026-12-20. [Measure executed spill slots](benchmarks/meaning/README.md#r131-decoder-spill-attribution) (#150). Giving loop temporaries four times the weight cut decoder traffic while adding spills to two other hot functions. Revisit with selective coalescing and a second input.

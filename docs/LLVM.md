@@ -357,6 +357,29 @@ The proof covers the register operation. Allocation, addressing,
 instruction bytes and feature selection rely on differential tests.
 See the [R126 results](../benchmarks/meaning/README.md#r126-fixed-integer-vectors).
 
+## Eliminate unread private fields
+
+On x86-64, place `--private-fields` before the usual option to try
+R133 (#150) on fixed stack objects up to 4 KiB. For example:
+
+```sh
+build/llvm-object --private-fields --bitstream tools/llvm_covers.json input.bc output.o
+```
+
+The pass runs before loop optimization. It follows at most 256 uses
+per object, accepting ordinary loads, stores through the pointer,
+lifetime markers and inbounds address calculations. An escape,
+atomic access or volatile access stops analysis of the whole object.
+The pass removes a store only when every possible byte it writes
+lies outside every possible read, regardless of control flow.
+The `dead stores` count reports static removals.
+
+Constant offsets must advance or preserve the current lower bound.
+With LLVM 19 or later, an unsigned no-wrap dynamic GEP can address
+any byte from that bound to the end of the object. Inbounds alone
+allows negative indices. Older LLVM versions skip objects with
+dynamic GEPs. See the [two-input results](../benchmarks/meaning/README.md#r133-unread-private-fields).
+
 ## Select BMI2 bitstream operations
 
 Use `build/llvm-object --bitstream tools/llvm_covers.json in.bc out.o`

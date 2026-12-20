@@ -102,6 +102,12 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R133 private fields](benchmarks/meaning/README.md#r133-unread-private-fields)
+(#150) removes stores to unread bytes of private stack objects with
+[an x86-64 option](docs/LLVM.md#eliminate-unread-private-fields).
+It saved 107,737 instructions on a Zstd round trip. Native timing
+still depends on placement and input.
+
 [R132 backedge reservations](benchmarks/meaning/README.md#r132-backedge-reservations-on-two-inputs)
 (#150) adds file input and corrects split Zstd timings. The allocation
 gain on periodic data disappeared on compiler source.

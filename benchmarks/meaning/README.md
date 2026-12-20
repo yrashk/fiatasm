@@ -9351,3 +9351,70 @@ taskset -c 2 python3 benchmarks/meaning/vector_blocks.py "$d/source-run" \
   "$d/bmi.bc" "$LZ4/lib" "$ZLIB" "$z/lib" --seed 1132 \
   --variant='' --variant=--bitstream --input "$d/source"
 ```
+
+## R133 Unread private fields
+
+Of the 127,777 R131 decoder stack operands outside spill slots, 68,647
+disappeared with [private field removal](../../docs/LLVM.md#eliminate-unread-private-fields).
+A single indexed read kept much of a 112-byte local object in memory.
+Its base starts at byte 88. The unsigned no-wrap GEP lets us rule out
+reads of the prefix. We found this opportunity in a codec trace. The
+pass uses only IR semantics and the target data layout.
+
+On R130 bitcode it removed 209 stores in three functions, including
+55 in `ZSTD_decompressSequences`. One periodic QEMU round trip fell
+from 6,652,368 to 6,544,631 codec instructions. Spill accesses fell by
+only two. The change saves work independently of register allocation.
+
+### Native checks
+
+Same Xeon and R132 protocol, 24 balanced trials per placement, all
+streams checked against Clang. Ratios compare whole Zstd time to
+R130 paired. The scratch builds also varied non-phi loop weights by
+`loadCost / edgeMoveWork` (5), keeping ordinary backedge coalescing.
+Only the field pass ships, opt-in. Its object matched the scratch build
+byte for byte. Other checks shared the host on separate cores.
+
+| Input | Variant | Natural | 0 | 16 | 32 | 48 | Function bytes | Compile ms |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Periodic | Paired | 1 | 1 | 1 | 1 | 1 | 985,734 | 361 |
+| Periodic | Fields | 0.939 | 1.007 | 0.949 | 0.907 | 0.977 | 983,910 | 367 |
+| Periodic | Weight | 0.954 | 1.017 | 0.956 | 0.979 | 0.975 | 989,825 | 364 |
+| Periodic | Both | 0.947 | 0.964 | 0.914 | 0.915 | 0.946 | 987,899 | 369 |
+| Source | Paired | 1 | 1 | 1 | 1 | 1 | 985,734 | 382 |
+| Source | Fields | 0.989 | 0.992 | 0.985 | 0.974 | 0.990 | 983,910 | 373 |
+| Source | Weight | 1.001 | 1.012 | 0.987 | 1.002 | 1.006 | 989,825 | 371 |
+| Source | Both | 0.994 | 0.967 | 0.969 | 0.956 | 0.990 | 987,899 | 374 |
+
+Fields at natural placement measured 1.285× Clang on periodic data
+and 1.204× on source, against 1.415× and 1.216× for paired. Clang
+took 5,869 and 5,015 ms to compile. Eight rotating builds supplied
+the Fiat medians. Fields changed no LZ4 or zlib bodies. Even these
+controls varied from 0.959 to 1.043 across matched placements.
+The source gains fit within this variation.
+
+### Correctness and reproduction
+
+A QF_BV check of the unsigned bounds found no counterexample to
+preserving the lower bound or excluding an overlapping byte. Removing
+the unsigned assumption allows an advance of −8 from offset 8 to 0.
+This checks the interval arithmetic. The pointer-use walk and emitted
+code rely on tests. LLVM 18 and 23 matched Clang on 4,096 inputs
+including a partial overlap and a negative index. A volatile store
+still triggers the existing unsupported-ordering error. Four repeated
+opt-in builds reproduced the same object. Without the pass, the paired
+object matched R130.
+
+Use the R132 inputs. Two variants suffice to retest Fields. This
+recomputes the space between functions for the smaller set of builds.
+
+```sh
+make llvm-object-check build/llvm-placement
+for run in periodic source; do
+  set -- --seed 133
+  if test "$run" = source; then set -- --seed 1133 --input "$d/source"; fi
+  taskset -c 2 python3 benchmarks/meaning/vector_blocks.py "$d/fields-$run" \
+    "$d/bmi.bc" "$LZ4/lib" "$ZLIB" "$z/lib" "$@" \
+    --variant=--bitstream --variant='--private-fields --bitstream'
+done
+```
