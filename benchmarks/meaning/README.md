@@ -12090,3 +12090,46 @@ passed the audit with 344, 2 and 13 ranges respectively.
 
 These checks cover the observed reservations. They do not prove
 that every eligible future recipe respects the reservation.
+
+## R182 Combine word results and temporary registers
+
+Start with R154. Short is R179's exact table with a 12-node
+budget for truncation aliases. Word accepts the already clean
+upper half of the generated x64 BMI2 word result. Temps is R180
+All. None of the memory updates from R151 are present.
+
+| Build | Reservations | Shared truncations | Word results | Source instructions | Decoder |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| R154 | 0 | 0 | 0 | 16,357,356 | 4,266,125 |
+| Short + Word | 0 | 15 | 872 | 16,104,607 | 4,266,131 |
+| Temps | 344 | 0 | 0 | 15,954,789 | 4,055,985 |
+| Temps + Short | 343 | 15 | 0 | 15,928,207 | 4,108,925 |
+| Temps + Word | 344 | 0 | 872 | 15,781,443 | 4,055,985 |
+| All | 343 | 15 | 872 | 15,754,921 | 4,108,925 |
+
+The Short component saves 26,522 instructions overall on top
+of Temps and Word. It adds 52,940 to the decoder and removes
+79,401 from the encoder. The Word component needs no additional
+proof table at run time. Its proof is part of the bitstream
+generator.
+
+Use 64 trials per R132 placement and seeds 182 and 1182.
+The ratios compare with R154. The last column shows medians
+of eight builds on the periodic and source runs.
+
+| Build | Text bytes | Periodic | Source | Build ms |
+| --- | ---: | ---: | ---: | ---: |
+| R154 | 950,090 | 1 | 1 | 409 / 354 |
+| Short + Word | 947,378 | 0.9999 [0.9831, 1.0127] | 0.9895 [0.9803, 0.9977] | 390 / 358 |
+| Temps | 945,596 | 0.9790 [0.9649, 0.9948] | 0.9855 [0.9759, 0.9918] | 393 / 388 |
+| Temps + Word | 943,132 | 0.9827 [0.9686, 0.9993] | 0.9741 [0.9641, 0.9832] | 405 / 399 |
+| All | 943,082 | 0.9698 [0.9569, 0.9804] | 0.9758 [0.9654, 0.9827] | 405 / 381 |
+
+Against R130, All reached 0.8146 [0.8025, 0.8248] on periodic
+and 0.8708 [0.8640, 0.8753] on source. Temps + Word reached
+0.8210 [0.8132, 0.8319] and 0.8768 [0.8667, 0.8857].
+Pairing All directly with Temps + Word gave 0.9938
+[0.9797, 1.0103] and 0.9954 [0.9875, 1.0034]. Neither interval
+establishes a gain for the extra table. Prioritize the smaller
+implementation with conservative register checks. The build
+medians here are short samples. Test compilation separately.

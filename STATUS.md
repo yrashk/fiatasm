@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R182 Combine word results and temporary registers](benchmarks/meaning/README.md#r182-combine-word-results-and-temporary-registers)
+(#150) measures how R179's inferred widths and R155's word results interact with R180 temporary register allocation.
+
 [R181 Audit physical temporary lifetimes](benchmarks/meaning/README.md#r181-audit-physical-temporary-lifetimes)
 (#150) checks 44,878 temporary ranges against final x86-64 instruction boundaries and compares over three million native executions with Clang.
 
