@@ -11676,3 +11676,44 @@ on periodic had intervals above one. Changes in static size
 were below 0.02% and all policies increased executed work.
 Retain the offline discovery tool only. Reject this lifetime
 estimate as a selector for regroupings.
+
+## R174 Split live values at block entries
+
+Insert a phi that receives the same scalar value from every
+predecessor. Replace its non-phi reads in the receiving block
+with that phi. This changes the available allocation boundaries
+without moving the computation. Consider innermost loop blocks
+of at least six instructions and inputs defined by instructions
+outside the block, excluding allocas. Require at least two reads
+in the block and a use elsewhere.
+
+Local uses a single predecessor. Invariant further requires
+the original definition to be outside the loop. Join permits
+up to four predecessors. Wide also permits just one local use.
+Counts below combine all modules for new phis and redirected
+operands, followed by one source round trip for guest instructions.
+
+| Policy | New phis | Redirected operands | Executed instructions |
+| --- | ---: | ---: | ---: |
+| R154 | 0 | 0 | 16,357,356 |
+| Local | 548 | 1,293 | 16,433,752 |
+| Invariant | 158 | 374 | 16,330,136 |
+| Join | 1,166 | 3,215 | 16,673,312 |
+| Wide | 5,561 | 7,610 | 17,849,463 |
+
+Local and Invariant each matched Clang on 110,592 executions
+of spill_loops.py (seeds 1700–1747). Use those two policies
+for native R132 timing with 40 trials per placement, seeds
+174 and 1174. Times are relative to R154. The final column
+shows medians of eight builds, periodic / source.
+
+| Policy | Text bytes | Periodic | Source | Build ms |
+| --- | ---: | ---: | ---: | ---: |
+| R154 | 950,090 | 1 | 1 | 360 / 383 |
+| Local | 953,204 | 1.0189 [1.0037, 1.0348] | 1.0062 [0.9958, 1.0134] | 373 / 404 |
+| Invariant | 951,696 | 1.0017 [0.9895, 1.0178] | 1.0093 [0.9948, 1.0208] | 369 / 393 |
+
+Local slowed periodic by about 1.9%. Invariant removed 27,220
+instructions on the source input but neither runtime interval
+excluded one. Both policies increased text and median build time.
+Keep the R154 allocator.

@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R174 Split live values at block entries](benchmarks/meaning/README.md#r174-split-live-values-at-block-entries)
+(#150) tests whether giving an input a fresh home at a loop block boundary reduces pressure enough to pay for the incoming copies.
+
 [R173 Discover operand regroupings for shorter live ranges](benchmarks/meaning/README.md#r173-discover-operand-regroupings-for-shorter-live-ranges)
 (#150) adds an offline search for equal or cheaper pairs of connected operations. It finds 26 regroupings and checks both word and full-width results.
 
