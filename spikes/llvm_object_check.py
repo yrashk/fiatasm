@@ -2626,6 +2626,53 @@ def layout_check(cc, header, root):
     print(f"x86_64 {len(names)} aligned loop functions matched Clang, {short}/{hits} compact")
 
 
+def chain_check(cc, header, root):
+    """Vary the order of a switch, a join with a critical edge and an inner loop."""
+    ir, names = [header], []
+    for profile in ("", ", !prof !0"):
+        blocks = [
+            """outer:
+              %a = phi i64 [%x, %entry], [%b, %latch]
+              %b = phi i64 [%y, %entry], [%out, %latch]
+              %i = phi i64 [0, %entry], [%next, %latch]
+              %op = and i64 %b, 3
+              switch i64 %op, label %inner [i64 0, label %left i64 1, label %join]""",
+            "left: %v = add i64 %a, %b\n br label %join",
+            """inner:
+              %k = phi i64 [3, %outer], [%dec, %inner]
+              %p = phi i64 [%a, %outer], [%q, %inner]
+              %dec = sub i64 %k, 1
+              %q = xor i64 %p, %b
+              %again = icmp ne i64 %dec, 0
+              br i1 %again, label %inner, label %join""" + profile,
+            """join:
+              %out = phi i64 [%b, %outer], [%v, %left], [%q, %inner]
+              %done = icmp eq i64 %out, 0
+              br i1 %done, label %stop, label %latch""",
+            "stop: ret i64 %a",
+            """latch:
+              %next = add i64 %i, 1
+              %more = icmp ult i64 %next, 17
+              br i1 %more, label %outer, label %exit""",
+            "exit: ret i64 %out",
+        ]
+        for j in range(len(blocks)):
+            name = f"plan{len(names)}"
+            names.append(name)
+            ir += [f"define i64 @{name}(i64 %x, i64 %y) {{", "entry: br label %outer",
+                   *blocks[j:], *blocks[:j], "}"]
+    text = "\n".join([*ir, '!0 = !{!"branch_weights", i32 90, i32 10}'])
+    bc = root / "chain.bc"
+    sp.run(["llvm-as", "-o", bc], input=text, text=True, check=True)
+    for option in ([], ["--chain-blocks"]):
+        log = sp.run(["build/llvm-object", *option, "tools/llvm_covers.json", bc,
+                      root / "machine.o"], stderr=sp.PIPE, text=True, check=True).stderr
+        edges = int(re.search(r"(\d+) chain edges", log)[1])
+        assert edges >= len(names) if option else edges == 0
+        check_literal_driver(cc, root, names, text)
+    print(f"x86_64 {len(names)} nested loops matched Clang, {edges} chain edges")
+
+
 def check_literal_driver(cc, root, names, text):
     sp.run([*cc, "-O2", "-xir", "-c", "-", "-o", root / "oracle.o"],
            input=text.replace("@plan", "@refplan"), text=True, check=True)
@@ -4149,6 +4196,7 @@ def check(cpu, root):
         grammar_check(cc, header, root)
         output_check(cc, header, root)
         layout_check(cc, header, root)
+        chain_check(cc, header, root)
         machine_check(cc, header, root)
         representation_check(cc, header, root)
         parameter_check(cc, header, root)

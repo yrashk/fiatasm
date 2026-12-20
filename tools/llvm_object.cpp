@@ -757,8 +757,9 @@ struct Emitter : Native {
     auto count = [&](BasicBlock *bb) {
       return freq.getBlockFreq(bb).getFrequency();
     };
-    std::stable_sort(heads.begin() + 1, heads.end(),
-                     [&](auto *l, auto *r) { return count(l) > count(r); });
+    if (!useChains(f))
+      std::stable_sort(heads.begin() + 1, heads.end(),
+                       [&](auto *l, auto *r) { return count(l) > count(r); });
     // Match the 1..64 range of the default loop-depth estimate.
     for (auto *bb : heads) {
       heat[bb] = 1 + count(bb) / (peak / 64 + 1);
@@ -771,6 +772,10 @@ struct Emitter : Native {
       if (bb != heads.front() && count(bb) < peak / 64)
         cold.insert(bb);
     }
+    placed += f.size();
+    deferred += cold.size();
+    if (useChains(f))
+      return chainLayout(f);
     SmallPtrSet<BasicBlock *, 32> seen;
     for (auto *start : heads) {
       for (auto *bb = start; bb && seen.insert(bb).second;) {
@@ -792,8 +797,74 @@ struct Emitter : Native {
         bb = best;
       }
     }
-    placed += order.size();
-    deferred += cold.size();
+    return order;
+  }
+  bool chainBlocks = false;
+  unsigned chained = 0;
+  bool useChains(Function &f) const {
+    return chainBlocks && !loops.info.empty() && f.size() >= 8;
+  }
+  // Keep liveness and phi copies on the original CFG. A chain can grow
+  // only by attaching another chain's head to its tail.
+  SmallVector<BasicBlock *, 32> chainLayout(Function &f) {
+    struct Edge {
+      unsigned from, to, weight;
+    };
+    SmallVector<Edge, 64> edges;
+    SmallVector<BasicBlock *, 32> blocks;
+    DenseMap<BasicBlock *, unsigned> number;
+    for (auto &bb : f) {
+      number[&bb] = blocks.size();
+      blocks.push_back(&bb);
+    }
+    auto frequency = [&](BasicBlock *bb) {
+      return heat.empty() ? 1u << (2 * std::min(loops.info.getLoopDepth(bb), 5u))
+                          : heat.lookup(bb);
+    };
+    for (unsigned i = 0; i < blocks.size(); ++i) {
+      auto *bb = blocks[i];
+      if (bb->getTerminator()->getNumSuccessors() > 2)
+        continue;
+      for (auto *to : successors(bb)) {
+        unsigned j = number.lookup(to);
+        if (!j || j == i)
+          continue;
+        unsigned weight = std::min(frequency(bb), frequency(to));
+        // An unconditional jump can disappear entirely. A conditional
+        // edge can still need a branch or a stub for phi copies.
+        if (bb->getTerminator()->getNumSuccessors() == 1)
+          weight *= 3;
+        if (loops.info.getLoopFor(bb) == loops.info.getLoopFor(to))
+          weight *= 2;
+        // Break ties by preferring original fallthrough, then forward edges.
+        edges.push_back({i, j, 4 * weight + 2 * (j == i + 1) + (j > i)});
+      }
+    }
+    std::stable_sort(edges.begin(), edges.end(),
+                     [](Edge l, Edge r) { return l.weight > r.weight; });
+    const unsigned end = blocks.size();
+    SmallVector<unsigned, 32> next(end, end), opposite;
+    SmallVector<bool, 32> head(end, true);
+    for (unsigned i = 0; i < end; ++i)
+      opposite.push_back(i);
+    for (auto e : edges) {
+      if (next[e.from] != end || !head[e.to] || opposite[e.to] == e.from)
+        continue;
+      // Only endpoints need the index of the opposite end. Rejecting
+      // a tail's own head above keeps even loop backedges acyclic here.
+      unsigned first = opposite[e.from], last = opposite[e.to];
+      next[e.from] = e.to;
+      head[e.to] = false;
+      opposite[first] = last;
+      opposite[last] = first;
+      ++chained;
+    }
+    SmallVector<BasicBlock *, 32> order;
+    for (unsigned i = 0; i < end; ++i)
+      if (head[i])
+        for (unsigned j = i; j != end; j = next[j])
+          order.push_back(blocks[j]);
+    require(order.size() == end, "incomplete block chains");
     return order;
   }
   // Form traces without changing the CFG used for liveness. Stay inside a
@@ -807,6 +878,8 @@ struct Emitter : Native {
           return bb.getTerminator()->getMetadata(LLVMContext::MD_prof) != nullptr;
         }))
       return traceLayout(f);
+    if (useChains(f))
+      return chainLayout(f);
     SmallVector<BasicBlock *, 32> order;
     SmallPtrSet<BasicBlock *, 32> seen;
     for (auto &start : f) {
@@ -6661,6 +6734,11 @@ struct Emitter : Native {
   }
 };
 int main(int argc, char **argv) try {
+  bool chains = argc > 1 && StringRef(argv[1]) == "--chain-blocks";
+  if (chains) {
+    ++argv;
+    --argc;
+  }
   bool guards = argc > 1 && StringRef(argv[1]) == "--split-guards";
   if (guards) {
     ++argv;
@@ -6745,7 +6823,7 @@ int main(int argc, char **argv) try {
     --argc;
   }
   require(argc >= 4 && argc % 2 == 0,
-          "usage: llvm-object [--split-guards] [--private-fields|--delay-reads] [--bit-shifts|--bit-fields|--bit-priority|--bitstream|--no-scan|--vector-only|--vector-blocks|--timed-values|--block-values|--carry|--cfg-regions|--no-observers|--no-graphs|--no-fusion|--ssa-reps|--no-emission|--no-compat|--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
+          "usage: llvm-object [--chain-blocks] [--split-guards] [--private-fields|--delay-reads] [--bit-shifts|--bit-fields|--bit-priority|--bitstream|--no-scan|--vector-only|--vector-blocks|--timed-values|--block-values|--carry|--cfg-regions|--no-observers|--no-graphs|--no-fusion|--ssa-reps|--no-emission|--no-compat|--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
           "--schedule-candidates|--schedule-learned|"
           "--joint=forms|ties|both|learned|chains|loops|loop-ranges|paths|path-ranges|local-paths|priced|priced-ranges|budget|hot|hot-ranges|hot-spills|abi|entry|wrap|bind] "
           "tools/llvm_covers.json input.bc "
@@ -6779,6 +6857,7 @@ int main(int argc, char **argv) try {
     e.cfgRegions = cfg;
     e.useRegions = regions;
     e.usePacked = !noPacked;
+    e.chainBlocks = chains && e.x;
     e.useGuards = guards && e.x;
     e.privateFields = fields && e.x;
     e.deferLoads = delay;
@@ -6823,7 +6902,7 @@ int main(int argc, char **argv) try {
         << " FP hits, " << e.fpBypasses << " FP bypasses, " << e.shortened
         << " short jumps, " << e.recipes
         << " DAG recipes, " << e.patterns << " register patterns, " << e.fused
-        << " fused branches, " << e.deadWrites << " dead stores, "
+        << " fused branches, " << e.chained << " chain edges, " << e.deadWrites << " dead stores, "
         << e.guards << " split guards, " << e.guardedReads << " guarded loads, "
         << e.delayedReads << " delayed reads, " << e.pairs << " paired divisions, " << e.reduced
         << " reductions, " << e.addresses << " simplified indices, " << e.copies

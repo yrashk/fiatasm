@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R145 Chain loop blocks by edge weight](benchmarks/meaning/README.md#r145-chain-loop-blocks-by-edge-weight)
+(#150) adds x86-64 `--chain-blocks`. Matched native Zstd
+time fell 12.5% on periodic data and 7.5% on source versus R130.
+`vector_trace.py --hot-pc` reports the executed footprint.
+
 [R144 Account for allocated scale operands](benchmarks/meaning/README.md#r144-account-for-allocated-scale-operands)
 (#150) recovered 353,200 instructions on the source
 round trip by combining two local changes to spill handling.

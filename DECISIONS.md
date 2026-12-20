@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [R145 Chain loop blocks by edge weight](benchmarks/meaning/README.md#r145-chain-loop-blocks-by-edge-weight) (#150). Offer the two edge preferences together on x86-64. Both inputs improved. Keep it opt-in until other large programs confirm the tradeoff.
+
 - 2026-12-20. [R144 Account for allocated scale operands](benchmarks/meaning/README.md#r144-account-for-allocated-scale-operands) (#150). Keep the scaled-address loan prototype local. General use needs explicit scratch effects for all emitters that could intervene between a definition and its last use.
 
 - 2026-12-20. [R143 Borrow RSI for short live ranges](benchmarks/meaning/README.md#r143-borrow-rsi-for-short-live-ranges) (#150). Reject unconditional scratch loans. Early loans increased the instruction count and late loans covered too few dynamic accesses. Check the scratch requirements of address forms next.

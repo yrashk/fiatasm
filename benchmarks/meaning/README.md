@@ -10092,3 +10092,103 @@ both paired bootstrap intervals included one. LZ4 and zlib ratios
 for the combined build against R130 ranged from 0.969 to 1.008.
 Natural Zstd took 1.259 and 1.158 times Clang. Carry both
 experiments into the joint comparison and measure them separately.
+
+## R145 Chain loop blocks by edge weight
+
+The R140 match finder executed 204,366 unconditional jumps on the
+source input. 204,063 of them went to a direct target over 2 KiB
+away. Long jumps can result from the block order or from phi-copy
+stubs emitted after the function body. Can changing order alone help?
+
+### Measure the executed footprint
+
+`vector_trace.py --hot-pc 10000` counts instruction addresses reached
+at least 10,000 times in one Zstd round trip. Span is last address
+minus first. Lines and pages count distinct 64-byte and 4 KiB regions
+containing those instruction starts. Both depend on placement. The
+last two columns count executions of unconditional JMPs in the whole
+function and the subset with direct targets over 2 KiB from the jump.
+This describes layout. It measures neither cache misses nor predictions.
+
+| Function | Compiler | Hot PCs | Span | Lines | Pages | JMPs | Distant |
+|---|---|---:|---:|---:|---:|---:|---:|
+| doubleFast | Clang | 211 | 3,119 | 26 | 2 | 120,282 | 26,555 |
+| | R140 | 253 | 25,511 | 27 | 7 | 204,366 | 204,063 |
+| | Loops | 253 | 25,137 | 30 | 4 | 167,575 | 48,056 |
+| | Both | 252 | 24,930 | 27 | 4 | 161,654 | 54,920 |
+| decompressSequences | Clang | 141 | 1,128 | 17 | 1 | 52,776 | 0 |
+| | R140 | 177 | 3,943 | 18 | 2 | 106,883 | 103,053 |
+| | Loops | 176 | 1,262 | 15 | 1 | 55,958 | 549 |
+| | Both | 176 | 2,043 | 17 | 2 | 83,361 | 2 |
+| encodeSequences | Clang | 104 | 653 | 10 | 1 | 52,938 | 0 |
+| | R140 | 144 | 1,380 | 17 | 2 | 105,870 | 0 |
+| | Loops | 142 | 1,251 | 14 | 1 | 52,940 | 0 |
+| | Both | 142 | 1,251 | 15 | 1 | 52,940 | 0 |
+
+Use a `vector_blocks.py` result directory with the natural objects.
+Set `--variants` to the number of Fiat builds, excluding Clang.
+
+```sh
+python3 benchmarks/meaning/vector_trace.py "$d" "$LZ4/lib" "$ZLIB" "$z/lib" \
+  --variants 2 --input "$source" --hot-pc 10000
+```
+
+### Layout experiments
+
+For functions with a loop and at least eight blocks, we kept the
+same allocation inputs and changed only the emission order.
+Original used input order. The three chain builders sorted direct
+edges by decreasing weight and joined a chain tail to another
+chain's head. Entry remains first and no edge can create a cycle.
+We emitted the chains in head order. Weight starts at the smaller
+of the two endpoint frequency estimates. Without metadata it uses
+four to the loop depth, capped at depth five. Ties favor the
+original successor, then a forward edge.
+
+* Jumps triples the weight for one-successor blocks.
+* Loops doubles the weight when endpoints belong to the same
+  innermost loop or both are outside loops.
+* Both applies both multipliers.
+
+### Native results
+
+The R132 inputs used seeds 145 and 1145, with 24 trials per
+placement. The paired ratios below are to R130. Clang and Fiat used
+the same BMI2 bitcode. All stream and placement checks passed.
+
+| Layout | Periodic Zstd | Source Zstd | Text bytes | Build ms, first | Build ms, second |
+|---|---:|---:|---:|---:|---:|
+| R130 | 1 | 1 | 985,734 | 333 | 409 |
+| R140 | 0.9050 | 0.9530 | 976,023 | 327 | 351 |
+| Original | 0.8825 | 0.9329 | 955,952 | 331 | 355 |
+| Jumps | 0.8780 | 0.9373 | 961,290 | 328 | 449 |
+| Loops | 0.8713 | 0.9414 | 965,298 | 347 | 429 |
+| Both | 0.8749 | 0.9254 | 962,898 | 329 | 364 |
+
+We picked Both for its lower worst-case ratio across the two
+inputs. Its paired ratios to R140 were 0.9719 [0.9565, 0.9863]
+and 0.9745 [0.9609, 0.9839]. The LZ4 and zlib ratios to R130
+spanned 0.984–1.006. With natural placement Zstd took 1.240 and
+1.161 times Clang. The match finder still spans almost 25 KiB
+because some edge copies live at the end of the function.
+
+The final `--chain-blocks` mode skips constructing the previous
+order and produced the same object as Both. It selected 15,091
+chain joins. The default object matched R140. LLVM 18 and 23 each
+checked 14 differently ordered nested loops with switches, critical
+edges and loop-carried phis. Both modes matched Clang on all 7,168 calls
+per mode. The option changes no phi or instruction semantics.
+
+Build times fluctuated across runs, so we checked the final emitter
+again in 16 trials pinned to a single CPU. We randomized the three
+builds and reversed the order on alternate trials. Every output
+matched its earlier object. Medians were 368 ms for R130, 374 ms
+without chaining and 380 ms with chaining. The median paired build
+ratio with chaining to R130 was 1.017.
+
+To reproduce the selected build, add the following variant to
+the R138 matched comparison with a saved R130-compatible control.
+
+```sh
+--variant='--chain-blocks --split-guards --delay-reads --bitstream'
+```

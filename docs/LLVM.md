@@ -357,6 +357,31 @@ The proof covers the register operation. Allocation, addressing,
 instruction bytes and feature selection rely on differential tests.
 See the [R126 results](../benchmarks/meaning/README.md#r126-fixed-integer-vectors).
 
+## Chain loop blocks
+
+Use `--chain-blocks` first to try a different emission order for
+x86-64 functions with loops and at least eight blocks. For example,
+on a BMI2 target run
+
+```sh
+build/llvm-object --chain-blocks --split-guards --delay-reads --bitstream tools/llvm_covers.json input.bc output.o
+```
+
+The emitter ranks edges from blocks with one or two successors.
+It takes the lower endpoint frequency and doubles it when both
+blocks have the same innermost loop, including two blocks outside
+loops. A single successor triples the weight since fallthrough
+can remove the jump. The pass uses profile estimates when available and
+otherwise weights each nesting level by four up to depth five.
+These weights are layout heuristics.
+
+Joining a tail to another chain's head makes the blocks adjacent.
+The entry stays first. The allocator sees the original graph,
+and branches that need phi copies still emit them. The diagnostic
+`chain edges` counts joins. Use the [R145 trace
+report](../benchmarks/meaning/README.md#r145-chain-loop-blocks-by-edge-weight)
+to check executed jumps and the hot code footprint.
+
 ## Split compound guards
 
 Prefix the x64 options with `--split-guards` to try two conditional
