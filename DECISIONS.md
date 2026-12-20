@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [R161 Derive shared literal count expressions](benchmarks/meaning/README.md#r161-derive-shared-literal-count-expressions) (#150). Require an allocation check for replacements that bypass a shared producer. Equivalence of the consumed bits does not imply that keeping an older operand live is profitable.
+
 - 2026-12-20. [R160 Keep short circuit paths adjacent](benchmarks/meaning/README.md#r160-keep-short-circuit-paths-adjacent) (#150). Count transfers directly from adjacent dispatched translations. A taken branch count cannot tell us how many branches the processor predicted correctly.
 
 - 2026-12-20. [R159 Repeat the release comparison by placement](benchmarks/meaning/README.md#r159-repeat-the-release-comparison-by-placement) (#150). Report each placement alongside the four-placement result. A ten percent reduction in the aggregate can coexist with smaller gains at individual offsets.

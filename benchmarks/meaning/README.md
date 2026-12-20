@@ -10977,3 +10977,60 @@ on the same bitcode, in periodic and source run order.
 Every paired interval included 1. Even with 100,645 fewer distant
 taken jumps, Both measured 1.0045 [0.9916, 1.0170] on source.
 The experiment gives no reason to change block ordering.
+
+## R161 Derive shared literal count expressions
+
+[The offline search](count_projections.py) starts with total
+binary LLVM meanings that have costed x86 register matches. It
+adds the three LLVM shifts after checking definedness for the
+literal range. The grammar composes two operations with the same
+right-hand literal from 1 through 8. Try a copy or one total
+operation with a signed immediate. The register prices screen
+the final operation only. They omit transfers, immediate encoding
+and any benefit from deleting a private first operation.
+
+The observed low bits come from the BMI2 meanings, not a workload.
+For each projection (5, 6 or 8 bits), group candidates by concrete
+probes. Ask Z3 whether any source makes the candidate and the
+two-operation chain disagree on those bits. Require UNSAT for
+the combined 32-bit, 32-to-64-bit with zero extension, and 64-bit
+cases. This includes sign extension for a narrow arithmetic right
+shift. One rule can cover several widths. The search produced
+565 rules in 108 operator-pair and projection groups.
+
+```sh
+PYTHONPATH=tools python3 benchmarks/meaning/count_projections.py > counts.h
+```
+
+The prototype required the outer result to have exactly one use
+as the count of a selected form. All 14 matches in the 38 modules
+had a shared inner computation. For example, a logical right shift
+by three followed by zero extension and a left shift by three
+allows using the original source AND −8 for the private count.
+The intermediate remains necessary for another use.
+
+Early applies the rule before allocation. Late accepts a logical
+immediate only if the earlier operand still has a live register
+at the replacement. Two matches survived. A separate check put
+585 generated expressions inside loops with shared operands.
+A select discarded undefined shift results for out-of-range
+counts. Early changed 585 sites and Late changed 361. All 1,024
+inputs per function agreed with Clang, including an additional
+run using the R155 Word normalization experiment. The register
+mapping and the whole transformation received differential tests.
+Only the scalar projections have SMT proofs.
+
+| Prototype | Source instructions | Text bytes | Periodic / R154 | Source / R154 |
+| --- | ---: | ---: | ---: | ---: |
+| R154 | 16,357,356 | 950,090 | 1 | 1 |
+| Early | 16,516,283 | 950,157 | 0.9975 | 1.0067 |
+| Late | 16,383,823 | 950,090 | 1.0034 | 0.9989 |
+| Word | 16,210,593 | 947,402 | 0.9991 | 0.9971 |
+| Late and Word | 16,210,593 | 947,402 | 0.9910 | 0.9961 |
+
+Using R132 checks and 32 trials per placement (seeds 161 and
+1161), Early slowed the source run to 1.0067 [1.0018, 1.0124].
+The other intervals included 1. Both runs gave short build medians
+of 343–355 ms for R154 and its variants. Keep the rules offline.
+The generated header also compiled against LLVM 23 and returned
+the expected AND and signed literal for the example.

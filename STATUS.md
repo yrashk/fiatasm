@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R161 Derive shared literal count expressions](benchmarks/meaning/README.md#r161-derive-shared-literal-count-expressions)
+(#150) uses the projected count widths from bitstream selection to prove 565 replacements for two-operation count expressions.
+
 [R160 Keep short circuit paths adjacent](benchmarks/meaning/README.md#r160-keep-short-circuit-paths-adjacent)
 (#150) tests whether placing the two branches of a split guard together reduces taken jumps and measures native time separately.
 
