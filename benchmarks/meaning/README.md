@@ -10893,8 +10893,8 @@ Text fell from 985,734 to 950,090 bytes. The short compile
 rotations in these runs measured 353/348, 409/393 and 362/386 ms
 for R130/R154. Even their directions disagree. The 80-pair
 [R154 result](#r154-reprice-spilled-definitions-and-address-dependencies)
-is the current estimate for compilation overhead. A separate
-128-pair release comparison is queued.
+is consistent with the separate
+[128-pair release comparison](#compilation-checkpoint-for-r159).
 
 The reporting tool now accepts `--by-placement`. It uses the
 same resampling for each offset separately. The individual
@@ -11089,3 +11089,60 @@ Together they measured 0.9891 [0.9793, 0.9980] and 0.9915
 compile in the short rotations, versus 349 and 344 ms for R154.
 These are small gains from a screen of several variants. Repeat
 the combined choice independently before changing the compiler.
+
+## R163 Follow spill slots through branches
+
+Can we leave a spilled value in the emitter's result register
+until its only reload? Replay the translation dispatches in order.
+Start an interval on an aligned eight-byte write to a known spill
+slot. Close it on the next write to that slot. Discard open
+intervals on a stack pointer change or transition to another
+function. This omits some long-lived spills and never assumes that
+an open interval is dead. Frame labels must reproduce the ordinary
+object byte for byte.
+
+The counts below use one R154 round trip per input. One counts
+closed intervals with exactly one read. Local means that read ran
+in the same translation as its store. Short means it ran in one
+of the next two translations. Unchanged is the subset of Short
+with no write to RAX or its partial names between the store and
+read. The read itself may overwrite RAX.
+
+| Input | Writes | Reads | Closed | Zero reads | One | Local | Short | Unchanged |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Periodic | 423,613 | 1,030,645 | 422,285 | 49,387 | 261,569 | 129,006 | 4,105 | 255 |
+| Source | 1,233,889 | 3,100,936 | 1,230,822 | 110,450 | 835,610 | 334,268 | 33,964 | 835 |
+
+Most of the apparent opportunities would require a longer reservation
+or a different register. The source decoder had 342,030 one-read
+intervals, 78,782 local, 25,831 short and just 135 unchanged.
+A surviving RAX need not hold the right value. A zero-read interval
+on this path can still be live on another. These are diagnostics,
+not sufficient conditions for eliminating a spill. Translation
+boundaries can move with link layout. A separate link on the same
+source input gave 334,304 local reads and the same 835 unchanged.
+
+Build `llvm-object` and `llvm-allocation` from the same tree. Use
+the R132 setup and omit the input option for periodic data.
+
+```sh
+python3 benchmarks/meaning/codec_spills.py --lifetimes --input "$d/source" \
+  "$d/lifetimes" "$d/bmi.bc" "$LZ4/lib" "$ZLIB" "$z/lib" \
+  --loop-spills --chain-blocks --split-guards --delay-reads --bitstream
+```
+
+Local checks covered a reload that writes RAX, a partial clobber,
+a read-modify-write, empty and multiply read intervals, and each
+kind of discontinuity. The R154 source and periodic runs reproduced
+the ordinary object.
+
+### Compilation checkpoint for R159
+
+The independent 128-pair comparison of R130 and R154 is complete.
+Run `compile_pairs.py` with seed 159 on the unchanged BMI2 bitcode,
+using the two option sets from R159 and both archived objects as
+`--expect` arguments. Every object matched. The two medians were
+374.18 and 382.21 ms for the whole 38-module file. The median of
+paired ratios was 1.0244 [1.0082, 1.0373], within the 5% budget.
+This measures the uninstrumented compiler including process startup,
+verification and object output.

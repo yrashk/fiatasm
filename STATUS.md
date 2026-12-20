@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R163 Follow spill slots through branches](benchmarks/meaning/README.md#r163-follow-spill-slots-through-branches)
+(#150) counts single-read spill slots and their distance across QEMU translations with the new `codec_spills.py --lifetimes` diagnostic.
+
 [R162 Infer register width bounds from meanings](benchmarks/meaning/README.md#r162-infer-register-width-bounds-from-meanings)
 (#150) derives 2,820 abstract transfer entries for i64 expressions and tests sharing a physical home across truncations, selectors and join points.
 

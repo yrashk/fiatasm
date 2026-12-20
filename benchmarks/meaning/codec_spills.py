@@ -3,6 +3,7 @@
 import argparse
 from bisect import bisect_right
 from collections import Counter, defaultdict
+from dataclasses import dataclass
 from pathlib import Path
 import subprocess
 
@@ -88,7 +89,98 @@ def scratch_opportunities(block, lo, hi):
     return result
 
 
-def measure(binary, obj, trace, frames, scratch=False):
+def lifetime_events(code, lo, hi):
+    """Record accesses in order. Negative offsets mark barriers and clobbers."""
+    events = []
+    for ins in code:
+        _, writes = ins.regs_access()
+        if X86_REG_RSP in writes:
+            events.append((-1, 0))
+            continue
+        for op in ins.operands:
+            if (op.type != CS_OP_MEM or op.mem.base != X86_REG_RSP or op.mem.index
+                    or ins.mnemonic in ("lea", "nop")):
+                continue
+            off = op.mem.disp
+            if not (lo <= off and off + op.size <= hi):
+                continue
+            if (off % 8 or op.size > 8 or not op.access
+                    or (op.access & CS_AC_WRITE and op.size != 8)):
+                raise ValueError(f"unexpected spill access at {ins.address:x}")
+            events.append((off, op.access))
+        # An instruction may reload the slot directly into RAX. Count the
+        # read before its write, including writes through partial names.
+        if any(ALIASES.get(ins.reg_name(r)) == "rax" for r in writes):
+            events.append((-2, 0))
+    return events
+
+
+@dataclass
+class Store:
+    block: int
+    version: int
+    reads: int = 0
+    distance: int = 0
+    unchanged: bool = False
+
+
+def lifetimes(trace, events):
+    # The order of dispatched translations matters. Counts by PC alone
+    # lose overwrites on different paths. Forget open intervals at frame
+    # changes and when leaving the module, including calls into libc.
+    groups = defaultdict(Counter)
+    active = {}
+    name = None
+    version = 0
+    block = 0
+    with trace.open() as lines:
+        for line in lines:
+            if not line.startswith("Trace "):
+                continue
+            block += 1
+            pc = int(line.split("/")[1], 16)
+            if pc not in events:
+                name = None
+                continue
+            current, actions = events[pc]
+            if current != name:
+                active.clear()
+                name = current
+            row = groups[name]
+            for off, access in actions:
+                if off == -1:
+                    active.clear()
+                    continue
+                if off == -2:
+                    version += 1
+                    continue
+                prev = active.get(off)
+                if access & CS_AC_READ:
+                    row["read"] += 1
+                    if prev:
+                        prev.reads += 1
+                        prev.distance = block - prev.block
+                        prev.unchanged = version == prev.version
+                if access & CS_AC_WRITE:
+                    row["write"] += 1
+                    active[off] = Store(block, version)
+                    if not prev:
+                        continue
+                    row["closed"] += 1
+                    if prev.reads == 0:
+                        row["zero"] += 1
+                    if prev.reads == 1:
+                        row["one"] += 1
+                        if not prev.distance:
+                            row["local"] += 1
+                        elif prev.distance <= 2:
+                            row["short"] += 1
+                            if prev.unchanged:
+                                row["unchanged"] += 1
+    return groups
+
+
+def measure(binary, obj, trace, frames, scratch=False, lifetime=False):
     linked = symbols(binary, symbols(obj))
     table = sorted((addr, addr + size, name) for name, (addr, size) in linked.items())
     starts = [lo for lo, _, _ in table]
@@ -96,7 +188,8 @@ def measure(binary, obj, trace, frames, scratch=False):
     md = Cs(CS_ARCH_X86, CS_MODE_64)
     md.detail = True
     groups = defaultdict(Counter)
-    if scratch:
+    if scratch or lifetime:
+        events = {}
         for block, n in translations(trace):
             idx = bisect_right(starts, block[0]) - 1
             if idx < 0 or block[-1] >= table[idx][1]:
@@ -108,8 +201,15 @@ def measure(binary, obj, trace, frames, scratch=False):
                                   count=len(block)))
             if [ins.address for ins in code] != block:
                 raise ValueError("translation and object disagree")
+            if lifetime:
+                events[block[0]] = name, lifetime_events(code, *frames[name])
+                continue
             for key, value in scratch_opportunities(code, *frames[name]).items():
                 groups[name][key] += value * n
+        if lifetime:
+            return report(lifetimes(trace, events),
+                          ["write", "read", "closed", "zero", "one", "local", "short", "unchanged"],
+                          10000)
         return report(groups, ["reload", "repeat", "held", "same", "rax", "rdi", "rsi"], 10000)
     for pc, n in dispatch(trace).items():
         idx = bisect_right(starts, pc) - 1
@@ -156,7 +256,9 @@ def report(groups, columns, minimum):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--scratch", action="store_true", help="local scratch register reuse")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--lifetimes", action="store_true", help="reads between spill overwrites")
+    mode.add_argument("--scratch", action="store_true", help="local scratch register reuse")
     parser.add_argument("--input", type=Path, help="256 KiB file for the round trip")
     parser.add_argument("root", type=Path)
     parser.add_argument("bc", type=Path)
@@ -174,4 +276,4 @@ if __name__ == "__main__":
         *(["-DCODEC_STDIN"] if args.input else []), driver, obj, "-o", binary)
     run("qemu-x86_64", "-d", "exec,nochain,in_asm", "-D", trace, binary,
         input=args.input.read_bytes() if args.input else None)
-    measure(binary, obj, trace, frames, args.scratch)
+    measure(binary, obj, trace, frames, args.scratch, args.lifetimes)

@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [R163 Follow spill slots through branches](benchmarks/meaning/README.md#r163-follow-spill-slots-through-branches) (#150). Distinguish a register surviving until a read from a value merely having one reader. On the R154 source run, over half a million single-read values crossed a translation boundary. Only 835 reached a read in the next two translations without an intervening write to RAX.
+
 - 2026-12-20. [R162 Infer register width bounds from meanings](benchmarks/meaning/README.md#r162-infer-register-width-bounds-from-meanings) (#150). Check physical representation separately from LLVM type. A truncation can share a register when every discarded bit is already zero, but the proof has to hold on every incoming edge.
 
 - 2026-12-20. [R161 Derive shared literal count expressions](benchmarks/meaning/README.md#r161-derive-shared-literal-count-expressions) (#150). Require an allocation check for replacements that bypass a shared producer. Equivalence of the consumed bits does not imply that keeping an older operand live is profitable.
