@@ -11252,3 +11252,51 @@ All eight intervals include 1. Even with the smaller instruction
 footprint of All, the observed reduction in stack references does
 not establish a standalone speedup. Keep R154. Test Depth jointly
 with changes to the allocation and width passes.
+
+## R166 Hold out three binary inputs
+
+Keep the R159 binaries and all compiler choices fixed. For each
+row take exactly the first 262,144 bytes of the named input.
+DVI concatenates bzip2 1.0.8 sample1.ref and sample2.ref before
+truncation. Code uses the ELF .text section of the R130 codec
+object, extracted with llvm-objcopy. PDF uses zlib's
+doc/crc-doc.1.0.pdf. These are byte samples for compression.
+No format decoder is involved.
+
+| Input | Seed | SHA-256 of sample |
+| --- | ---: | --- |
+| DVI | 1166 | `3f41cec2ef5973827c2c80009d0dd5fdabb28b5a95811edffae045523cd1234d` |
+| Code | 2166 | `a4b5fa6c183de9265e150a9b1753ac2a4913dbdcb39f7ad5a26c50023013228d` |
+| PDF | 3166 | `0b06eed09e9c6dcd2269764937b7d710c21c96ddf3fdd5e948cbf0226bb07bc3` |
+
+Use R159 with 64 trials at each matched offset plus natural
+addresses. First compare each executable's streams to Clang.
+The first three columns of ratios summarize paired times over
+matched placements. The Clang comparison uses natural addresses.
+
+| Input | LZ4 / R130 | zlib / R130 | Zstd / R130 | Zstd / Clang |
+| --- | ---: | ---: | ---: | ---: |
+| DVI | 0.9780 | 1.0085 | 0.8913 [0.8856, 0.8973] | 1.1082 |
+| Code | 0.9884 | 1.0130 | 0.9170 [0.9092, 0.9269] | 1.1633 |
+| PDF | 0.9888 | 0.9950 | 0.9589 [0.9444, 0.9691] | 1.1989 |
+
+| Zstd / R130 | +0 | +16 | +32 | +48 | R130 / R154 build ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| DVI | 0.8826 | 0.8955 | 0.8976 | 0.8897 | 339 / 347 |
+| Code | 0.9126 | 0.9071 | 0.9217 | 0.9269 | 448 / 524 |
+| PDF | 0.9465 | 0.9816 | 0.9566 | 0.9512 | 532 / 532 |
+
+Only DVI cleared 10% at all four offsets. The four-placement intervals
+exclude 10% on the other side for Code and PDF. R154 cut time by
+8.3% and 4.1% there. The zlib increase is small but measurable
+for DVI [1.0025, 1.0138] and Code [1.0032, 1.0205]. PDF had no
+clear zlib change.
+
+The build column gives medians of eight runs in each session on
+the same bitcode. No sample data enters compilation. The Code
+session exceeded the 5% budget in that short rotation. Background
+builds shared the machine and the three sessions varied widely.
+Use the [128-pair compiler comparison](#compilation-checkpoint-for-r159)
+for the isolated estimate. All six natural objects matched their
+saved release objects exactly. R154 still emits 950,090 bytes
+against 985,734. No tuning or compiler changes in this round.

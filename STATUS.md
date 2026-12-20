@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R166 Hold out three binary inputs](benchmarks/meaning/README.md#r166-hold-out-three-binary-inputs)
+(#150) extends the frozen R154 versus R130 comparison to data from a TeX document, x86 machine code and a PDF. All three codecs must reproduce the reference streams on every placement.
+
 [R165 Schedule load chains within a loop](benchmarks/meaning/README.md#r165-schedule-load-chains-within-a-loop)
 (#150) compares four ways to schedule independent reads and their consumers against R154 on two inputs. The simplest traversal removed 17.5% of the encoder's stack references but increased executed instructions.
 

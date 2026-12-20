@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [R166 Hold out three binary inputs](benchmarks/meaning/README.md#r166-hold-out-three-binary-inputs) (#150). Report each input separately. The periodic and source workloads exercise different proportions of search, bit packing and decompression. A speed target on two inputs does not predict a uniform improvement.
+
 - 2026-12-20. [R165 Schedule load chains within a loop](benchmarks/meaning/README.md#r165-schedule-load-chains-within-a-loop) (#150). Measure the whole schedule after allocation. Shorter lifetimes can separate arithmetic from its consumers and introduce copies when a machine instruction overwrites an operand.
 
 - 2026-12-20. [R164 Reassign multiple neighbors for one register](benchmarks/meaning/README.md#r164-reassign-multiple-neighbors-for-one-register) (#150). A spill can overlap several unrelated short intervals that occupy one register at different times. Reassigning just one of those intervals leaves the register unavailable.
