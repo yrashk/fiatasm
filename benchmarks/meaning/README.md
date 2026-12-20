@@ -10428,3 +10428,54 @@ used speculative moves. In the match finder, dynamic jumps went
 from 684,003 to 665,533 with Copies. All eight paired bootstrap
 intervals included 1. The combined build took 344 and 359 ms
 against 335 and 346 ms for R145 in the two short compile samples.
+
+## R151 Discover unary memory updates
+
+Run `PYTHONPATH=tools python3 benchmarks/meaning/memory_updates.py --native`
+on x86-64 Linux with Clang. Omit `--native` to run only discovery and
+proof. Neither path uses codec data.
+
+Start from the unary operations and their costs in `lib/x64.fi`.
+Find binary operations with an equivalent constant operand on either
+side. Check the opcode and extension against both the register and
+non-locking read/write memory patterns in the vendored XED data.
+The solver composes Fiat load, arithmetic and store effects on one
+side. On the other it gathers bytes from a symbolic address, applies
+the unary operation and scatters the result. It checks equality of
+the entire memory array, including bytes outside the update.
+
+There were 24 unsatisfiable mismatch queries across INC, DEC, NEG
+and NOT at 32 and 64 bits. This assumes that each XED memory twin
+uses the register operation on the addressed word. The proof covers
+ordinary writable memory with dead flags. It does not establish
+atomicity, fault behavior or the encoding itself. The native check
+compares each of eight forms with load, register operation and store
+on 4,096 buffers at unaligned indexed addresses. The first test
+harness accidentally allocated empty buffers for its zero case.
+After fixing the length and checking bounds before each call,
+all 32,768 comparisons passed in repeated runs.
+
+### Whole codec
+
+A local R145 variant folded adjacent single-use simple load, binary
+operation and simple store to the identical pointer. Loops found
+69 sites. All found 79. Index also allowed folding the scaled address
+when both uses belonged to this same update. For the R132 inputs
+I used 24 trials per placement, seeds 151 and 1151, paired to R145.
+
+| Scope | Source guest instructions | Text bytes | Periodic Zstd | Source Zstd |
+| --- | ---: | ---: | ---: | ---: |
+| R145 | 17,363,225 | 962,898 | 1 | 1 |
+| Loops | 17,137,941 | 962,335 | 0.986 | 0.999 |
+| All with Index | 17,036,691 | 962,039 | 1.008 | 0.993 |
+| Loops with Index | 17,036,695 | 962,115 | 1.009 | 0.991 |
+| All | 17,137,935 | 962,199 | 0.994 | 0.996 |
+
+Every interval included 1. All with Index took 368 and 340 ms
+to compile, against 368 and 336 ms for R145. Its histogram ran
+402,065 instructions against 717,902. This explains almost the
+entire dynamic saving. In LLVM 23's Sapphire Rapids instruction
+tables, an indexed 32-bit INC takes four micro-ops. A load,
+register INC and store take one, one and two. The Fiat cost of
+the separate ADD by one with load and store is seven. The script
+reports it without assuming a price for the memory INC.

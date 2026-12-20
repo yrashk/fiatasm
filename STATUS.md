@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R151 Discover unary memory updates](benchmarks/meaning/README.md#r151-discover-unary-memory-updates)
+(#150) checks 24 memory effects with SMT and 32,768 native examples. A shorter histogram loop did not translate into a consistent whole-codec improvement.
+
 [R150 Reprice branches after allocation](benchmarks/meaning/README.md#r150-reprice-branches-after-allocation)
 (#150) tests layout and speculative copies after allocation. No variant gave a clear Zstd gain across both inputs.
 

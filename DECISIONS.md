@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [R151 Discover unary memory updates](benchmarks/meaning/README.md#r151-discover-unary-memory-updates) (#150). Keep memory updates in the research harness. A register operation and its memory twin can share arithmetic without sharing latency. Require a memory cost and an end-to-end gain before enabling this fold.
+
 - 2026-12-20. [R150 Reprice branches after allocation](benchmarks/meaning/README.md#r150-reprice-branches-after-allocation) (#150). Retain the R145 layout. Weighting edges by unresolved copies reduced executed jumps, but paid for a second layout pass and gave no reliable speedup.
 
 - 2026-12-20. [R149 Recheck encoder and decoder headroom after block chaining](benchmarks/meaning/README.md#r149-recheck-encoder-and-decoder-headroom-after-block-chaining) (#150). Investigate the encoder and match finder before more decoder work. Substitution in both directions still shows a gap for each. Keep these controls separate from the normal ABI and intact module.
