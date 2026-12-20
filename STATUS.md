@@ -102,6 +102,10 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R132 backedge reservations](benchmarks/meaning/README.md#r132-backedge-reservations-on-two-inputs)
+(#150) adds file input and corrects split Zstd timings. The allocation
+gain on periodic data disappeared on compiler source.
+
 [R131 spill attribution](benchmarks/meaning/README.md#r131-decoder-spill-attribution)
 (#150) identified 798,692 decoder spill accesses. Prioritizing loop
 temporaries removed 16% of them but the repeat saved only 1.5–5.6%

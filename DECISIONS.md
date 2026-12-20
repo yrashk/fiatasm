@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [Retain backedge reservations](benchmarks/meaning/README.md#r132-backedge-reservations-on-two-inputs) (#150). Pricing reduced spill traffic with the local priority boost, but grew code and missed the second-input gate. Revisit after shrinking the set of live values.
+
 - 2026-12-20. [Measure executed spill slots](benchmarks/meaning/README.md#r131-decoder-spill-attribution) (#150). Giving loop temporaries four times the weight cut decoder traffic while adding spills to two other hot functions. Revisit with selective coalescing and a second input.
 
 - 2026-12-18. [Keep BMI2 bitstream selection experimental](benchmarks/meaning/README.md#r130-bitstream-regions) (#150). Pairing the field and suffix reduced stack traffic compared with priority boosting. Zstd missed the 5% gate at two offsets. Revisit after reducing decoder spills and measuring other inputs.

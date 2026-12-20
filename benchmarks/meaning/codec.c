@@ -58,6 +58,13 @@ static void phases(int z, int repeats) {
   unsigned long length = 0;
   clock_t start = clock();
   for (int i = 0; i < repeats; ++i) {
+#ifdef PAIR_CODECS
+    if (z == 2) {
+      length = ZSTD_compress(compressed, sizeof compressed, input, N, 3);
+      if (ZSTD_isError(length))
+        abort();
+    } else
+#endif
     if (z) {
       length = sizeof compressed;
       if (compress2(compressed, &length, input, N, 6) != Z_OK)
@@ -72,6 +79,12 @@ static void phases(int z, int repeats) {
   }
   clock_t middle = clock();
   for (int i = 0; i < repeats; ++i) {
+#ifdef PAIR_CODECS
+    if (z == 2) {
+      if (ZSTD_decompress(restored, N, compressed, length) != N)
+        abort();
+    } else
+#endif
     if (z) {
       unsigned long out = N;
       if (uncompress(restored, &out, compressed, length) != Z_OK || out != N)
@@ -99,6 +112,11 @@ int main(int argc, char **argv) {
                  : j % 53 == 0 ? seed >> 24
                                : j % 127;
     }
+#ifdef CODEC_STDIN
+    // Replace just the timed input. Keep zero and random stream checks.
+    if (kind == 2 && (fread(input, 1, N, stdin) != N || getchar() != EOF || ferror(stdin)))
+      return 2;
+#endif
     if (!repeats) {
       for (unsigned i = 0; i < sizeof sizes / sizeof *sizes; i++)
         for (int z = 0; z < codecs; z++)

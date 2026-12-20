@@ -2,6 +2,7 @@
 import argparse
 import os
 import random
+import shlex
 import time
 from pathlib import Path
 from statistics import median
@@ -10,19 +11,28 @@ from placement import bodies, plan, run, symbols
 FLAGS = [["--no-scan"], ["--vector-only"], [], ["--vector-blocks"]]
 
 
-def measure(root, bc, include, seed, bitstream=False, allocation=False):
+def measure(root, bc, include, seed, bitstream=False, allocation=False,
+            variants=None, corpus=None, split=False):
     modes = [[], ["--bit-shifts"], ["--bit-fields"], ["--bit-priority"]] if bitstream else FLAGS
     if allocation:
         modes = [[], ["--bit-fields"], ["--bit-priority"], ["--bitstream"]]
+    if variants:
+        modes = [shlex.split(flags) for flags in variants]
+    ref_id = len(modes)
+    payload = corpus.read_bytes() if corpus else None
+    if payload is not None and len(payload) != 262144:
+        raise ValueError("expected a 256 KiB corpus")
     root.mkdir(exist_ok=True, parents=True)
     link = ["clang", "-O2", "-static", "-fuse-ld=lld", "-DPAIR_CODECS", "-DSLIDE_WINDOW",
             *["-I"+str(path) for path in include], "benchmarks/meaning/codec.c"]
+    if payload is not None:
+        link.insert(1, "-DCODEC_STDIN")
     start = time.perf_counter()
     run("clang", "-O2", "-Xclang", "-disable-llvm-passes", "-c", bc, "-o", root/"ref.o")
     print("Clang ms", (time.perf_counter()-start)*1000)
     ref = root/"ref"
     run(*link, root/"ref.o", "-o", ref)
-    expected = run(ref)
+    expected = run(ref, input=payload)
     tables, original, bins = [], {}, {}
     phases = ["natural", 0, 16, 32, 48]
     times = [[] for _ in modes]
@@ -49,7 +59,7 @@ def measure(root, bc, include, seed, bitstream=False, allocation=False):
             elif body != original[m]:
                 raise ValueError("body changed")
             run(*link, obj, "-o", exe)
-            if run(exe) != expected:
+            if run(exe, input=payload) != expected:
                 raise ValueError(f"bad stream {exe}")
             linked = symbols(exe, table)
             if not offsets and not m:
@@ -59,27 +69,37 @@ def measure(root, bc, include, seed, bitstream=False, allocation=False):
             bins[phase, m] = exe
     rng = random.Random(seed)
     samples = {p: [] for p in phases}
+    labels = ("lz4", "zlib", "zstd")
+    extra = []
+    if split:
+        labels = [f"{codec}-{op}" for codec in labels for op in ("encode", "decode")]
+        extra = ["--phases"]
     for trial in range(24):
         if not trial % 2:
             rng.shuffle(phases)
-            orders = [(p, rng.sample(range(5 if p == "natural" else 4), 5 if p == "natural" else 4))
-                      for p in phases]
+            orders = []
+            for p in phases:
+                count = ref_id + (p == "natural")
+                orders.append((p, rng.sample(range(count), count)))
         else:
             orders = [(p, order[::-1]) for p, order in reversed(orders)]
         for p, order in orders:
             row = {}
             for m in order:
-                row[m] = list(map(float, run(ref if m == 4 else bins[p,m], "1").split()))
+                times_us = run(ref if m == ref_id else bins[p, m], "1", *extra, input=payload)
+                row[m] = list(map(float, times_us.split()))
+                if len(row[m]) != len(labels):
+                    raise ValueError("unexpected timing output")
             samples[p].append(row)
             print("sample", trial, p, row)
     for p, rows in samples.items():
-        for i, name in enumerate(("lz4", "zlib", "zstd")):
-            for control in ([0, 4] if p == "natural" else [0]):
+        for i, name in enumerate(labels):
+            for control in ([0, ref_id] if p == "natural" else [0]):
                 print(p, name, "vs", control, *[round(median(r[m][i]/r[control][i] for r in rows),4)
-                                                for m in range(4)])
+                                                for m in range(ref_id)])
     for i in range(8):
-        for m in range(4):
-            j = (i+m) % 4
+        for m in range(ref_id):
+            j = (i+m) % ref_id
             start = time.perf_counter()
             run("build/llvm-object", *modes[j], "tools/llvm_covers.json", bc, root/"time.o", env=env)
             times[j].append(1000*(time.perf_counter()-start))
@@ -96,5 +116,10 @@ if __name__ == "__main__":
     modes.add_argument("--allocation", action="store_true", help="compare BMI2 field allocation policies")
     modes.add_argument("--bitstream", action="store_true",
                         help="compare BMI2 shift, low-field and register allocation stages")
+    modes.add_argument("--variant", action="append",
+                       help="one flag string per build, e.g. --variant='' --variant=--bitstream")
+    parser.add_argument("--input", type=Path, help="exactly 256 KiB to replace the periodic input")
+    parser.add_argument("--phases", action="store_true", help="measure encoding and decoding separately")
     args = parser.parse_args()
-    measure(args.root, args.bc, args.include, args.seed, args.bitstream, args.allocation)
+    measure(args.root, args.bc, args.include, args.seed, args.bitstream, args.allocation,
+            args.variant, args.input, args.phases)

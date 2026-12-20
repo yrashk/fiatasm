@@ -9284,3 +9284,70 @@ run's Clang build took 6,455 ms. This misses the 10% runtime gate
 even before testing a second input. Next, check which loop values
 benefit from early backedge coalescing and which tie up a register
 across cheap or infrequent uses.
+
+## R132 Backedge reservations on two inputs
+
+An early register assignment for a loop-header phi can also reserve
+the register for its latch value. How much does that second reservation
+cost? We tried three changes in scratch builds, keeping R130's
+`--bitstream` enabled throughout.
+
+* Separate disabled the second reservation. Both values could still
+  choose the same home through ordinary affinity.
+* Price reserved the register when the second value's priority times
+  `stackCost` reached the first value's priority times
+  `stackCost - edgeMoveWork`. The generated x86-64 costs were 6 and 1.
+* Local used Price and multiplied the ranking weight of loop-defined
+  non-phi instructions by `loadCost / edgeMoveWork` (5).
+
+Native x86-64, R131 host, 24 balanced trials per placement. Ratios
+are whole Zstd times relative to R130 paired. The first input was
+the periodic fixture (seed 132). The second was 256 KiB of compiler
+source (seed 1132). Each binary matched Clang's compressed streams
+and decoded them. Timings on this shared machine varied between runs.
+
+| Input | Variant | Natural | 0 | 16 | 32 | 48 |
+|---|---|---:|---:|---:|---:|---:|
+| Periodic | Separate | 1.019 | 1.005 | 0.984 | 0.998 | 0.967 |
+| Periodic | Price | 1.030 | 1.011 | 1.026 | 1.013 | 0.973 |
+| Periodic | Local | 0.977 | 0.963 | 0.945 | 0.975 | 0.951 |
+| Source | Separate | 1.013 | 1.001 | 1.004 | 0.974 | 1.000 |
+| Source | Price | 0.997 | 1.005 | 1.003 | 0.998 | 1.015 |
+| Source | Local | 1.016 | 1.011 | 0.998 | 0.995 | 1.002 |
+
+Local went from 1.360× to 1.320× Clang on periodic data and from
+1.215× to 1.246× on source at natural placement. Its worst controlled
+periodic LZ4 and zlib ratios were 1.047 and 1.055 relative to paired.
+The improvement failed to carry over to source. Keep the original
+coalescing policy.
+
+| Variant | Spill accesses | Instructions | Function bytes | Compile ms |
+|---|---:|---:|---:|---:|
+| Paired | 1,942,089 | 6,652,368 | 985,734 | 383 |
+| Separate | 1,897,547 | 6,672,879 | 997,200 | 370 |
+| Price | 1,966,673 | 6,730,963 | 994,956 | 364 |
+| Local | 1,827,185 | 6,659,134 | 1,004,871 | 373 |
+
+Executed counts use R131's single QEMU round trip. Compile times are
+eight-build medians from the first run. Clang took 4,644 ms. The
+second run reused the same policy definitions for all measured
+binaries. We discarded its compile timings because a subsequent
+experiment replaced the scratch compiler during the timing step.
+
+### Corpus and phase checks
+
+`vector_blocks.py` accepts one `--variant` per flag string.
+`--input` replaces the periodic data and preserves the zero and
+random checks. `--phases` times each direction separately. Previously
+the C driver's split mode called zlib for the third codec too. Linker
+wrappers counted one Zstd call per direction before the fix (warmup)
+and 65 after. The ordinary round-trip path already called Zstd.
+
+Use the R130 bitcode. To compare shipped modes on the second input:
+
+```sh
+git show 836ff6b:tools/llvm_object.cpp | head -c 262144 > "$d/source"
+taskset -c 2 python3 benchmarks/meaning/vector_blocks.py "$d/source-run" \
+  "$d/bmi.bc" "$LZ4/lib" "$ZLIB" "$z/lib" --seed 1132 \
+  --variant='' --variant=--bitstream --input "$d/source"
+```
