@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R139 packed reads](benchmarks/meaning/README.md#r139-packed-record-reads)
+(#150) checks 58 exact byte layouts against x64 load and store
+meanings. Neither representation improved both inputs reliably.
+The compiler remains at R138.
+
 [R138 field operands](benchmarks/meaning/README.md#r138-match-both-field-operands)
 (#150) recognizes low masks on either side of AND. The R138 options
 measured 0.904× and 0.948× R130 on the two Zstd inputs in the repeat.

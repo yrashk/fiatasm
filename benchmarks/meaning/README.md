@@ -9782,3 +9782,65 @@ taskset -c 3 python3 benchmarks/meaning/vector_blocks.py "$d/fields" \
   --variant='@reads --split-guards --delay-reads --bitstream' > "$d/field-times"
 python3 benchmarks/meaning/placement_pairs.py "$d/field-times" 2
 ```
+
+## R139 Packed record reads
+
+Can a single memory operand serve multiple fields, even when the
+consumer blocks differ? We tested two representations in temporary
+x64 builds. Both required at least three nonoverlapping simple
+integer loads in one block, with 1, 2 or 4 bytes per field. All
+offsets had to derive from the same pointer, directly or via a
+constant inbounds GEP. The union had to cover exactly 4 or 8 bytes.
+We stopped at stores, ordered operations, calls and side effects.
+No additional source bytes were read.
+
+* **Word** loaded once at the first access and extracted fields with
+  shifts and truncations at their R134 read sites.
+* **Snapshot** copied that word to a fresh private slot and loaded
+  the fields from fixed displacements at those sites. This replaced
+  repeated access through spilled pointers with stack addressing.
+
+Run `PYTHONPATH=tools python3 benchmarks/meaning/packed_fields.py`
+after building Fiat. This checks the x64 wide load and store meanings
+against a byte-array model of each representation. For 4 and 8 bytes
+there are respectively 4 and 54 layouts, with 7 and 20 distinct
+offset/width pairs. The check includes the entire private array
+after the store. Moving the snapshot read one byte failed on the
+first field. Source and private storage are separate arrays. This
+does not prove the grouping pass, LLVM poison behavior or whether a
+specific source access is legal. Each wide read has Fiat cost 5
+and each private store costs 1, before accounting for extraction.
+
+### One source round trip
+
+| Variant | Function bytes | Module instructions | Decoder instructions | Decoder RSP operands | Decoder register moves |
+|---|---:|---:|---:|---:|---:|
+| R138 | 976,661 | 17,631,787 | 4,845,303 | 1,910,231 | 426,090 |
+| Word | 977,151 | 18,126,753 | 5,321,739 | 1,830,824 | 823,119 |
+| Snapshot | 977,320 | 17,328,447 | 4,527,709 | 1,883,762 | 452,559 |
+
+Three groups fired in the main decoder. Word spent much of its
+savings copying operands before destructive shifts. Snapshot saved
+317,594 decoder instructions, but only 26,469 RSP operands. In a
+separate trial cloning snapshot reads at each consumer raised
+decoder instructions to 4,895,171. We also saw redundant address
+calculations after common load elimination.
+
+### Native result
+
+We ran the R138 placement protocol with 24 trials, seeds 139 and
+1139, on CPU 3. Both temporary variants matched the Clang streams
+and the LLVM verifier accepted the transformed functions. Ratios
+below compare matched placements to R138 without scheduling.
+
+| Plan | Periodic Zstd | Source Zstd | Periodic build ms | Source build ms |
+|---|---:|---:|---:|---:|
+| R138 | 1 | 1 | 349 | 359 |
+| Word | 1.019 [1.009, 1.025] | 1.006 [0.994, 1.030] | 407 | 377 |
+| Snapshot | 1.006 [0.999, 1.021] | 0.989 [0.976, 1.012] | 377 | 367 |
+
+Matched LZ4 and zlib ratios spanned 0.993–1.014. R130 compiled in
+364 and 390 ms. At natural placement Snapshot measured 1.287× and
+1.172× Clang, against 1.260× and 1.185× for R138. Neither packing
+strategy gave a reliable gain on both inputs. Keep the executable
+proof and leave both transformations out of the compiler.
