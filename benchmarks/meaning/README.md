@@ -10047,3 +10047,48 @@ All six paired bootstrap intervals included one. Relative to R130
 the three prototypes ranged from 0.894 to 0.909 on periodic data
 and 0.950 to 0.951 on source. LZ4 and zlib ratios ranged from
 0.981 to 1.014. We retained none of these policies.
+
+## R144 Account for allocated scale operands
+
+R143 rejected all variable indices when testing a scratch loan.
+An x86 scaled address with a 64-bit index already assigned to a
+register can read that index directly. The prototype admits such
+single-index forms when `plainScaled` accepts them. It uses the
+same loop, length and block limits as R143 Late.
+
+We tried earliest finish first, then the allocator's spill order
+restricted to loads. The first order picked two 32-bit loads in
+the sequence encoder. The second chose a byte and a 32-bit load.
+Combining the latter with R142's conservative register tracking
+removed six more instructions per encoder iteration than tracking
+alone. The prototype relies on the observed physical forms and
+does not establish scratch safety for all LLVM inputs.
+
+| Build | Static loans | Source instructions | Encoder | Text bytes |
+|---|---:|---:|---:|---:|
+| R140 | 0 | 17,521,919 | 3,811,848 | 976,023 |
+| Earliest finish | 131 | 17,406,654 | 3,705,984 | 974,708 |
+| Loads | 113 | 17,357,224 | 3,653,046 | 974,975 |
+| R142 | 0 | 17,333,286 | 3,705,980 | 973,106 |
+| Loads + R142 | 113 | 17,168,719 | 3,547,178 | 972,065 |
+
+The native runs used 24 trials at each placement on the R132 inputs
+with seeds 144 and 1144. All streams matched the Clang controls.
+The times below use four matched placements against R130. Build
+medians cover the same 38 modules in each run.
+
+| Build | Periodic Zstd | Source Zstd | Build ms, first | Build ms, second |
+|---|---:|---:|---:|---:|
+| R130 | 1 | 1 | 349 | 342 |
+| R140 | 0.8923 | 0.9534 | 346 | 343 |
+| Earliest finish | 0.8905 | 0.9470 | 385 | 345 |
+| Loads | 0.8936 | 0.9463 | 378 | 343 |
+| R142 | 0.8911 | 0.9414 | 360 | 345 |
+| Loads + R142 | 0.8813 | 0.9304 | 359 | 346 |
+
+The combined result against R140 was 0.9885 [0.9779, 0.9998] on
+periodic and 0.9810 [0.9678, 0.9904] on source. Against R142 alone,
+both paired bootstrap intervals included one. LZ4 and zlib ratios
+for the combined build against R130 ranged from 0.969 to 1.008.
+Natural Zstd took 1.259 and 1.158 times Clang. Carry both
+experiments into the joint comparison and measure them separately.

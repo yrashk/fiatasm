@@ -102,6 +102,10 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R144 Account for allocated scale operands](benchmarks/meaning/README.md#r144-account-for-allocated-scale-operands)
+(#150) recovered 353,200 instructions on the source
+round trip by combining two local changes to spill handling.
+
 [R143 Borrow RSI for short live ranges](benchmarks/meaning/README.md#r143-borrow-rsi-for-short-live-ranges)
 (#150) tested three points at which to borrow RSI in loops.
 Early assignments displaced useful register homes. Late
