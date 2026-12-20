@@ -11300,3 +11300,76 @@ Use the [128-pair compiler comparison](#compilation-checkpoint-for-r159)
 for the isolated estimate. All six natural objects matched their
 saved release objects exactly. R154 still emits 950,090 bytes
 against 985,734. No tuning or compiler changes in this round.
+
+## R167 Model frequently executed paths
+
+[The replay tool](path_mca.py) takes a static x86 executable and
+the QEMU translation trace for one input. For each requested
+function, choose the most frequently entered translation, breaking
+ties by address. Count successive paths from that entry back to
+itself, stopping at a function boundary or after 128 translations.
+Replay the most common complete path 100 times on the LLVM 23
+Sapphire Rapids model. Keep branch instructions but replace
+direct destinations with a local label. Check the modeled
+instruction count against the observed path.
+
+This is a repeated trace fragment. It need not equal one source
+iteration or one hardware loop. The model omits branch prediction
+and fetch placement. It defaults to independent loads and stores,
+including spills. The optional `--ordered` mode instead permits
+aliasing between memory operations. Neither supplies real alias
+information.
+
+### One source round trip
+
+The table shows the number of times the selected path ran divided
+by visits to its entry, then instructions, micro-ops and cycles per
+replay. The Fiat configuration is R154. The control uses the same
+BMI2 bitcode with the R132 Clang flags. Both output streams agreed.
+
+| Function | Compiler | Path / visits | Instructions | Micro-ops | Cycles |
+| --- | --- | ---: | ---: | ---: | ---: |
+| ZSTD_encodeSequences | Fiat | 26,465 / 26,467 | 134 | 138 | 24.30 |
+| | Clang | 26,465 / 26,467 | 104 | 106 | 18.35 |
+| ZSTD_compressBlock_doubleFast | Fiat | 11,425 / 37,550 | 75 | 81 | 14.26 |
+| | Clang | 11,425 / 37,550 | 61 | 65 | 11.18 |
+| ZSTD_decompressSequences | Fiat | 22,721 / 26,469 | 159 | 173 | 29.81 |
+| | Clang | 22,534 / 26,469 | 141 | 173 | 30.24 |
+| HIST_count_parallel_wksp | Fiat | 5,720 / 5,728 | 114 | 117 | 34.22 |
+| | Clang | 5,720 / 5,728 | 50 | 95 | 17.15 |
+| ZSTD_buildSequencesStatistics | Fiat | 26,461 / 26,467 | 27 | 28 | 5.22 |
+| | Clang | 26,462 / 26,469 | 20 | 22 | 12.17 |
+
+The encoder is particularly useful because its path repeats on
+almost every visit. Enabling memory ordering changed its estimates
+to 275.12 and 127.10 cycles. The path through doubleFast covers
+under a third of its entry visits. Do not extrapolate it to the
+whole function.
+
+Replaying the R151 histogram experiment gives a useful warning.
+The indexed memory update cut its repeated path from 113 to 58
+instructions, from 119 to 96 micro-ops and from 34.19 to 17.15
+modeled cycles. R151 found no corresponding whole-codec improvement.
+The model misses actual address conflicts. Other work also limits
+the whole codec.
+
+On the R154 encoder, R165 Depth increased the path from 134 to
+136 instructions but reduced micro-ops to 130 and modeled cycles
+to 22.45. The R162 width experiment reached 128 instructions,
+132 micro-ops and 22.85 cycles. R164 Group reduced the decoder
+to 156 instructions, 169 micro-ops and 29.31 cycles. None of
+these estimates substitutes for a timing interval.
+
+Use the R159 source run directory with its original objects.
+The trace driver overwrites the log for each executable. Keep
+the last executable and trace together. Use `--variants 0` to
+trace Clang alone. Repeat the last command with `--ordered` to
+check sensitivity.
+
+```sh
+python3 benchmarks/meaning/vector_trace.py "$d" "$LZ4/lib" "$ZLIB" "$z/lib" \
+  --variants 2 --input "$source"
+python3 benchmarks/meaning/path_mca.py "$d/run-natural-1-trace" "$d/blocks.trace" \
+  ZSTD_encodeSequences ZSTD_compressBlock_doubleFast ZSTD_decompressSequences \
+  HIST_count_parallel_wksp ZSTD_buildSequencesStatistics
+```
