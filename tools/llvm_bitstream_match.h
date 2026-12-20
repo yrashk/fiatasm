@@ -5,6 +5,39 @@ DenseMap<V, unsigned> bitCalls;
 DenseMap<V, unsigned> bitPriority;
 DenseMap<std::pair<Type *, Type *>, Function *> bitFns;
 
+#include "llvm_unary.h"
+unsigned unaryCounts = 0;
+
+// A private shift/count argument can carry arbitrary high bits. Do not
+// relax the representation if the value also escapes as ordinary data.
+bool emitUnaryCount(Instruction &i, int out, unsigned w) {
+  if (bitCalls.empty() || !i.hasOneUse() || (w != 8 && w != 16 && w != 32 && w != 64))
+    return false;
+  unsigned side = isa<ConstantInt>(i.getOperand(1)) ? 1 : 0;
+  auto *k = dyn_cast<ConstantInt>(i.getOperand(side));
+  auto *src = i.getOperand(1 - side);
+  if (!k || isa<Constant>(src))
+    return false;
+  Value *count = &i;
+  if (auto *z = dyn_cast<ZExtInst>(*i.user_begin()); z && z->hasOneUse())
+    count = z;
+  auto *c = dyn_cast<CallInst>(*count->user_begin());
+  if (!c || !bitCalls.contains(c) || c->getArgOperand(1) != count)
+    return false;
+  auto bits = bitForms[c->getType()->isIntegerTy(64)][bitCalls.lookup(c)].countBits;
+  if (bits > w)
+    return false;
+  auto form = unaryForm(i.getOpcode(), side, k->getValue().zextOrTrunc(bits).getSExtValue());
+  if (!form.opcode)
+    return false;
+  get(src, out);
+  rex(form.ext, out);
+  byte(form.opcode);
+  mod(form.ext, out);
+  ++unaryCounts;
+  return true;
+}
+
 static bool literal(Value *v, uint64_t n) {
   auto *k = dyn_cast<ConstantInt>(v);
   return k && k->equalsInt(n);

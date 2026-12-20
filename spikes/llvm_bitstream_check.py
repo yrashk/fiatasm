@@ -45,6 +45,45 @@ def module(features):
   ret i64 %sum
 }}
 '''
+    text += '''define void @counts(i64 %x, i32 %n, ptr %out) #0 {
+  %a = sub i32 64, %n
+  %b = and i32 %a, 63
+  %c = zext i32 %b to i64
+  %v0 = lshr i64 %x, %c
+  %lo = trunc i64 %x to i32
+  %d = add i32 %n, 31
+  %e = and i32 %d, 31
+  %v1 = shl i32 %lo, %e
+  %f = xor i32 %n, 63
+  %g = zext i32 %f to i64
+  %h = and i64 %g, 63
+  %v2 = ashr i64 %x, %h
+  %i = and i32 %n, 31
+  %j = add i32 %i, 1
+  %k = sub i32 32, %j
+  %m = shl i32 1, %k
+  %mask = sub i32 %m, 1
+  %v3 = and i32 %lo, %mask
+  %r = sub i32 0, %n
+  %wide = zext i32 %r to i64
+  %s = and i64 %wide, 63
+  %v4 = lshr i64 %x, %s
+  %p1 = getelementptr i64, ptr %out, i64 1
+  %p2 = getelementptr i64, ptr %out, i64 2
+  %p3 = getelementptr i64, ptr %out, i64 3
+  %p4 = getelementptr i64, ptr %out, i64 4
+  %p5 = getelementptr i64, ptr %out, i64 5
+  %w1 = zext i32 %v1 to i64
+  %w3 = zext i32 %v3 to i64
+  store i64 %v0, ptr %out
+  store i64 %w1, ptr %p1
+  store i64 %v2, ptr %p2
+  store i64 %w3, ptr %p3
+  store i64 %v4, ptr %p4
+  store i64 %wide, ptr %p5
+  ret void
+}
+'''
     return text + f'attributes #0 = {{ "target-features"="{features}" }}\n'
 
 
@@ -52,6 +91,7 @@ DRIVER = """
 #include <stdio.h>
 #include <stdint.h>
 typedef uint64_t U;
+extern void counts(U,unsigned,U*);
 extern void split32(unsigned,unsigned,unsigned*);
 extern void split64(U,U,U*);
 extern U read_left(U,U), read_table(U,U), read_bad(U,U), read_writable(U,U), read_unbounded(U,U);
@@ -66,6 +106,9 @@ int main(void) {
     split32(x,k,a);
     split64(x,k,b);
     U c[] = {read_table(x,n), read_bad(x,n), read_writable(x,n), read_unbounded(x,n), read_left(x,n)};
+    U d[6];
+    counts(x,k,d);
+    fwrite(d,1,sizeof d,stdout);
     fwrite(a,1,sizeof a,stdout);
     fwrite(b,1,sizeof b,stdout);
     fwrite(c,1,sizeof c,stdout);
@@ -89,16 +132,19 @@ def check(root):
                                       stderr=sp.STDOUT, text=True)
                 enabled = features == "+bmi2" and bool(flags)
                 fields = enabled and mode != "bit-shifts"
+                unary = int(re.search(r"(\d+) unary counts", log)[1])
+                if unary != (3 if enabled and mode == "bitstream" else 0):
+                    raise ValueError((features, mode, unary))
                 hits = [int(re.search(r"(\d+) bit "+key, log)[1])
                         for key in ("shifts", "fields", "tables", "pairs")]
-                if (bool(hits[0]) != enabled or hits[1:3] != ([4,2] if fields else [0,0]) or
+                if (bool(hits[0]) != enabled or hits[1:3] != ([5,2] if fields else [0,0]) or
                         bool(hits[3]) != (fields and mode in ("bitstream", "bit-priority"))):
                     raise ValueError(hits)
             sp.run(["clang", "-O2", "-static", "-fuse-ld=lld", source, obj, "-o", exe], check=True)
             data = sp.check_output(["qemu-x86_64", "-cpu", "max", exe])
             if expected is None:
                 expected = data
-            if data != expected or len(data) != 4096*88:
+            if data != expected or len(data) != 4096*136:
                 raise ValueError((features, mode))
     print("4096 bitstream inputs matched Clang in all modes with and without BMI2")
 

@@ -9844,3 +9844,69 @@ Matched LZ4 and zlib ratios spanned 0.993–1.014. R130 compiled in
 1.172× Clang, against 1.260× and 1.185× for R138. Neither packing
 strategy gave a reliable gain on both inputs. Keep the executable
 proof and leave both transformations out of the compiler.
+
+## R140 Project shift counts
+
+R139 spent extra instructions on register copies. We next asked
+whether a consumer can accept the output of a cheaper instruction
+directly. The search takes two steps, both offline.
+
+1. For each selected BMI2 meaning, find the smallest number of low
+   count bits for which masking the count cannot change the output.
+   The solver found five for word shifts, six for 64-bit shifts and
+   eight for both zero-high-bit operations.
+2. Search total binary LLVM meanings in both operand orders against
+   x64 unary meanings with dead flags. Use four probes to solve for
+   a 64-bit literal. Require an unsatisfiable mismatch on arbitrary
+   inputs and prove every low projection from 1 through 64 bits.
+   Compare Fiat costs and check the encoding on all 16 registers.
+   This gave twelve rules using INC, DEC, NEG and NOT.
+
+No application enters either step. The emitter checks a literal
+modulo the observed width and requires one consumer, optionally
+through a single-use zero extension. The count must be argument
+one of a private BMI2 marker, counting from zero. This excludes
+the data operand even if the operation also has a count.
+
+LLVM 18 and 23 each matched Clang for 4,096 inputs per mode with
+and without BMI2. The test uses a count also returned as ordinary
+data and a BZHI count where treating five low bits as sufficient
+would be wrong. Only the paired mode with BMI2 may select the three
+unary counts in the test. Both generated tables reproduced exactly.
+
+### How far to apply the rules
+
+The prototypes started from R138 without read scheduling. Each
+includes the count rules. Tied also considers ordinary 64-bit
+operations where the input has the destination register or the
+literal is on the left. Left extends Tied to narrower left literals.
+All tries every width and pays for any needed cleanup. Instructions
+are QEMU source Zstd totals. Times are matched whole-codec ratios
+to R130 over 24 trials, seeds 140 and 1140, on CPU 3.
+
+| Policy | Static hits | Function bytes | Instructions | Periodic | Source |
+|---|---:|---:|---:|---:|---:|
+| R138 | 0 | 976,661 | 17,631,787 | 0.893 | 0.950 |
+| Counts | 207 | 976,023 | 17,521,919 | 0.907 | 0.950 |
+| Tied | 1,341 | 973,817 | 17,413,798 | 0.895 | 0.949 |
+| Left | 1,397 | 973,719 | 17,413,798 | 0.889 | 0.953 |
+| All | 3,281 | 976,714 | 17,448,566 | 0.916 | 0.960 |
+
+Keep only Counts in `--bitstream`. The final compiler reproduced
+that prototype's object exactly. The decoder accounted for 105,681
+of the 109,868 saved instructions. Paired ratios to R138 were 1.006
+[0.986, 1.029] and 0.995 [0.980, 1.005]. There is no clear incremental
+runtime win. At natural placement Counts measured 1.238× and 1.163×
+Clang. Matched LZ4 and zlib ratios to R130 were 0.960 and 0.984 on
+periodic, 0.993 and 0.989 on source. Build medians were 350 and
+365 ms versus 357 and 356 ms on R130. The broader substitutions
+did not justify adding another selection mode.
+
+For the retained variant, use R138's placement commands with the
+saved R137 compiler for R130 and these two variants. The prototype
+comparison also included four other builds, which affect slot sizes
+and trial order.
+
+```sh
+--variant='@previous --bitstream' --variant='--split-guards --delay-reads --bitstream'
+```

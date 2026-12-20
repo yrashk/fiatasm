@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R140 shift counts](benchmarks/meaning/README.md#r140-project-shift-counts)
+(#150) derives count widths and unary producers from Fiat meanings.
+The opt-in BMI2 pass removed 109,868 source Zstd instructions.
+Its incremental runtime effect was within measurement variation.
+
 [R139 packed reads](benchmarks/meaning/README.md#r139-packed-record-reads)
 (#150) checks 58 exact byte layouts against x64 load and store
 meanings. Neither representation improved both inputs reliably.

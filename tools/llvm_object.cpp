@@ -3103,6 +3103,8 @@ struct Emitter : Native {
       }
       if (k < 6) {
         out = dest(&i, ret);
+        if (bitMode == 4 && emitUnaryCount(i, out, w))
+          return home(&i, out, true);
         if (memoryOperand(i, w, out))
           return home(&i, out, true);
         // Load a missing left input straight into the destructive
@@ -6908,7 +6910,7 @@ int main(int argc, char **argv) try {
         << " scan latches, " << e.reused << " residues, " << e.firstDiffs
         << " first differences, " << e.vectorSpills << " vector homes, "
         << e.bitShifts << " bit shifts, " << e.bitMasks << " bit fields, "
-        << e.bitTables << " bit tables, " << e.bitPairs << " bit pairs, " << e.bitHomes << " bit homes, "
+        << e.unaryCounts << " unary counts, " << e.bitTables << " bit tables, " << e.bitPairs << " bit pairs, " << e.bitHomes << " bit homes, "
         << e.scanCount << " scans, " << e.blockCount << " SIMD blocks, " << e.regionCount << " SIMD regions, " << e.packedCopies << " packed copies, " << e.packedCount << " packed stores, " << e.maskCount << " SIMD masks, " << e.reusedBroadcasts << " reused broadcasts, "
         << e.inherited.size() << " inherited bounds, " << e.rebuilt
         << " rebuilt addresses, " << e.splits << " resident splits, "

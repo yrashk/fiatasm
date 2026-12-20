@@ -440,6 +440,14 @@ allocator may reuse a dying source after its final read. The log counts
 static operations. A bit home means a marked output and its two inputs
 have register assignments at that operation.
 
+In `--bitstream` mode the generator also finds how many low count
+bits determine each result. A single-use integer operation feeding
+only that count can use a unary x64 form. A single-use zero extension
+between them is allowed. For instance, a 64-bit shift observes only
+six bits of `64 - n`, so the count producer can use NEG. BZHI observes
+eight bits and rejects that substitution. The normal data path still
+requires the full result.
+
 For comparisons, `--bit-shifts` enables shifts alone, `--bit-fields`
 adds field extraction and `--bit-priority` raises the allocation
 priority of operations sharing input pairs instead of grouping them.
@@ -447,7 +455,9 @@ Each option selects a complete mode. See the
 [R130 results](../benchmarks/meaning/README.md#r130-bitstream-regions).
 Regenerate the offline plans after building Fiat with
 `python3 tools/llvm_bitstream.py > build/bitstream.h` and compare
-against `tools/llvm_bitstream.h`.
+against `tools/llvm_bitstream.h`. Regenerate the companion table with
+`python3 tools/llvm_unary.py > build/unary.h` and compare it with
+`tools/llvm_unary.h`.
 
 ## Select x86-64 vector blocks and bit scans
 
