@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [R173 Discover operand regroupings for shorter live ranges](benchmarks/meaning/README.md#r173-discover-operand-regroupings-for-shorter-live-ranges) (#150). Keep algebraic equivalence and allocation benefit separate. A proven regrouping can shorten the estimated lifetimes of its inputs while adding executed instructions.
+
 - 2026-12-20. [R172 Repeat width inference and word selection](benchmarks/meaning/README.md#r172-repeat-width-inference-and-word-selection) (#150). Keep both comparisons in the report. R130 measures cumulative progress. R154 isolates the incremental effect of removing redundant word normalization and sharing clean truncations.
 
 - 2026-12-20. [R171 Separate compilation costs from execution time](benchmarks/meaning/README.md#r171-separate-compilation-costs-from-execution-time) (#150). Use a separate executable for stage profiling. Verify the wall-clock effect in release builds without probes and keep LLVM module verification in the timed path.

@@ -11610,3 +11610,69 @@ of a few percent.
 Retain the pair for a joint trial with R169. Before adoption,
 check the machine count representation, alias lifetimes and
 the generated table independently. No compiler change here.
+
+## R173 Discover operand regroupings for shorter live ranges
+
+[rotations.py](rotations.py) starts with total binary LLVM
+meanings and costed register matches from x64.fi. Form all ordered
+pairs on three independent inputs. Try every permutation of those
+inputs. A candidate must change which input reaches the outer
+operation directly. Reject higher total latency or more micro-ops.
+Group by six concrete probes and ask Z3 to refute equality on
+64-bit inputs and on 32-bit inputs with each intermediate truncated
+to 32 bits. Only UNSAT qualifies. Check a second orientation
+with the inner result on the right of both outer operations.
+
+```sh
+PYTHONPATH=tools python3 benchmarks/meaning/rotations.py > rotations.h
+```
+
+The search takes no application input. It proved 26 left forms.
+Of these, 22 also hold on the right. The local compiler experiment
+kept both operation codes unchanged, required the mirrored proof
+and identical inner and outer codes for right forms, and dropped
+poison-generating flags when regrouping. The checks cover the
+expressions. Moving instructions and assigning registers still
+require separate validation.
+
+In loop blocks of at least 12 instructions, visit pairs in reverse
+order. Require three distinct nonconstant leaves and a single use
+of the inner operation. Estimate the saving as the number of
+single-use leaves consumed by the inner operation minus one,
+multiplied by the gap from that operation to the outer result.
+Require a score improvement of at least two. Move only pure
+arithmetic after its last local input. Do not reuse a selected
+operation in a second pair.
+
+Advance moves the original pair earlier. Rotate changes the
+pairing. Both permits either choice. Optimistic uses Both and
+assumes all leaves die on their use. Counts are static except
+for the final column, which uses the R132 source round trip.
+
+| Choice | Rotations | Advances | Estimated saving | Guest instructions |
+| --- | ---: | ---: | ---: | ---: |
+| R154 | 0 | 0 | 0 | 16,357,356 |
+| Advance | 0 | 33 | 465 | 16,433,296 |
+| Rotate | 39 | 0 | 693 | 16,411,626 |
+| Both | 34 | 16 | 850 | 16,435,012 |
+| Optimistic | 29 | 83 | 1,110 | 16,434,233 |
+
+All three policies allowing rotations matched Clang on 147,456
+executions each of bit_loops.py with seeds 520–567. Use R132
+with 32 trials per placement and seeds 173 and 1173. The table
+gives paired Zstd ratios to R154 and median compilation times
+over eight rotations, periodic / source.
+
+| Policy | Text bytes | Periodic | Source | Build ms |
+| --- | ---: | ---: | ---: | ---: |
+| R154 | 950,090 | 1 | 1 | 392 / 383 |
+| Advance | 950,020 | 1.0097 [0.9777, 1.0342] | 1.0200 [1.0047, 1.0296] | 402 / 388 |
+| Rotate | 949,995 | 1.0250 [1.0031, 1.0604] | 1.0051 [0.9916, 1.0155] | 374 / 372 |
+| Both | 949,927 | 1.0118 [0.9843, 1.0425] | 1.0049 [0.9940, 1.0178] | 395 / 372 |
+| Optimistic | 949,930 | 1.0221 [0.9869, 1.0539] | 1.0071 [0.9946, 1.0215] | 392 / 365 |
+
+Every point estimate was slower. Advance on source and Rotate
+on periodic had intervals above one. Changes in static size
+were below 0.02% and all policies increased executed work.
+Retain the offline discovery tool only. Reject this lifetime
+estimate as a selector for regroupings.

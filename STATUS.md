@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R173 Discover operand regroupings for shorter live ranges](benchmarks/meaning/README.md#r173-discover-operand-regroupings-for-shorter-live-ranges)
+(#150) adds an offline search for equal or cheaper pairs of connected operations. It finds 26 regroupings and checks both word and full-width results.
+
 [R172 Repeat width inference and word selection](benchmarks/meaning/README.md#r172-repeat-width-inference-and-word-selection)
 (#150) repeats R162 Short and Word on three inputs with the original object and placement controls. The measurements isolate the combined width change from scheduling and memory updates.
 
