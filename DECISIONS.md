@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [R187 Split scaled address computations by consumer block](benchmarks/meaning/README.md#r187-split-scaled-address-computations-by-consumer-block) (#150). Observe both the final recurrence and the extra reloads. Keeping an invariant base and a varying index available can cost more than keeping the scaled pointer.
+
 - 2026-12-20. [R186 Locate split record reads after scheduling](benchmarks/meaning/README.md#r186-locate-split-record-reads-after-scheduling) (#150). Match addresses where the consumer executes. A produced field address and an actual memory read can move to a different block together.
 
 - 2026-12-20. [R185 Vary the distance for grouped address folding](benchmarks/meaning/README.md#r185-vary-the-distance-for-grouped-address-folding) (#150). Check the final users after code motion. The span in the original bitcode can understate the distance or even put two accesses together that no longer execute in the same block.

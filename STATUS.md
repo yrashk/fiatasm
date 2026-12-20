@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R187 Split scaled address computations by consumer block](benchmarks/meaning/README.md#r187-split-scaled-address-computations-by-consumer-block)
+(#150) tests whether rematerializing a pure address at distant uses shortens the decoder's dependence cycle enough to offset higher stack traffic.
+
 [R186 Locate split record reads after scheduling](benchmarks/meaning/README.md#r186-locate-split-record-reads-after-scheduling)
 (#150) traces field consumers through private load motion to explain why longer same-block folding missed the decoder.
 

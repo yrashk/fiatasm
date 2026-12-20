@@ -12245,3 +12245,47 @@ itself. The address calculation for offset 3 moved to block 391.
 An experiment that splits the scaled pointer can follow it there
 without speculating any loads. Leave the current folding limits
 in place pending a native comparison.
+
+## R187 Split scaled address computations by consumer block
+
+Select variable i64 single-index GEPs in loops with loop-invariant
+base, stride at most eight, two to six uses and at least two
+consumer blocks, including the defining block. Permit ordinary
+memory addresses and constant field GEPs with a single local
+memory consumer. Require every use to remain in the loop. Copy
+only the pure address operation before the first use in each
+selected block. Do not move memory operations.
+
+Remote gives each other block its own address. Local also moves
+the original calculation next to its first consumer. Each and
+All give the corresponding scopes separate addresses per use.
+The normal address folder can absorb them independently. There
+were 48 eligible roots and 68 remote uses out of 131. Relaxing
+base invariance found just one more root, with identical dynamic
+totals for all four policies.
+
+| Choice | Source instructions | Decoder | Decoder stack operands | R175 decoder score |
+| --- | ---: | ---: | ---: | ---: |
+| R154 | 16,357,356 | 4,266,125 | 1,350,793 | 32 |
+| Remote | 16,489,408 | 4,398,477 | 1,430,184 | 28 |
+| Local | 16,518,431 | 4,427,500 | 1,483,126 | 29 |
+| Each | 16,465,401 | 4,374,470 | 1,536,058 | 32 |
+| All | 16,465,497 | 4,374,566 | 1,588,996 | 29 |
+
+Use R132, 40 trials per placement with seeds 187 and 1187.
+Times relative to R154. Last column gives the eight-build
+medians for periodic / source.
+
+| Choice | Text bytes | Periodic | Source | Build ms |
+| --- | ---: | ---: | ---: | ---: |
+| R154 | 950,090 | 1 | 1 | 388 / 364 |
+| Remote | 950,079 | 1.0078 [0.9947, 1.0176] | 0.9935 [0.9837, 1.0049] | 401 / 363 |
+| Local | 950,250 | 1.0078 [0.9881, 1.0369] | 0.9969 [0.9910, 1.0072] | 426 / 368 |
+| Each | 950,316 | 1.0018 [0.9856, 1.0274] | 0.9966 [0.9879, 1.0049] | 388 / 364 |
+| All | 950,679 | 1.0030 [0.9900, 1.0225] | 1.0075 [0.9955, 1.0172] | 366 / 366 |
+
+The fastest source point estimate was Remote at 0.9935.
+Its interval includes one and periodic moved in the opposite
+direction. All eight intervals include one. Do not adopt any of
+these address splits. The shorter modeled path did not establish
+a native speedup.
