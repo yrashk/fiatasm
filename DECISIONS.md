@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [R180 Tighten temporary register reservations](benchmarks/meaning/README.md#r180-tighten-temporary-register-reservations) (#150). Check from the first read position of the definition through the last consumer, inclusive. A late write does not make the instruction that performs it safe to omit from the scratch analysis.
+
 - 2026-12-20. [R179 Certify the tightest unsigned width buckets](benchmarks/meaning/README.md#r179-certify-the-tightest-unsigned-width-buckets) (#150). Separate tightness from soundness. A witness may rule out smaller buckets. Only a universal check may reduce the upper bound. In exact mode stop on an inconclusive solver result.
 
 - 2026-12-20. [R178 Swap five functions across five inputs](benchmarks/meaning/README.md#r178-swap-five-functions-across-five-inputs) (#150). Test both replacement directions with both link orders. A function that accounts for many stack accesses may have little independent impact on the round trip.

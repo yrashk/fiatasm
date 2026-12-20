@@ -11994,3 +11994,61 @@ Clang on all 73,728 inputs. Short, Short with Word and Deep gave
 identical objects across tables on the 38-module codec bitcode,
 SQLite and the R162 generated functions. That leaves their online
 code unchanged. No production change.
+
+## R180 Tighten temporary register reservations
+
+Prototype the R169 All policy again after ordinary coloring and
+before assigning frame slots. Only consider the default x64 joint
+mode, without block value tracking or FP. Require one unpinned
+live segment, no early write or scheduled prefix, a non-phi
+definition and all reads strictly before that block's terminator.
+Bound the last use to 80 allocation positions after the defining
+instruction. Never share with the RAX loop cache.
+
+Exclude unmodeled operations. For integer loads and stores,
+account for folded offsets, index widening and direct truncating
+stores. Treat arithmetic right shifts as potentially writing
+the first input register. Do not lend across an instruction with
+a folded adjacent load. Count reservations by physical register
+in priority order. Test the following policies on the source
+round trip before timing.
+
+| Policy | RAX | RDI | RSI | Instructions | Decoder |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| R154 | 0 | 0 | 0 | 16,357,356 | 4,266,125 |
+| Result | 255 | 0 | 0 | 16,089,945 | 4,082,466 |
+| Right | 0 | 0 | 150 | 16,091,345 | 4,082,466 |
+| Pair | 256 | 0 | 83 | 16,007,782 | 4,055,985 |
+| All | 256 | 5 | 83 | 15,954,789 | 4,055,985 |
+| Functions | 191 | 5 | 64 | 15,955,549 | 4,055,985 |
+| Short | 41 | 3 | 23 | 16,096,612 | 4,137,844 |
+| Strict | 256 | 5 | 82 | 15,954,789 | 4,055,985 |
+| Across | 31 | 3 | 10 | 16,040,845 | 4,082,370 |
+
+Functions requires at least one selected bit operation in the
+function. Short limits each interval to eight positions. Strict
+reserves RSI even for small integer constants in a binary operation
+that might have an immediate encoding. Across requires a selected
+bit operation within each interval.
+
+All produced the same codec object as R169 All, including the
+unchanged decoder. Strict makes one fewer reservation with the
+same aggregate instruction count. Use R132 with 64 trials per
+placement on seeds 180 and 1180, relative to R154. Last column
+shows eight-build medians in periodic / source order.
+
+| Policy | Text bytes | Periodic | Source | Build ms |
+| --- | ---: | ---: | ---: | ---: |
+| R154 | 950,090 | 1 | 1 | 439 / 371 |
+| Pair | 945,629 | 0.9942 [0.9740, 1.0101] | 0.9823 [0.9753, 0.9899] | 484 / 399 |
+| All | 945,596 | 0.9736 [0.9559, 0.9905] | 0.9843 [0.9788, 0.9937] | 460 / 373 |
+| Functions | 946,769 | 0.9834 [0.9583, 0.9981] | 0.9858 [0.9772, 0.9924] | 438 / 371 |
+| Strict | 945,612 | 0.9842 [0.9715, 0.9969] | 0.9888 [0.9795, 0.9963] | 444 / 382 |
+
+All repeats R169's improvement over R154 on both inputs.
+Versus R130 it reached 0.8213 [0.8043, 0.8356] on periodic and
+0.8864 [0.8807, 0.8946] on source. Strict reached 0.8264
+[0.8169, 0.8355] and 0.8872 [0.8788, 0.8963]. It costs one
+reservation to remove the assumption about immediate encoding.
+Carry Strict forward to a clean implementation and separate
+compile-time measurements. No production change yet.

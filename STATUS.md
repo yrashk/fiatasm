@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R180 Tighten temporary register reservations](benchmarks/meaning/README.md#r180-tighten-temporary-register-reservations)
+(#150) repeats the R169 temporary register experiment with stricter scratch checks, separating result, base and right operand registers.
+
 [R179 Certify the tightest unsigned width buckets](benchmarks/meaning/README.md#r179-certify-the-tightest-unsigned-width-buckets)
 (#150) adds an exact mode to the offline R162 search. It certifies 2,820 transfers, tightens 12 multiplication bounds and leaves the codec and SQLite objects unchanged.
 
