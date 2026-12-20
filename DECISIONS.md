@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [R147 Coalesce spill slots at joins](benchmarks/meaning/README.md#r147-coalesce-spill-slots-at-joins) (#150). Bitsets cut the cost of checking slot interference. Keep the allocator unchanged until a joint test shows a runtime benefit.
+
 - 2026-12-20. [R146 Retain early consumers of shared bases](benchmarks/meaning/README.md#r146-retain-early-consumers-of-shared-bases) (#150). Keep shared-base ranking local to the experiment. A second home covered early reads with fewer copies. Test it together with spill-slot coalescing before deciding whether to add it to the emitter.
 
 - 2026-12-20. [R145 Chain loop blocks by edge weight](benchmarks/meaning/README.md#r145-chain-loop-blocks-by-edge-weight) (#150). Offer the two edge preferences together on x86-64. Both inputs improved. Keep it opt-in until other large programs confirm the tradeoff.

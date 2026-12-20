@@ -102,6 +102,10 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R147 Coalesce spill slots at joins](benchmarks/meaning/README.md#r147-coalesce-spill-slots-at-joins)
+(#150) tested shared stack homes for loop-carried values.
+The joint prototype removed 337,934 instructions on source.
+
 [R146 Retain early consumers of shared bases](benchmarks/meaning/README.md#r146-retain-early-consumers-of-shared-bases)
 (#150) compares two ways to avoid dependent reloads. A
 short second home removed 208,110 source instructions while leaving

@@ -10252,3 +10252,72 @@ Cast reached 0.9153 and 0.9495 on Zstd. LZ4 and zlib ratios for
 the four variants ranged from 0.981 to 1.009. The early homes merit
 a joint test with spill-slot coalescing. This screen provides little
 reason to change the global ranking.
+
+## R147 Coalesce spill slots at joins
+
+The default allocator assigns a stack slot using the interval
+from a spill's earliest to latest live position. This can put the
+two ends of a phi copy into separate slots even when the values
+never overlap. The edge then needs a load and store.
+
+These local prototypes rank phi inputs by the frequency of their
+incoming edge. Only inputs from inside loops qualify. For every
+proposed merge, compare all live segments with inclusive endpoints.
+The phi result starts at the block entry. The input lives through
+the predecessor terminator. Two values sharing any position cannot
+use this rule.
+
+* Move tries to recolor the input into the phi's slot and then
+  tries the reverse direction. It made 67 moves.
+* Group joins nonconflicting sets before assigning any slot. It
+  made 161 merges. In order of earliest start, it assigns each set
+  the first slot free for all its segments.
+* Joint adds R146's short address and cast homes to Group.
+
+| Build | Source instructions | Decoder stack operands | Match finder stack operands | Text bytes |
+|---|---:|---:|---:|---:|
+| R140 | 17,521,919 | 1,910,231 | 2,255,201 | 976,023 |
+| Move | 17,467,724 | 1,857,297 | 2,255,201 | 975,364 |
+| Group | 17,391,960 | 1,804,363 | 2,232,351 | 972,639 |
+| R146 Cast | 17,313,809 | 1,777,886 | 2,180,101 | 975,387 |
+| Joint | 17,183,985 | 1,672,018 | 2,157,251 | 972,003 |
+
+### Cost of checking interference
+
+The first implementation compared each set with every previously
+placed member in the candidate slot. An initial 16-trial build
+test found 21.6% and 16.7% overhead for Group and Joint over R140.
+For the second implementation we kept the same merges and ordering
+and replaced the slot search. Each instruction position has a
+64-bit mask of occupied slots. OR the masks over all segments of
+a set, find the lowest free bit and mark it over those segments.
+When all bits are taken, try the next bank of 64 slots.
+
+We repeated the test on the same bitcode with both implementations
+and the control in one run. We pinned one CPU and used 16 randomized
+trials in reverse pairs. Every output matched its original object.
+These ratios use R140 within the test binary as the denominator.
+
+| Build | First fit by pair checks | First fit by masks |
+|---|---:|---:|
+| Group | 1.213 | 1.018 |
+| Joint | 1.201 | 1.028 |
+
+### Native results
+
+The paired native run used the original objects and checked
+streams and placement as in R146. We used 24 trials per placement
+and seeds 147 and 1147.
+
+| Build | Periodic Zstd / R140 | Source Zstd / R140 |
+|---|---:|---:|
+| Move | 1.0030 | 0.9984 |
+| Group | 0.9916 | 0.9944 |
+| R146 Cast | 0.9950 | 1.0004 |
+| Joint | 0.9873 | 0.9975 |
+
+All eight paired bootstrap intervals included one. Against R130,
+Joint took 0.8889 and 0.9499 on Zstd, 0.9761 and 1.0000 on LZ4,
+and 1.0050 and 1.0058 on zlib. Replacing the search cut build
+time but the native result does not justify changing spill
+assignment on its own. Keep the mask version for the combined test.
