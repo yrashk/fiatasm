@@ -14,7 +14,14 @@ def module(features):
 @writable = internal global [32 x i32] [{masks}]
 '''
     for w in (32, 64):
-        text += f'''define void @split{w}(i{w} %v, i{w} %k, ptr %out) #0 {{
+        # Retain the narrow stores and observe the high halves separately.
+        wide = ""
+        if w == 32:
+            for i, name in enumerate(("low", "tail", "left", "sign")):
+                wide += f"  %wide{i} = zext i32 %{name} to i64\n"
+                wide += f"  %addr{i} = getelementptr i64, ptr %extra, i64 {i}\n"
+                wide += f"  store i64 %wide{i}, ptr %addr{i}\n"
+        text += f'''define void @split{w}(i{w} %v, i{w} %k, ptr %out{", ptr %extra" if w == 32 else ""}) #0 {{
   %n = and i{w} %k, {w-1}
   %s = shl i{w} -1, %n
   %m = xor i{w} %s, -1
@@ -29,7 +36,7 @@ def module(features):
   store i{w} %tail, ptr %p
   store i{w} %left, ptr %q
   store i{w} %sign, ptr %r
-  ret void
+{wide}  ret void
 }}
 '''
     for name in ("table", "bad", "writable", "unbounded", "left"):
@@ -92,7 +99,7 @@ DRIVER = """
 #include <stdint.h>
 typedef uint64_t U;
 extern void counts(U,unsigned,U*);
-extern void split32(unsigned,unsigned,unsigned*);
+extern void split32(unsigned,unsigned,unsigned*,U*);
 extern void split64(U,U,U*);
 extern U read_left(U,U), read_table(U,U), read_bad(U,U), read_writable(U,U), read_unbounded(U,U);
 int main(void) {
@@ -102,14 +109,15 @@ int main(void) {
     U x = i<64 ? 0 : i<128 ? ~0ULL : v;
     U k = (v & ~63ULL) | (i & 63);
     unsigned a[4];
-    U b[4], n = k & 31;
-    split32(x,k,a);
+    U extra[4], b[4], n = k & 31;
+    split32(x,k,a,extra);
     split64(x,k,b);
     U c[] = {read_table(x,n), read_bad(x,n), read_writable(x,n), read_unbounded(x,n), read_left(x,n)};
     U d[6];
     counts(x,k,d);
     fwrite(d,1,sizeof d,stdout);
     fwrite(a,1,sizeof a,stdout);
+    fwrite(extra,1,sizeof extra,stdout);
     fwrite(b,1,sizeof b,stdout);
     fwrite(c,1,sizeof c,stdout);
   }
@@ -144,7 +152,7 @@ def check(root):
             data = sp.check_output(["qemu-x86_64", "-cpu", "max", exe])
             if expected is None:
                 expected = data
-            if data != expected or len(data) != 4096*136:
+            if data != expected or len(data) != 4096*168:
                 raise ValueError((features, mode))
     print("4096 bitstream inputs matched Clang in all modes with and without BMI2")
 

@@ -67,6 +67,10 @@ def select(w):
         domain = z3.ULT(N, w) if i == 3 else z3.BoolVal(True)
         for cost, expr in pool:
             if prove(z3.Implies(domain, expr == z3.ZeroExt(64-w, goal))):
+                # A word result may flow directly to an i64 user. Prove
+                # the high half clear even outside the low-field domain.
+                if w == 32 and not prove(z3.Extract(63, 32, expr) == 0):
+                    continue
                 winners.append((cost, expr))
                 break
         else:

@@ -10682,3 +10682,46 @@ Every timed object matched the corresponding runtime control.
 Median wall times on the shared host were 612, 623 and 624 ms.
 R154's paired build ratio was 1.027 [1.013, 1.043]. A longer
 runtime replication with the clean compiler is still needed.
+
+## R155 Check the whole result of word bit operations
+
+For SHLX, SHRX, SARX and BZHI the generator now asks whether
+any setting of the 64-bit inputs can leave the upper 32 bits
+nonzero. It rejects a form if the solver cannot exclude this.
+For the low field this is stronger than the previous equivalence
+check, which considered only defined mask counts. It does not
+change the valid count domain for the low bits. Regenerating
+`tools/llvm_bitstream.h` gave identical bytes.
+
+The differential driver keeps the original four 32-bit stores and
+writes four extra 64-bit results through zero extensions. Clang
+and Fiat agreed on 4,096 inputs in every mode with BMI2 enabled
+and disabled. The same test passed on a prototype that skipped
+the final width cleanup for 32-bit bitstream markers. There were
+872 such markers in the codec build.
+
+### Native screening
+
+These local variants were frozen on R148 before R154 changed
+allocation. Index lets a folded index feed two nearby memory
+operations. Long also increases the local search from six to
+twelve IR positions. Both experiments extend liveness through
+the uses of a shared address. The full combination also tried
+skipping 32-bit cleanup before a literal multiply. That matched
+just one static site with no change to the dynamic total.
+
+| Variant | Source instructions | Text bytes | Periodic Zstd / R148 | Source Zstd / R148 |
+| --- | ---: | ---: | ---: | ---: |
+| R148 | 17,043,748 | 958,991 | 1 | 1 |
+| Word | 16,844,224 | 956,876 | 1.005 | 0.999 |
+| Index | 16,907,793 | 957,862 | 1.022 | 1.004 |
+| Long | 16,907,793 | 957,793 | 1.019 | 0.995 |
+| Full | 16,708,214 | 955,614 | 1.011 | 0.990 |
+
+In 40 trials per placement (seeds 155 and 1155), Word had paired
+intervals of 0.976–1.028 and 0.990–1.007. Its short build samples
+took 413 and 388 ms against 400 and 369 ms for R148. Index slowed
+periodic data. Full's source interval just excluded 1 at
+0.980–0.9996. I kept the stronger checks. The shared-index
+experiment still needs a full audit of folded consumers and
+the changes gave no repeatable win across inputs.

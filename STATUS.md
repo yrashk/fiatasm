@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R155 Check the whole result of word bit operations](benchmarks/meaning/README.md#r155-check-the-whole-result-of-word-bit-operations)
+(#150) verifies zero high halves for BMI2 word results with SMT and wider differential outputs. Skipping extension saved 2,115 bytes but gave no clear runtime gain.
+
 [R154 Reprice spilled definitions and address dependencies](benchmarks/meaning/README.md#r154-reprice-spilled-definitions-and-address-dependencies)
 (#150) tests register allocation policies for long loop values against the R148 checkpoint.
 
