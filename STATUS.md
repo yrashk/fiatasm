@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R138 field operands](benchmarks/meaning/README.md#r138-match-both-field-operands)
+(#150) recognizes low masks on either side of AND. The R138 options
+measured 0.904× and 0.948× R130 on the two Zstd inputs in the repeat.
+The source gap remains.
+
 [R137 block schedules](benchmarks/meaning/README.md#r137-delay-work-inside-a-block)
 (#150) reduced encoder stack references by 12.8% on source text.
 Runtime stayed within measurement variation. Both schedules remain

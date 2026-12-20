@@ -432,7 +432,9 @@ hardware. The emitter does no runtime dispatch.
 
 The pass recognizes variable shifts of i32 and i64, removes redundant
 count masks and extracts low fields from shift-based masks or private
-constant tables. It schedules a low field and logical right shift
+constant tables. Either operand of `and` can supply the mask. If
+both match, the selector prefers the right operand to preserve
+existing pairings. It schedules a low field and logical right shift
 together when they share both inputs in one basic block. The register
 allocator may reuse a dying source after its final read. The log counts
 static operations. A bit home means a marked output and its two inputs

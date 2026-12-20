@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [Check both AND operands in the BMI2 modes](benchmarks/meaning/README.md#r138-match-both-field-operands) (#150). The same meaning and cost cover both orders and remove another 15 table reads statically. Runtime effects alone were small. Revisit scheduling when it improves both inputs across repeats.
+
 - 2026-12-20. [Limit read scheduling to placement experiments](benchmarks/meaning/README.md#r137-delay-work-inside-a-block) (#150). Shorter live ranges led to extra copies and no clear source runtime improvement. Retest after eliminating dependent table reads.
 
 - 2026-12-20. [Keep guard splitting optional](benchmarks/meaning/README.md#r136-split-guards) (#150). Two conditional edges avoid materializing comparison results and can skip loads. Branch prediction still affects whether this pays. Revisit after measuring over a wider workload mix.

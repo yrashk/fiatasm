@@ -104,12 +104,22 @@ void bitRegions(Function &f) {
           }
           ++bitShifts;
         } else {
-          Value *count = fieldCount(n, w, dead);
+          // Check the right operand first to preserve existing pairings
+          // when both inputs are masks. Failed matches leave dead empty.
+          auto match = [&](Value *mask) -> Value * {
+            if (auto *count = fieldCount(mask, w, dead))
+              return count;
+            auto *count = fieldTable(mask, w, dead);
+            if (count)
+              ++bitTables;
+            return count;
+          };
+          Value *count = match(n);
           if (!count) {
-            count = fieldTable(n, w, dead);
+            count = match(src);
             if (!count)
               continue;
-            ++bitTables;
+            src = n;
           }
           n = count;
           ++bitMasks;

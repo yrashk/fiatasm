@@ -76,6 +76,9 @@ def select(w):
     low, tail = winners[3][1], winners[1][1]
     if not prove(z3.Implies(z3.ULT(N, w), (low | (tail << N)) == z3.ZeroExt(64-w, x))):
         raise ValueError("split")
+    if not prove(z3.Implies(z3.ULT(N, w),
+                            low == z3.ZeroExt(64-w, ((1 << n)-1) & x))):
+        raise ValueError("commuted field")
     return [cost for cost, _ in winners]
 
 

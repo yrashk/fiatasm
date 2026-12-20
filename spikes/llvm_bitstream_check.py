@@ -18,7 +18,7 @@ def module(features):
   %n = and i{w} %k, {w-1}
   %s = shl i{w} -1, %n
   %m = xor i{w} %s, -1
-  %low = and i{w} %v, %m
+  %low = and i{w} {"%m, %v" if w == 32 else "%v, %m"}
   %tail = lshr i{w} %v, %n
   %left = shl i{w} %v, %n
   %sign = ashr i{w} %v, %n
@@ -32,14 +32,14 @@ def module(features):
   ret void
 }}
 '''
-    for name in ("table", "bad", "writable", "unbounded"):
+    for name in ("table", "bad", "writable", "unbounded", "left"):
         attr = "" if name == "unbounded" else "inbounds "
-        base = "table" if name == "unbounded" else name
+        base = "table" if name in ("unbounded", "left") else name
         text += f'''define i64 @read_{name}(i64 %v, i64 %k) #0 {{
   %p = getelementptr {attr}[4 x i8], ptr @{base}, i64 %k
   %m = load i32, ptr %p
   %wide = zext i32 %m to i64
-  %lo = and i64 %v, %wide
+  %lo = and i64 {"%wide, %v" if name != "table" else "%v, %wide"}
   %rest = lshr i64 %v, %k
   %sum = add i64 %rest, %lo
   ret i64 %sum
@@ -54,7 +54,7 @@ DRIVER = """
 typedef uint64_t U;
 extern void split32(unsigned,unsigned,unsigned*);
 extern void split64(U,U,U*);
-extern U read_table(U,U), read_bad(U,U), read_writable(U,U), read_unbounded(U,U);
+extern U read_left(U,U), read_table(U,U), read_bad(U,U), read_writable(U,U), read_unbounded(U,U);
 int main(void) {
   U v = 1;
   for (unsigned i=0; i<4096; ++i) {
@@ -65,7 +65,7 @@ int main(void) {
     U b[4], n = k & 31;
     split32(x,k,a);
     split64(x,k,b);
-    U c[] = {read_table(x,n), read_bad(x,n), read_writable(x,n), read_unbounded(x,n)};
+    U c[] = {read_table(x,n), read_bad(x,n), read_writable(x,n), read_unbounded(x,n), read_left(x,n)};
     fwrite(a,1,sizeof a,stdout);
     fwrite(b,1,sizeof b,stdout);
     fwrite(c,1,sizeof c,stdout);
@@ -91,14 +91,14 @@ def check(root):
                 fields = enabled and mode != "bit-shifts"
                 hits = [int(re.search(r"(\d+) bit "+key, log)[1])
                         for key in ("shifts", "fields", "tables", "pairs")]
-                if (bool(hits[0]) != enabled or hits[1:3] != ([3,1] if fields else [0,0]) or
+                if (bool(hits[0]) != enabled or hits[1:3] != ([4,2] if fields else [0,0]) or
                         bool(hits[3]) != (fields and mode in ("bitstream", "bit-priority"))):
                     raise ValueError(hits)
             sp.run(["clang", "-O2", "-static", "-fuse-ld=lld", source, obj, "-o", exe], check=True)
             data = sp.check_output(["qemu-x86_64", "-cpu", "max", exe])
             if expected is None:
                 expected = data
-            if data != expected or len(data) != 4096*80:
+            if data != expected or len(data) != 4096*88:
                 raise ValueError((features, mode))
     print("4096 bitstream inputs matched Clang in all modes with and without BMI2")
 

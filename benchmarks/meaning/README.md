@@ -9702,3 +9702,83 @@ or 1137 for source and 24 trials. The `@` prefixes are harness options.
 --variant='@unary --split-guards --delay-reads --bitstream' \
 --variant='@reads --split-guards --delay-reads --bitstream'
 ```
+
+## R138 Match both field operands
+
+A field operation in R130 needed its mask on the right of AND. LLVM
+also produces the other order. We now check both, right first.
+The offline search checks the chosen BMI2 meaning against both
+expressions for all defined 32- and 64-bit counts. This keeps the
+same encodings and costs. Both orders use the original guards on
+single-use masks, index bounds, element sizes and table contents.
+
+LLVM 18 and 23 matched Clang on 4,096 bitstream inputs per mode with
+and without BMI2. The module mixes operand orders, a malformed table,
+a writable table and an index without `inbounds`. The selector must
+find four fields including exactly two table matches when enabled.
+
+### Source trace
+
+On the linked module, the static field count rose from 47 to 70,
+table replacements from 8 to 23 and paired low fields and suffixes
+from 5 to 10. These counts cover all 38 modules. The QEMU trace
+covers one Zstd round trip on the R132 source input. RSP operands
+and register moves below count the encoder alone.
+
+| Build | Function bytes | Module instructions | Encoder instructions | RSP operands | Register moves |
+|---|---:|---:|---:|---:|---:|
+| R136 | 976,968 | 17,764,812 | 3,944,191 | 1,244,089 | 555,899 |
+| R136 + Reads | 974,199 | 17,610,280 | 3,838,325 | 1,085,285 | 635,300 |
+| R138 | 976,661 | 17,631,787 | 3,811,848 | 1,191,155 | 608,835 |
+| R138 + Reads | 973,875 | 17,371,387 | 3,600,114 | 900,016 | 608,835 |
+
+The two changes together saved 344,077 encoder instructions, more
+than the sum of the two individual reductions. Dynamic counts alone
+cannot tell us whether a different schedule exposes more latency.
+
+### Matched placements
+
+We first ran 24 trials on CPU 2. Timing varied widely. On source
+the combined schedule measured 1.053× R136 for Zstd and 1.068×
+for zlib. We repeated on CPU 3 with 48 trials on each input. The
+second run used a saved R137 placement compiler for both controls.
+All four natural objects matched the first run byte for byte.
+Ratios below compare whole round trips to R130 in that second run.
+The last column uses the R136 paired resampling procedure.
+
+| Input | Variant | Natural | 0 | 16 | 32 | 48 | Matched mean and range |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Periodic | R136 | 0.924 | 0.915 | 0.913 | 0.908 | 0.903 | 0.910 [0.905, 0.914] |
+| Periodic | R138 | 0.901 | 0.905 | 0.903 | 0.902 | 0.904 | 0.904 [0.897, 0.910] |
+| Periodic | R138 + Reads | 0.870 | 0.885 | 0.887 | 0.884 | 0.886 | 0.885 [0.880, 0.890] |
+| Source | R136 | 0.963 | 0.962 | 0.959 | 0.935 | 0.959 | 0.954 [0.946, 0.967] |
+| Source | R138 | 0.961 | 0.947 | 0.966 | 0.934 | 0.947 | 0.948 [0.942, 0.955] |
+| Source | R138 + Reads | 0.945 | 0.952 | 0.954 | 0.939 | 0.956 | 0.950 [0.942, 0.957] |
+
+R138 versus R136 alone measured 0.993 on periodic and 0.994 on
+source. Both intervals include parity. Against Clang at natural
+placement, R138 measured 1.268× and 1.172×. Reads gave 1.223×
+and 1.166×. On the repeat the matched LZ4 and zlib ratios to R130
+ranged from 0.974 to 1.005 for the two new builds. The R130, R136,
+R138 and Reads median build times were 318, 323, 320 and 328 ms
+on periodic and 331, 327, 324 and 328 ms on source. Clang took
+4,438 and 5,273 ms respectively. The inputs affect runtime only.
+The build times measure two runs on identical bitcode.
+
+Keep the matcher in the opt-in BMI2 field modes for coverage.
+The separate scheduling experiment cleared 10% on one input in
+the repeat. Its source results still fall short of the goal.
+
+Save `build/llvm-placement` from R137 as `build/llvm-placement-r137`
+before rebuilding. Omit `--input` for the periodic run.
+
+```sh
+taskset -c 3 python3 benchmarks/meaning/vector_blocks.py "$d/fields" \
+  "$d/bmi.bc" "$LZ4/lib" "$ZLIB" "$z/lib" --seed 2138 --trials 48 \
+  --previous build/llvm-placement-r137 --input "$d/source" \
+  --variant='@previous --bitstream' \
+  --variant='@previous --split-guards --delay-reads --bitstream' \
+  --variant='--split-guards --delay-reads --bitstream' \
+  --variant='@reads --split-guards --delay-reads --bitstream' > "$d/field-times"
+python3 benchmarks/meaning/placement_pairs.py "$d/field-times" 2
+```

@@ -12,14 +12,16 @@ FLAGS = [["--no-scan"], ["--vector-only"], [], ["--vector-blocks"]]
 
 
 def measure(root, bc, include, seed, bitstream=False, allocation=False,
-            variants=None, corpus=None, split=False, trials=24):
+            variants=None, corpus=None, split=False, trials=24, previous=None):
     modes = [[], ["--bit-shifts"], ["--bit-fields"], ["--bit-priority"]] if bitstream else FLAGS
     if allocation:
         modes = [[], ["--bit-fields"], ["--bit-priority"], ["--bitstream"]]
     if variants:
         modes = [shlex.split(flags) for flags in variants]
-    policies = [flags.pop(0)[1:] if flags and flags[0] in ("@reads", "@unary") else None
+    policies = [flags.pop(0)[1:] if flags and flags[0] in ("@reads", "@unary", "@previous") else None
                 for flags in modes]
+    if "previous" in policies and previous is None:
+        raise ValueError("@previous requires --previous pointing to an llvm-placement build")
     ref_id = len(modes)
     payload = corpus.read_bytes() if corpus else None
     if payload is not None and len(payload) != 262144:
@@ -44,11 +46,13 @@ def measure(root, bc, include, seed, bitstream=False, allocation=False,
 
     def emit(index, obj, data=None):
         options = env.copy()
-        if policies[index]:
+        if policies[index] in ("reads", "unary"):
             options["FIAT_SINK"] = policies[index]
         if data is None:
             options["FIAT_NATURAL"] = "1"
         tool = "build/llvm-placement" if data is not None or any(policies) else "build/llvm-object"
+        if policies[index] == "previous":
+            tool = previous.resolve()
         run(tool, *modes[index], "tools/llvm_covers.json", bc, obj, input=data, env=options)
 
     for phase in phases:
@@ -128,7 +132,8 @@ if __name__ == "__main__":
     modes.add_argument("--bitstream", action="store_true",
                         help="compare BMI2 shift, low-field and register allocation stages")
     modes.add_argument("--variant", action="append",
-                       help="one flag string per build, optionally prefixed with @unary or @reads")
+                       help="one flag string per build, optional @unary, @reads or @previous prefix")
+    parser.add_argument("--previous", type=Path, help="saved llvm-placement for @previous variants")
     parser.add_argument("--input", type=Path, help="exactly 256 KiB to replace the periodic input")
     parser.add_argument("--phases", action="store_true", help="measure encoding and decoding separately")
     parser.add_argument("--trials", type=int, default=24)
@@ -136,4 +141,4 @@ if __name__ == "__main__":
     if args.trials <= 0 or args.trials % 2:
         parser.error("--trials requires a positive even count")
     measure(args.root, args.bc, args.include, args.seed, args.bitstream, args.allocation,
-            args.variant, args.input, args.phases, args.trials)
+            args.variant, args.input, args.phases, args.trials, args.previous)
