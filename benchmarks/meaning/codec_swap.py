@@ -40,7 +40,7 @@ int main(int argc, char **argv) {
 """
 
 
-def parts(root, bc, include, chained=False):
+def parts(root, bc, include, chained=False, spills=False):
     driver = root / "one.c"
     driver.write_text(DRIVER)
     run(*CC, "-Ibenchmarks/meaning", "-DPAIR_CODECS", "-DSLIDE_WINDOW",
@@ -60,7 +60,8 @@ def parts(root, bc, include, chained=False):
         flags = ["--func="+name] if name != "rest" else ["--delete", *["--func="+n for n in HOT]]
         run("llvm-extract", *flags, root/"base.bc", "-o", part)
         fiat, ref = [root/(b+name+".o") for b in "fc"]
-        run("build/llvm-object", *(["--chain-blocks", "--split-guards"] if chained else []),
+        run("build/llvm-object", *(["--loop-spills"] if spills else []),
+            *(["--chain-blocks", "--split-guards"] if chained or spills else []),
             "--delay-reads", "--bitstream", "tools/llvm_covers.json", part, fiat)
         run(*clang, part, "-o", ref)
         if name != "rest":
@@ -94,7 +95,7 @@ def link(root, layout, base, full, streams):
 
 
 def measure(root, payload, trials, seed):
-    groups = [(layout, base, i) for layout in ("fc", "cf") for base in "fc" for i in range(2)]
+    groups = [(layout, base, i) for layout in ("fc", "cf") for base in "fc" for i in range(len(payload))]
     rng = random.Random(seed)
     with (root/"samples.txt").open("w") as out:
         for trial in range(trials):
@@ -119,7 +120,7 @@ def report(path):
     if trials % 2:
         raise ValueError("need full forward/reverse pairs")
     print("input base layout case encode decode sum")
-    for i in range(2):
+    for i in sorted({k[3] for k in rows}):
         for base in "fc":
             for layout in ("fc", "cf"):
                 for case in CASES[1:]:
@@ -138,16 +139,20 @@ if __name__ == "__main__":
     parser.add_argument("source", type=Path)
     parser.add_argument("include", type=Path, nargs=3)
     parser.add_argument("--chained", action="store_true", help="enable block chaining and split guards")
+    parser.add_argument("--loop-spills", action="store_true",
+                        help="enable R154 spill allocation and --chained")
+    parser.add_argument("--extra", type=Path, action="append", default=[],
+                        help="additional 256 KiB input in report order, repeatable")
     parser.add_argument("--seed", type=int, default=135)
     parser.add_argument("--trials", type=int, default=64)
     args = parser.parse_args()
     if args.trials <= 0 or args.trials % 2:
         parser.error("need a positive even trial count")
-    payload = [None, args.source.read_bytes()]
-    if len(payload[1]) != 262144:
+    payload = [None, args.source.read_bytes(), *(p.read_bytes() for p in args.extra)]
+    if any(len(v) != 262144 for v in payload[1:]):
         parser.error("expected 256 KiB")
     args.root.mkdir(parents=True, exist_ok=True)
-    parts(args.root, args.bc, args.include, args.chained)
+    parts(args.root, args.bc, args.include, args.chained, args.loop_spills)
     ref = args.root/"ref"
     full = run(ref)
     streams = [(data, invoke(ref, data, 0)) for data in payload]

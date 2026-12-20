@@ -11886,3 +11886,69 @@ All ten intervals include one. Root plus reduced the decoder's
 instruction count by 106,186, yet whole-codec source time was
 0.9969 with an interval reaching 1.0041. Do not enable an
 allocation bonus for every loop with a qualifying feedback path.
+
+## R178 Swap five functions across five inputs
+
+Use [codec_swap.py](codec_swap.py) as in R135 with the R154
+compiler. Add the following flags, supplying the R166 files in
+order. The default two-input report is byte-identical on the
+R149 sample log.
+
+```sh
+--loop-spills --seed 178 --trials 32 --extra "$code" --extra "$pdf" --extra "$dvi"
+```
+
+Check symbol addresses and compare output streams before timing.
+Each group uses 16 randomized forward/reverse pairs. All 4,480
+observations completed. Each cell reports the median paired
+ratio of total compression plus decompression time relative to
+the same executable layout with unchanged bindings. FC links
+Fiat first, CF links Clang first. The all row includes sequence statistics
+in addition to the four named functions. The two implementations
+occupy different addresses in each layout.
+
+| Input | Function | Clang in Fiat FC / CF | Fiat in Clang FC / CF |
+| --- | --- | ---: | ---: |
+| Periodic | Histogram | 0.989 / 1.011 | 0.995 / 1.021 |
+| Periodic | Statistics | 0.996 / 1.007 | 0.989 / 1.012 |
+| Periodic | Decoder | 1.020 / 1.014 | 0.987 / 1.019 |
+| Periodic | Encoder | 0.892 / 0.915 | 1.088 / 1.094 |
+| Periodic | doubleFast | 0.920 / 0.920 | 1.099 / 1.088 |
+| Periodic | all | 0.855 / 0.869 | 1.137 / 1.182 |
+| Source | Histogram | 1.005 / 0.982 | 1.037 / 0.997 |
+| Source | Statistics | 0.996 / 0.990 | 1.022 / 1.003 |
+| Source | Decoder | 1.010 / 1.000 | 0.993 / 0.995 |
+| Source | Encoder | 0.984 / 0.938 | 1.075 / 1.061 |
+| Source | doubleFast | 0.957 / 0.945 | 1.064 / 1.036 |
+| Source | all | 0.915 / 0.904 | 1.115 / 1.097 |
+| Code | Histogram | 0.978 / 1.001 | 1.010 / 1.007 |
+| Code | Statistics | 1.008 / 0.998 | 0.988 / 0.995 |
+| Code | Decoder | 1.001 / 0.973 | 1.002 / 1.023 |
+| Code | Encoder | 0.968 / 0.942 | 1.043 / 1.053 |
+| Code | doubleFast | 0.945 / 0.944 | 1.070 / 1.073 |
+| Code | all | 0.893 / 0.897 | 1.128 / 1.129 |
+| PDF | Histogram | 0.972 / 0.990 | 1.055 / 1.051 |
+| PDF | Statistics | 1.043 / 1.022 | 1.008 / 1.007 |
+| PDF | Decoder | 0.982 / 0.990 | 0.994 / 1.015 |
+| PDF | Encoder | 0.984 / 0.992 | 1.022 / 1.026 |
+| PDF | doubleFast | 0.924 / 0.925 | 1.107 / 1.088 |
+| PDF | all | 0.861 / 0.885 | 1.150 / 1.151 |
+| DVI | Histogram | 0.988 / 1.007 | 1.009 / 1.024 |
+| DVI | Statistics | 0.988 / 1.006 | 0.997 / 0.986 |
+| DVI | Decoder | 1.005 / 1.010 | 0.983 / 0.983 |
+| DVI | Encoder | 0.927 / 0.965 | 1.046 / 1.057 |
+| DVI | doubleFast | 0.947 / 0.965 | 1.070 / 1.063 |
+| DVI | all | 0.908 / 0.917 | 1.092 / 1.091 |
+
+The Clang match finder reduced total time in both layouts on
+every input, by 3.5–8.0%. The reverse swap raised total time
+in every case. The encoder gave the largest individual improvement
+on periodic data, 8.5–10.8%, also with a consistent reverse effect.
+The main decoder alone never saved 3% on any of the ten
+Clang-in-Fiat comparisons. PDF was the one input where swapping
+in the Fiat histogram cost at least 5% in both layouts.
+
+These are intervention estimates at two layouts. Swapping all
+five together saved 8.3–14.5% in Fiat. Adding individual ratios
+would ignore interactions and differences in placement.
+Prioritize work that affects the match finder and encoder.

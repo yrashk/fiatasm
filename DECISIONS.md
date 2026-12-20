@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [R178 Swap five functions across five inputs](benchmarks/meaning/README.md#r178-swap-five-functions-across-five-inputs) (#150). Test both replacement directions with both link orders. A function that accounts for many stack accesses may have little independent impact on the round trip.
+
 - 2026-12-20. [R177 Follow feedback paths through outer loops](benchmarks/meaning/README.md#r177-follow-feedback-paths-through-outer-loops) (#150). Validate scheduling and allocation effects on the whole codec. Giving more registers to a critical chain can force spills onto other paths in the same loop.
 
 - 2026-12-20. [R176 Price scalar feedback paths at allocation](benchmarks/meaning/README.md#r176-price-scalar-feedback-paths-at-allocation) (#150). Keep the longest-path estimate separate from register eligibility and semantics. It can rank existing allocations, but a long graph path may combine mutually exclusive blocks.

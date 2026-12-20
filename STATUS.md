@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R178 Swap five functions across five inputs](benchmarks/meaning/README.md#r178-swap-five-functions-across-five-inputs)
+(#150) extends the fixed-address comparison to the R154 option sequence and three additional inputs. The match finder and sequence encoder show the strongest repeatable substitution effects.
+
 [R177 Follow feedback paths through outer loops](benchmarks/meaning/README.md#r177-follow-feedback-paths-through-outer-loops)
 (#150) extends R176 across nested loops and tests whether faster modeled recurrences improve the entire round trip.
 
