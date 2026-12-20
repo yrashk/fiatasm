@@ -10479,3 +10479,91 @@ tables, an indexed 32-bit INC takes four micro-ops. A load,
 register INC and store take one, one and two. The Fiat cost of
 the separate ADD by one with load and store is seven. The script
 reports it without assuming a price for the memory INC.
+
+## R152 Repeat the checkpoint on three inputs
+
+### Held inputs and controls
+
+I used the intact 38-module BMI2 build from R132. The baseline is
+R130 with `--bitstream`, via the R137 placement executable. The
+R145 control and R148 candidate use the saved R148 placement binary.
+Both enable block chaining, split guards, delayed reads and bitstream
+lowering. Only the candidate enables loop spills. No tuning changed
+between inputs. In addition to the R132 pair, the third input is the
+first 262,144 bytes of SQLite 3.46.1's amalgamation, SHA-256
+`eb7427b9cbbc7093c6441da094a3e62ee3b8646ea9adb5286ef383642fb98175`.
+
+For each input run `benchmarks/meaning/vector_blocks.py` with these
+options and the R132 paths. Use seeds 152, 1152 and 2152 respectively.
+Omit `--input` on periodic data. Each trial includes Clang and all
+three Fiat builds. Each executable must match the reference streams.
+
+```sh
+--trials 96 --previous build/llvm-placement-r137 \
+  --variant="@previous --bitstream" \
+  --variant="--chain-blocks --split-guards --delay-reads --bitstream" \
+  --variant="--loop-spills --chain-blocks --split-guards --delay-reads --bitstream"
+```
+
+Use `placement_pairs.py LOG 2 0` to pool the four matched offsets.
+The intervals resample forward/reverse pairs. Only the last column
+uses natural placement. All times include both compression and
+decompression.
+
+| Input | LZ4 / R130 | zlib / R130 | Zstd / R130 | Zstd / R145 | Zstd / Clang |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Periodic | 0.988 | 0.999 | 0.861 [0.849, 0.874] | 0.982 | 1.219 |
+| Source | 0.983 | 0.999 | 0.923 [0.919, 0.928] | 0.988 | 1.140 |
+| SQLite source | 0.985 | 0.998 | 0.917 [0.910, 0.926] | 0.994 | 1.137 |
+
+The periodic input cleared the 10% target. Both source inputs missed
+it. The increment over R145 was uncertain on SQLite source, where
+the interval was 0.984 to 1.007. Treat the three inputs separately.
+
+### Compile cost
+
+Text was 985,734, 962,898 and 958,991 bytes. The short build samples
+in the runtime harness varied widely. I timed two separate 80-trial
+runs on a pinned core and verified the bytes against the three
+natural objects on every build. Measurement includes starting the
+compiler, reading bitcode and writing the object. Each randomized
+order runs again in reverse. The first run used a local driver.
+The second used the checked-in version with fresh output files.
+For example, with the R148 binary installed as `build/llvm-object`:
+
+```sh
+taskset -c 2 python3 benchmarks/meaning/compile_pairs.py "$d/bmi.bc" \
+  --seed 2152 --trials 80 \
+  --variant="build/llvm-r130 --bitstream" \
+  --variant="build/llvm-object --chain-blocks --split-guards --delay-reads --bitstream" \
+  --variant="build/llvm-object --loop-spills --chain-blocks --split-guards --delay-reads --bitstream" \
+  --expect "$runs/run-natural-0.o" --expect "$runs/run-natural-1.o" --expect "$runs/run-natural-2.o"
+```
+
+| Seed | R130 ms | R145 ms | R148 ms | Paired R148 / R130 |
+| --- | ---: | ---: | ---: | ---: |
+| 152 | 622 | 621 | 629 | 1.016 [0.998, 1.032] |
+| 2152 | 1070 | 1090 | 1069 | 1.024 [0.986, 1.075] |
+
+Ratios are medians of paired times. The second run had enough noise
+that its interval extends beyond the 5% overhead budget. Other work
+ran on separate cores of the same VM. Absolute build times here
+should not be compared to previous rounds.
+
+### Differential checks
+
+The new generator permutes loop state on two to five switch arms
+and again at the backedge. It mixes calls, aliased loads and stores,
+integer casts and arithmetic. Every eighth module includes 282
+loop-carried values to stress the fallback beyond four slot banks.
+
+```sh
+python3 benchmarks/meaning/spill_loops.py "$d/spill-test" --seed 64 --trials 256 \
+  --options=--loop-spills \
+  --options="--loop-spills --chain-blocks --split-guards --delay-reads --bitstream"
+```
+
+Both modes matched Clang 23 on 3,072 functions with 192 inputs each.
+Each recorded 51,345 joins and 2,874 early reads. The default
+16-module run also passed. These checks exercise the allocator.
+They do not prove arbitrary CFGs correct.

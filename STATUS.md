@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R152 Repeat the checkpoint on three inputs](benchmarks/meaning/README.md#r152-repeat-the-checkpoint-on-three-inputs)
+(#150) adds paired compile timings and differential tests for generated loops. The longer R148 runs confirm the periodic win. More work remains on source.
+
 [R151 Discover unary memory updates](benchmarks/meaning/README.md#r151-discover-unary-memory-updates)
 (#150) checks 24 memory effects with SMT and 32,768 native examples. A shorter histogram loop did not translate into a consistent whole-codec improvement.
 

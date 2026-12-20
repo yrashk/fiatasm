@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [R152 Repeat the checkpoint on three inputs](benchmarks/meaning/README.md#r152-repeat-the-checkpoint-on-three-inputs) (#150). Keep the same R130 baseline and report more than one input. Repeated reversed trials narrow the runtime intervals. Compilation is sensitive to host contention, so check the timed objects directly and retain the uncertainty estimates.
+
 - 2026-12-20. [R151 Discover unary memory updates](benchmarks/meaning/README.md#r151-discover-unary-memory-updates) (#150). Keep memory updates in the research harness. A register operation and its memory twin can share arithmetic without sharing latency. Require a memory cost and an end-to-end gain before enabling this fold.
 
 - 2026-12-20. [R150 Reprice branches after allocation](benchmarks/meaning/README.md#r150-reprice-branches-after-allocation) (#150). Retain the R145 layout. Weighting edges by unresolved copies reduced executed jumps, but paid for a second layout pass and gave no reliable speedup.
