@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R189 Repeat memory updates on a histogram heavy input](benchmarks/meaning/README.md#r189-repeat-memory-updates-on-a-histogram-heavy-input)
+(#150) checks whether unary memory operations that removed little time on source become useful on an input with more histogram work.
+
 [R188 Compare instruction gaps across six inputs](benchmarks/meaning/README.md#r188-compare-instruction-gaps-across-six-inputs)
 (#150) checks how the distribution of executed work changes with the input and identifies the largest remaining gaps after the width and temporary register experiments.
 

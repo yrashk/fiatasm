@@ -12325,3 +12325,44 @@ word with four independent indexed memory updates. R151's
 ordinary memory update search applies without a new pattern.
 These counts describe executed instructions. Use native runtime
 before attributing any slowdown to a particular operation.
+
+## R189 Repeat memory updates on a histogram heavy input
+
+Repeat the R151 experiment with the same restrictions on mutable
+ordinary memory, adjacency, identical pointers and flags. Index
+also folds the scaled address for the two uses in the update.
+Use the R154 allocator or the R188 Combined prototype, including
+Short and the conservative right-operand check. No identification
+of the histogram or compression algorithm enters selection.
+
+| Policy | PDF instructions | Parallel histogram | Simple histogram |
+| --- | ---: | ---: | ---: |
+| R154 | 7,056,963 | 1,751,379 | 191,303 |
+| Combined | 6,978,749 | 1,751,094 | 191,303 |
+| R154 + Index | 6,145,508 | 900,066 | 141,381 |
+| Combined + Update | 6,451,792 | 1,264,159 | 158,020 |
+| Combined + Index | 6,067,385 | 899,778 | 141,381 |
+
+The index variant removed 48.6% of the parallel histogram's
+instructions on top of Combined. The whole round trip executed
+13.1% fewer instructions.
+
+Use 48 trials per placement, PDF, DVI and source with seeds 1189,
+2189 and 3189. Native ratios below compare with R154. Last column
+gives the medians of eight builds on those three runs.
+
+| Variant | Text bytes | PDF | DVI | Source | Build ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| R154 | 950,090 | 1 | 1 | 1 | 365 / 360 / 436 |
+| Combined | 943,098 | 0.9929 [0.9760, 1.0085] | 0.9794 [0.9730, 0.9840] | 0.9645 [0.9549, 0.9759] | 370 / 378 / 416 |
+| R154 + Index | 949,351 | 0.9784 [0.9570, 0.9891] | 0.9989 [0.9895, 1.0065] | 1.0002 [0.9884, 1.0096] | 368 / 365 / 412 |
+| Combined + Update | 942,587 | 0.9976 [0.9750, 1.0115] | 0.9813 [0.9741, 0.9882] | 0.9701 [0.9601, 0.9804] | 370 / 368 / 434 |
+| Combined + Index | 942,375 | 0.9628 [0.9476, 0.9839] | 0.9777 [0.9693, 0.9838] | 0.9648 [0.9560, 0.9729] | 364 / 366 / 438 |
+
+Pair Combined + Index directly with Combined. The ratios were
+0.9782 [0.9584, 0.9954] for PDF, 0.9988 [0.9918, 1.0041] for
+DVI and 1.0028 [0.9887, 1.0132] for source. Only PDF showed a
+clear additional gain. The form without address folding did not
+establish a win on any input. Retain this as an experiment until
+the extra indexing and its interaction with other allocation
+choices are checked.
