@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R157 Combine spill priorities and register forwarding](benchmarks/meaning/README.md#r157-combine-spill-priorities-and-register-forwarding)
+(#150) checks whether the R153, R155 and R156 experiments reinforce the allocator change in R154.
+
 [R156 Reuse stack copies across machine instructions](benchmarks/meaning/README.md#r156-reuse-stack-copies-across-machine-instructions)
 (#150) measures exact-register reload reuse, forwarding from other registers and redundant stores against the fixed R148 control.
 

@@ -10765,3 +10765,41 @@ Move on periodic data at 0.968–1.0006. Same's two short compile
 samples took 377 and 456 ms against 378 and 405 ms for R148.
 The large variation makes these poor estimates of overhead.
 There is no case here for shipping the extra tracking alone.
+
+## R157 Combine spill priorities and register forwarding
+
+We reran the R154 allocator with three independent changes.
+Word uses the R155 high-half proof to omit the extra normalization
+of 32-bit BMI2 results. Tie consumes an adjacent pointer comparison
+and chooses the conditional-move direction to reuse the selected
+register (R153). Same skips identical register reloads (R156).
+The combinations are local experiments. The control objects for
+R148, R154 and R148 with Word matched their separate builds byte
+for byte.
+
+| Build | Source instructions | Text bytes | Periodic / R130 | Source / R130 |
+| --- | ---: | ---: | ---: | ---: |
+| R148 | 17,043,748 | 958,991 | 0.8662 | 0.9237 |
+| R154 | 16,357,356 | 950,090 | 0.8457 | 0.8955 |
+| R148 + Word | 16,844,224 | 956,876 | 0.8567 | 0.9137 |
+| R154 + Word | 16,210,593 | 947,402 | 0.8371 | 0.8950 |
+| Add Tie | 16,210,453 | 947,039 | 0.8444 | 0.8873 |
+| Add Same instead of Tie | 16,130,034 | 944,805 | 0.8378 | 0.8879 |
+| Add both | 16,156,358 | 944,480 | 0.8339 | 0.8912 |
+
+The encoder went from 3,547,178 to 3,388,372 executed instructions
+with Word and Same on R154. In the native runs, every combination
+on R154 had a paired 95% interval containing 1 against R154 on
+both inputs. Word and Same together measured 0.9939 [0.9787, 1.0162]
+on periodic and 0.9929 [0.9818, 1.0027] on source. Ratios here
+use the median of paired trials within each placement. Dividing
+two entries in the table gives a different estimate.
+
+We used the R132 checks and 64 trials at each placement, seeds
+157 and 1157. The independent R154 estimates against R130 were
+0.8457 [0.8283, 0.8544] and 0.8955 [0.8874, 0.9036].
+At natural addresses R154 took 1.175 and 1.098 times the Clang
+time. Source input build medians were 323 ms for R130, 338 ms
+for R154 and 339 ms for R154 with Word and Same. These short
+rotations include experimental compiler paths. Use the separate
+paired release builds for the compilation budget.

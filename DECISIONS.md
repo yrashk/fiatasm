@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [R157 Combine spill priorities and register forwarding](benchmarks/meaning/README.md#r157-combine-spill-priorities-and-register-forwarding) (#150). Keep the R154 policy as the reference for subsequent trials. Count savings in the encoder need confirmation on both complete inputs.
+
 - 2026-12-20. [R156 Reuse stack copies across machine instructions](benchmarks/meaning/README.md#r156-reuse-stack-copies-across-machine-instructions) (#150). Keep the additional register facts experimental. Eliminating a stack reference can trade a load-port operation for a dependent register copy, and every path through the byte emitter must invalidate stale facts.
 
 - 2026-12-20. [R155 Check the whole result of word bit operations](benchmarks/meaning/README.md#r155-check-the-whole-result-of-word-bit-operations) (#150). Require word forms to establish a fully zero-extended result even outside the field mask domain. Keep the current emission path until the simpler code shows a benefit with the new allocator.
