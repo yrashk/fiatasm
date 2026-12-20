@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [R149 Recheck encoder and decoder headroom after block chaining](benchmarks/meaning/README.md#r149-recheck-encoder-and-decoder-headroom-after-block-chaining) (#150). Investigate the encoder and match finder before more decoder work. Substitution in both directions still shows a gap for each. Keep these controls separate from the normal ABI and intact module.
+
 - 2026-12-20. [R148 Share loop spill slots and keep early reads in registers](benchmarks/meaning/README.md#r148-share-loop-spill-slots-and-keep-early-reads-in-registers) (#150). Keep both spill changes behind `--loop-spills`. The R147 groups fit the compile budget after scanning stack slots in banks. Early register copies still need a stack store. Retest before enabling either by default.
 
 - 2026-12-20. [R147 Coalesce spill slots at joins](benchmarks/meaning/README.md#r147-coalesce-spill-slots-at-joins) (#150). Bitsets cut the cost of checking slot interference. Keep the allocator unchanged until a joint test shows a runtime benefit.

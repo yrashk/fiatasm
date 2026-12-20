@@ -10364,3 +10364,35 @@ order reversed in alternate trials, R130, R145 and this build took
 LLVM 18 and 23 matched Clang on 24 loop functions in three modes.
 The LLVM 23 object suite passed. Both SQLite workloads also matched
 with loop spills alone and with the full option sequence.
+
+## R149 Recheck encoder and decoder headroom after block chaining
+
+Repeat the [R135 swap experiment](#r135-codec-function-swaps) with
+`--chained --seed 149 --trials 40`. This uses the R145 option sequence
+including split guards. I used the saved R145 compiler. These are
+20 forward/reverse pairs in each group, with both copies linked and
+each binding checked against the reference streams.
+
+Here every entry measures **total** time (compression plus decompression)
+relative to unchanged bindings. FC places the Fiat body first, CF the
+Clang body first. The last column replaces Clang bodies with Fiat ones.
+
+| Input | Function | Clang in Fiat FC / CF | Fiat in Clang FC / CF |
+| --- | --- | ---: | ---: |
+| Periodic | ZSTD_encodeSequences | 0.913 / 0.921 | 1.123 / 1.101 |
+| Periodic | ZSTD_compressBlock_doubleFast | 0.953 / 0.955 | 1.102 / 1.071 |
+| Periodic | ZSTD_decompressSequences | 0.987 / 0.976 | 1.026 / 1.023 |
+| Periodic | All five | 0.852 / 0.840 | 1.225 / 1.205 |
+| Source | ZSTD_encodeSequences | 0.940 / 0.960 | 1.069 / 1.057 |
+| Source | ZSTD_compressBlock_doubleFast | 0.939 / 0.951 | 1.080 / 1.046 |
+| Source | ZSTD_decompressSequences | 0.996 / 0.980 | 1.017 / 1.004 |
+| Source | All five | 0.867 / 0.876 | 1.155 / 1.125 |
+
+On source, swapping just the decoder into Fiat reduced the decode
+phase to 0.949 / 0.941, compared with 0.892 / 0.876 at R135.
+Encoding looks more promising. In the intact R148 source trace
+the sequence encoder still ran 3,758,920 guest instructions,
+unchanged from R145. The match finder fell from 6,556,636 to
+6,474,527. Neither count predicts a specific timing gain. The swap
+changes the ABI and module boundaries, and isolated savings can
+interact. This round leaves production code unchanged.

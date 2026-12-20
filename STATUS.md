@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R149 Recheck encoder and decoder headroom after block chaining](benchmarks/meaning/README.md#r149-recheck-encoder-and-decoder-headroom-after-block-chaining)
+(#150) adds a chained control to the codec swap harness. Replacing the sequence encoder alone cut total time 8–9% on periodic data and 4–6% on source in the split build.
+
 [R148 Share loop spill slots and keep early reads in registers](benchmarks/meaning/README.md#r148-share-loop-spill-slots-and-keep-early-reads-in-registers)
 (#150) adds optional x86-64 loop spill handling. Zstd took 0.859× R130 on periodic data and 0.916× on source. Paired compilation took 1.037×.
 

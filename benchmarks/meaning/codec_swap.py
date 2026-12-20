@@ -40,7 +40,7 @@ int main(int argc, char **argv) {
 """
 
 
-def parts(root, bc, include):
+def parts(root, bc, include, chained=False):
     driver = root / "one.c"
     driver.write_text(DRIVER)
     run(*CC, "-Ibenchmarks/meaning", "-DPAIR_CODECS", "-DSLIDE_WINDOW",
@@ -60,7 +60,8 @@ def parts(root, bc, include):
         flags = ["--func="+name] if name != "rest" else ["--delete", *["--func="+n for n in HOT]]
         run("llvm-extract", *flags, root/"base.bc", "-o", part)
         fiat, ref = [root/(b+name+".o") for b in "fc"]
-        run("build/llvm-object", "--delay-reads", "--bitstream", "tools/llvm_covers.json", part, fiat)
+        run("build/llvm-object", *(["--chain-blocks", "--split-guards"] if chained else []),
+            "--delay-reads", "--bitstream", "tools/llvm_covers.json", part, fiat)
         run(*clang, part, "-o", ref)
         if name != "rest":
             for b, obj in zip("fc", [fiat, ref]):
@@ -136,6 +137,7 @@ if __name__ == "__main__":
     parser.add_argument("bc", type=Path)
     parser.add_argument("source", type=Path)
     parser.add_argument("include", type=Path, nargs=3)
+    parser.add_argument("--chained", action="store_true", help="enable block chaining and split guards")
     parser.add_argument("--seed", type=int, default=135)
     parser.add_argument("--trials", type=int, default=64)
     args = parser.parse_args()
@@ -145,7 +147,7 @@ if __name__ == "__main__":
     if len(payload[1]) != 262144:
         parser.error("expected 256 KiB")
     args.root.mkdir(parents=True, exist_ok=True)
-    parts(args.root, args.bc, args.include)
+    parts(args.root, args.bc, args.include, args.chained)
     ref = args.root/"ref"
     full = run(ref)
     streams = [(data, invoke(ref, data, 0)) for data in payload]
