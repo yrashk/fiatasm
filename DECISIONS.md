@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [R160 Keep short circuit paths adjacent](benchmarks/meaning/README.md#r160-keep-short-circuit-paths-adjacent) (#150). Count transfers directly from adjacent dispatched translations. A taken branch count cannot tell us how many branches the processor predicted correctly.
+
 - 2026-12-20. [R159 Repeat the release comparison by placement](benchmarks/meaning/README.md#r159-repeat-the-release-comparison-by-placement) (#150). Report each placement alongside the four-placement result. A ten percent reduction in the aggregate can coexist with smaller gains at individual offsets.
 
 - 2026-12-20. [R158 Price register residency with generated operation costs](benchmarks/meaning/README.md#r158-price-register-residency-with-generated-operation-costs) (#150). A stack access has a latency and also consumes an instruction slot. Test the trade directly before changing which values win registers.

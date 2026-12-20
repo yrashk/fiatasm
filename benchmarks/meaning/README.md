@@ -10914,3 +10914,66 @@ python3 benchmarks/meaning/spill_loops.py "$d/check" --seed 1000 --trials 512 \
 Both modes matched all 1,179,648 results apiece against the
 Clang oracle. Each saw 112,877 joined spill slots and 1,002
 reads from a temporary register prefix.
+
+## R160 Keep short circuit paths adjacent
+
+[trace_edges.py](trace_edges.py) reads the static executable, its
+codec object and the corresponding QEMU trace from `vector_trace.py`.
+In the linked functions, compare the next dispatched PC after each
+direct jump with its target and fallthrough. Reject contradictory
+traces and count ambiguous outcomes separately. A distant jump
+here means an absolute difference of more than 2,048 bytes between
+instruction and target addresses. This is a distance statistic.
+
+The compiler experiments modify only the ordering weight of
+existing edges. For a split guard, First favors the edge
+to its second comparison. Both also favors the edge from the
+second comparison to the common successor. Set each chosen
+weight to four times the maximum of the original weight and the
+estimated source frequency. Half uses two instead of four.
+Triangles also recognizes the same two-branch shape with a
+single-predecessor middle block elsewhere in the CFG.
+
+### Executed direct transfers
+
+All variants ran 1,146,840 unambiguous direct conditional branches
+in the source trace and had zero ambiguous outcomes. The last
+column includes both kinds of taken jump.
+
+| Layout | Taken conditions | Unconditional jumps | Distant taken |
+| --- | ---: | ---: | ---: |
+| R154 | 473,496 | 319,997 | 170,957 |
+| First | 399,258 | 319,997 | 96,719 |
+| Both | 347,398 | 294,046 | 70,312 |
+| Triangles | 371,737 | 291,212 | 61,654 |
+| Half | 347,394 | 294,043 | 70,314 |
+
+In `ZSTD_compressBlock_doubleFast`, Both changed taken conditional
+branches from 232,163 to 105,882 for the same 522,349 conditions.
+Each QEMU round trip produced the Clang stream. To inspect the
+last variant in a `vector_trace.py` run, use its matching executable
+and object before the next run replaces `blocks.trace`.
+
+```sh
+python3 benchmarks/meaning/trace_edges.py \
+  "$d/run-natural-1-trace" "$d/run-natural-1.o" "$d/blocks.trace"
+```
+
+### Native runs
+
+Use the R132 checks with seeds 160 and 1160, 40 trials per
+placement. Both timing columns compare whole Zstd round trips
+against R154. Build times are the short placement harness medians
+on the same bitcode, in periodic and source run order.
+
+| Layout | Text bytes | Periodic / R154 | Source / R154 | Build ms |
+| --- | ---: | ---: | ---: | ---: |
+| R154 | 950,090 | 1 | 1 | 353 / 342 |
+| First | 949,848 | 1.0031 | 0.9995 | 345 / 353 |
+| Both | 950,125 | 1.0070 | 1.0045 | 345 / 360 |
+| Triangles | 951,416 | 1.0025 | 0.9983 | 343 / 362 |
+| Half | 949,750 | 1.0006 | 1.0003 | 343 / 383 |
+
+Every paired interval included 1. Even with 100,645 fewer distant
+taken jumps, Both measured 1.0045 [0.9916, 1.0170] on source.
+The experiment gives no reason to change block ordering.

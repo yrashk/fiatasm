@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R160 Keep short circuit paths adjacent](benchmarks/meaning/README.md#r160-keep-short-circuit-paths-adjacent)
+(#150) tests whether placing the two branches of a split guard together reduces taken jumps and measures native time separately.
+
 [R159 Repeat the release comparison by placement](benchmarks/meaning/README.md#r159-repeat-the-release-comparison-by-placement)
 (#150) checks the R154 allocator against R130 on three inputs, reports uncertainty per placement and adds 512 new differential seeds.
 
