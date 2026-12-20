@@ -21,7 +21,7 @@ int main(void) {
 """
 
 
-def report(binary, obj, trace, bitstream=False):
+def dispatch(trace):
     # Fixed static ELF, no self-modifying code. Match disassembly by address,
     # excluding QEMU continuation lines for instructions longer than 8 bytes.
     blocks, times = {}, Counter()
@@ -30,6 +30,8 @@ def report(binary, obj, trace, bitstream=False):
             if line.startswith("IN:"):
                 pcs = []
             elif line.startswith("0x"):
+                if re.fullmatch(r"0x[0-9a-f]+:(?:\s+[0-9a-f]{2})+\s*", line):
+                    continue
                 pcs.append(int(line.split(":")[0], 16))
                 blocks[pcs[0]] = pcs
             elif line.startswith("Trace "):
@@ -40,6 +42,11 @@ def report(binary, obj, trace, bitstream=False):
     for addr, n in times.items():
         for pc in blocks[addr]:
             counts[pc] += n
+    return counts
+
+
+def report(binary, obj, trace, bitstream=False):
+    counts = dispatch(trace)
     funcs, vec, ins = Counter(), Counter(), defaultdict(Counter)
     owned = symbols(obj)
     name = None

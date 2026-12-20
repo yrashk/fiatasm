@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R131 spill attribution](benchmarks/meaning/README.md#r131-decoder-spill-attribution)
+(#150) identified 798,692 decoder spill accesses. Prioritizing loop
+temporaries removed 16% of them but the repeat saved only 1.5–5.6%
+on whole Zstd at controlled placements. The default stays unchanged.
+
 [R130 bitstream regions](benchmarks/meaning/README.md#r130-bitstream-regions)
 (#150) selects eight x86-64 BMI2 forms offline. The
 [opt-in pass](docs/LLVM.md#select-bmi2-bitstream-operations)

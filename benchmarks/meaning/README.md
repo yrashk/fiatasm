@@ -9213,3 +9213,74 @@ for run in stages alloc; do
   python3 benchmarks/meaning/vector_trace.py "$d/$run" "$LZ4/lib" "$ZLIB" "$z/lib" --bitstream
 done
 ```
+
+## R131 Decoder spill attribution
+
+The R130 paired build used 926,477 RSP-relative operands in
+`ZSTD_decompressSequences`. Of these, 798,692 touched spill slots.
+Twelve field loads from three table entries compete with eleven
+loop-header phis. All twelve results went to the stack. Two of the
+three entry addresses did too.
+
+Use the R130 bitcode and Python Capstone 5.0.6. The diagnostic build
+prints the half-open byte range that the allocator reserved for spills.
+The script rejects its offsets unless it reproduces the measured
+object byte for byte. We checked this by substituting the Clang object.
+The QEMU reader skips continuation lines before decoding each executed
+PC. This gives the same 6,652,368 module instructions as R130.
+
+```sh
+make build/llvm-allocation
+python3 benchmarks/meaning/codec_spills.py "$d/spills" "$d/bmi.bc" \
+  "$LZ4/lib" "$ZLIB" "$z/lib" --bitstream
+```
+
+| Function | Spill reads | Of which non-MOV | Spill writes | Other stack operands | LEA or NOP |
+|---|---:|---:|---:|---:|---:|
+| ZSTD_decompressSequences | 522,776 | 177,887 | 275,916 | 127,777 | 8 |
+| ZSTD_compressBlock_doubleFast | 382,188 | 94,124 | 139,386 | 0 | 261 |
+| ZSTD_encodeSequences | 354,722 | 68,977 | 108,399 | 12 | 4 |
+| All codec functions | 1,367,504 | 388,696 | 574,585 | 128,302 | 536 |
+
+Counts cover explicit RSP operands. Indexed addresses get a separate
+column in the script (zero here). A read-modify-write contributes to
+both directions. Non-MOV includes comparisons and ALU instructions
+with memory operands. Keeping a value in a register can speed up
+such a read without removing the instruction. Other stack operands
+include locals and outgoing arguments. The trace cannot establish
+whether these accesses are necessary.
+
+### Price loop temporaries
+
+We screened 18 variations including the control. The R130 placement
+harness compared three candidates with `--bitstream` held constant.
+Each changed just the ranking before `iv.priority` in `allocate` in
+functions containing a loop. Full span removed the eight-position
+phi cap (keeping the shared pointer cap). Definition added
+`frequency(iv.live.front().start)` to weight. Temporary multiplied
+weight by four for non-phi instructions defined inside a loop.
+These were local experiments. The shipped allocator is unchanged.
+
+Median within-trial Zstd round-trip ratios to the paired build on a
+Xeon Platinum 8573C. Seed 131, 24 trials at each placement. The last
+row repeats just the two binaries in balanced order with seed 1131.
+All compressed streams matched Clang on the R130 checks.
+
+| Variant | Natural | 0 | 16 | 32 | 48 | Function bytes | Compile ms |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| R130 paired | 1 | 1 | 1 | 1 | 1 | 985,734 | 374 |
+| Full span | 1.008 | 1.005 | 0.994 | 0.980 | 0.973 | 999,717 | 366 |
+| Definition | 1.015 | 0.970 | 0.996 | 0.974 | 1.017 | 986,509 | 369 |
+| Temporary | 0.983 | 0.984 | 0.959 | 0.970 | 0.926 | 984,650 | 370 |
+| Temporary repeat | 0.992 | 0.967 | 0.979 | 0.944 | 0.985 | same | reused |
+
+Temporary reduced decoder spill accesses to 670,905. The match
+finder rose to 541,277 and the encoder to 482,823. Across the module
+it saved 67,387 instructions (1.0%). Natural Zstd time was 1.418×
+Clang versus 1.450× for paired. Across the two controlled runs LZ4
+ranged from 0.928 to 1.030 and zlib from 0.954 to 1.004 relative to
+paired. Compile times are medians of eight rotating builds. The first
+run's Clang build took 6,455 ms. This misses the 10% runtime gate
+even before testing a second input. Next, check which loop values
+benefit from early backedge coalescing and which tie up a register
+across cheap or infrequent uses.

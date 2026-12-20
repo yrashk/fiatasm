@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [Measure executed spill slots](benchmarks/meaning/README.md#r131-decoder-spill-attribution) (#150). Giving loop temporaries four times the weight cut decoder traffic while adding spills to two other hot functions. Revisit with selective coalescing and a second input.
+
 - 2026-12-18. [Keep BMI2 bitstream selection experimental](benchmarks/meaning/README.md#r130-bitstream-regions) (#150). Pairing the field and suffix reduced stack traffic compared with priority boosting. Zstd missed the 5% gate at two offsets. Revisit after reducing decoder spills and measuring other inputs.
 
 - 2026-12-18. [Enable nonzero x86-64 scans](benchmarks/meaning/README.md#r129-executed-vector-coverage) (#150). Zstd improved at every placement. Keep vector grouping experimental. It nearly matched Clang's count of executed vector-register instructions but did little for runtime alone. Revisit after isolating arithmetic from copies and measuring additional inputs.
