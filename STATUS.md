@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R188 Compare instruction gaps across six inputs](benchmarks/meaning/README.md#r188-compare-instruction-gaps-across-six-inputs)
+(#150) checks how the distribution of executed work changes with the input and identifies the largest remaining gaps after the width and temporary register experiments.
+
 [R187 Split scaled address computations by consumer block](benchmarks/meaning/README.md#r187-split-scaled-address-computations-by-consumer-block)
 (#150) tests whether rematerializing a pure address at distant uses shortens the decoder's dependence cycle enough to offset higher stack traffic.
 

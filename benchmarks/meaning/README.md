@@ -12289,3 +12289,39 @@ Its interval includes one and periodic moved in the opposite
 direction. All eight intervals include one. Do not adopt any of
 these address splits. The shorter modeled path did not establish
 a native speedup.
+
+## R188 Compare instruction gaps across six inputs
+
+Use one R132 Zstd compression and decompression per 256 KiB
+sample. Count QEMU guest instructions in linked codec functions.
+Match each compressed stream to the Clang reference and check
+the restored bytes. Use the R166 DVI, PDF and x86-64 machine
+code samples. BC is the leading 256 KiB of the
+local x86-64 SQLite LLVM bitcode, a separate binary input.
+Its SHA-256 is `2fd8e880b8fb4e98c4cfb48c22e784d24406609638a7bc2c34c2ec906f7727df`.
+Strict uses R180's conservative right-operand rule. Combined
+adds R182 width selection. Combined and R182 All had
+identical counts on all six.
+
+| Input | Clang | R130 | R154 | Strict | Combined |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Periodic | 4,557,611 | 6,646,575 | 5,939,350 | 5,804,900 | 5,733,737 |
+| Source | 13,067,072 | 19,004,673 | 16,357,356 | 15,954,789 | 15,754,921 |
+| DVI | 16,904,449 | 24,534,063 | 21,295,082 | 20,828,455 | 20,574,793 |
+| PDF | 4,959,092 | 7,583,487 | 7,056,963 | 7,042,213 | 6,978,749 |
+| Code | 15,693,610 | 22,766,111 | 19,966,604 | 19,574,313 | 19,342,453 |
+| BC | 14,719,506 | 21,182,367 | 19,005,378 | 18,860,672 | 18,644,221 |
+
+On source, doubleFast accounts for 926,802 of the 2,687,849
+remaining instructions over Clang. In the main decoder, Combined
+has 1,167,070 stack operands versus 1,455,887 for Clang. In
+doubleFast it has 1,950,832 versus 1,187,938. On BC the latter
+comparison grows to 4,040,736 versus 2,314,046.
+
+PDF differs from those cases. The parallel histogram runs
+1,751,094 instructions against 764,652. This difference accounts
+for 49% of the total gap. The top loop handles four bytes per
+word with four independent indexed memory updates. R151's
+ordinary memory update search applies without a new pattern.
+These counts describe executed instructions. Use native runtime
+before attributing any slowdown to a particular operation.
