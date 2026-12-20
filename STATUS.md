@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R181 Audit physical temporary lifetimes](benchmarks/meaning/README.md#r181-audit-physical-temporary-lifetimes)
+(#150) checks 44,878 temporary ranges against final x86-64 instruction boundaries and compares over three million native executions with Clang.
+
 [R180 Tighten temporary register reservations](benchmarks/meaning/README.md#r180-tighten-temporary-register-reservations)
 (#150) repeats the R169 temporary register experiment with stricter scratch checks, separating result, base and right operand registers.
 

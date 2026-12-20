@@ -12052,3 +12052,41 @@ Versus R130 it reached 0.8213 [0.8043, 0.8356] on periodic and
 reservation to remove the assumption about immediate encoding.
 Carry Strict forward to a clean implementation and separate
 compile-time measurements. No production change yet.
+
+## R181 Audit physical temporary lifetimes
+
+In a diagnostic build of R180 All, record the position before the
+definition, the next position and the position after the last use.
+Use the same label updates as branch relaxation. Compare the full
+object against the build without markers for each generated module.
+Decode final bytes with Capstone. Track the physical register and
+all its subregisters, including implicit operands.
+
+Require at least one write in the definition and a read after that
+definition. Reject later writes through the last consumer and any
+intervening branch, call or return. Check instruction boundaries,
+including the end of the defining instruction. This is a clobber
+check. It cannot identify a miscomputed definition or a read of
+the wrong logical value.
+
+Use R170 bit_loops.py, seeds 1024–2047. The 1,024 modules
+had 24,576 functions, 139,391 joined slots and 270,860 bit shifts.
+All 3,145,728 executions matched Clang on the scalar result and
+all 64 writable words. Instrumentation did not change the objects.
+
+Initially 158 of the 44,878 recorded ranges ended inside a decoded
+instruction, including 123 where the missing suffix hid a read.
+For example, in kernel1 of seed 1035 the recorded boundary was
+1022. A sign extension using DI began at 1019 and ended at 1023.
+Adjacent truncation and extension selection can replace a previous
+instruction, moving the end of the consumer.
+
+Recheck the 143 affected modules. Include the complete last
+instruction whose first byte precedes the end marker. Retain the
+exact definition boundary and every clobber and control-flow check.
+This covered 6,432 ranges with 158 expanded tails and no remaining
+failures. The codec, ordinary SQLite and stress SQLite objects also
+passed the audit with 344, 2 and 13 ranges respectively.
+
+These checks cover the observed reservations. They do not prove
+that every eligible future recipe respects the reservation.
