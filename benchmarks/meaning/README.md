@@ -10192,3 +10192,63 @@ the R138 matched comparison with a saved R130-compatible control.
 ```sh
 --variant='--chain-blocks --split-guards --delay-reads --bitstream'
 ```
+
+## R146 Retain early consumers of shared bases
+
+### Two ways to retain a value
+
+The R145 layout runs and these allocation screens used separate
+builds. The allocation experiments use R140 as the common control
+so the effect of block ordering stays separate.
+
+First count loop loads reached from each GEP during live-range
+construction. Raising the priority of every GEP with two loads
+could hurt. The variant that multiplied priority by the Fiat
+load cost and reader count added 262,010 instructions to the
+source round trip. We raised the threshold to three. Cost
+multiplies by the generated x86 load cost of five. Fanout also
+multiplies by the number of load uses. Both change the ranking
+for the entire live range.
+
+Then keep the allocation fixed. For a spilled address, look for a
+free register from the definition through at least one use in the
+next 48 positions of the same loop block. Stop at the first conflict.
+Write the normal stack slot and expose the register only at covered
+uses. Prefix tried this for GEPs. Cast also considered integer casts.
+Each successful choice reserved the register before considering the
+next spill. Adding loads did not reduce the dynamic count further.
+These are local prototypes. The checks cover the exercised programs,
+including their folded addresses.
+
+| Build | Source instructions | Decoder stack operands | Decoder register copies | Text bytes |
+|---|---:|---:|---:|---:|
+| R140 | 17,521,919 | 1,910,231 | 425,776 | 976,023 |
+| Cost | 17,410,832 | 1,751,427 | 478,712 | 976,467 |
+| Fanout | 17,410,861 | 1,751,427 | 478,712 | 977,367 |
+| Prefix | 17,388,909 | 1,777,886 | 425,776 | 975,559 |
+| Cast | 17,313,809 | 1,777,886 | 425,776 | 975,387 |
+
+Prefix covered 99 static reads of 89 values. Cast covered 155
+reads of 137 values. The extra savings came mostly from the
+match finder, which executed 75,100 fewer instructions.
+
+### Native results
+
+All variants matched the Clang streams and their own natural
+function bodies. We ran 24 trials per placement, seeds 146 and
+1146. Ratios use four matched placements against R140. Times
+are build medians for the 38 modules across the two runs.
+
+| Variant | Periodic Zstd | Source Zstd | Build ms, first | Build ms, second |
+|---|---:|---:|---:|---:|
+| R140 | 1 | 1 | 346 | 405 |
+| Cost | 0.9998 | 0.9967 | 340 | 359 |
+| Fanout | 1.0047 | 1.0002 | 377 | 347 |
+| Prefix | 0.9943 | 0.9937 | 357 | 362 |
+| Cast | 0.9893 | 0.9943 | 333 | 380 |
+
+All eight paired bootstrap intervals crossed one. Against R130,
+Cast reached 0.9153 and 0.9495 on Zstd. LZ4 and zlib ratios for
+the four variants ranged from 0.981 to 1.009. The early homes merit
+a joint test with spill-slot coalescing. This screen provides little
+reason to change the global ranking.

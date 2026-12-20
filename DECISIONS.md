@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [R146 Retain early consumers of shared bases](benchmarks/meaning/README.md#r146-retain-early-consumers-of-shared-bases) (#150). Keep shared-base ranking local to the experiment. A second home covered early reads with fewer copies. Test it together with spill-slot coalescing before deciding whether to add it to the emitter.
+
 - 2026-12-20. [R145 Chain loop blocks by edge weight](benchmarks/meaning/README.md#r145-chain-loop-blocks-by-edge-weight) (#150). Offer the two edge preferences together on x86-64. Both inputs improved. Keep it opt-in until other large programs confirm the tradeoff.
 
 - 2026-12-20. [R144 Account for allocated scale operands](benchmarks/meaning/README.md#r144-account-for-allocated-scale-operands) (#150). Keep the scaled-address loan prototype local. General use needs explicit scratch effects for all emitters that could intervene between a definition and its last use.

@@ -102,6 +102,11 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R146 Retain early consumers of shared bases](benchmarks/meaning/README.md#r146-retain-early-consumers-of-shared-bases)
+(#150) compares two ways to avoid dependent reloads. A
+short second home removed 208,110 source instructions while leaving
+later uses in their original stack slots.
+
 [R145 Chain loop blocks by edge weight](benchmarks/meaning/README.md#r145-chain-loop-blocks-by-edge-weight)
 (#150) adds x86-64 `--chain-blocks`. Matched native Zstd
 time fell 12.5% on periodic data and 7.5% on source versus R130.
