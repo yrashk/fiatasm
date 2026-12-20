@@ -3346,7 +3346,7 @@ struct Emitter : Native {
       APInt off(64, 0);
       require(g->collectOffset(dl, 64, terms, off), "unsupported gep");
       simplify(terms, off);
-      out = dest(&i, ret);
+      out = prefixDest(i);
       int base = read(g->getPointerOperand(), args[0]);
       if (terms.size() == 1 && off.isSignedIntN(32) &&
           !g->getPointerAddressSpace() && dl.getIndexSizeInBits(0) == 64) {
@@ -3478,7 +3478,7 @@ struct Emitter : Native {
     } else if (isa<FreezeInst, BitCastInst, TruncInst, SExtInst, ZExtInst,
                    PtrToIntInst, IntToPtrInst>(i) ||
                StringRef(i.getOpcodeName()) == "ptrtoaddr") {
-      out = dest(&i, ret);
+      out = prefixDest(i);
       if (out == ret && !early.empty())
         if (int home = early.lookup(&i))
           out = saved[-1 - home];
@@ -3922,20 +3922,12 @@ struct Emitter : Native {
   unsigned priced = 0, accepted = 0, spillVeto = 0, budgetSkips = 0;
   bool budgetPaths = false;
   uint64_t replayLeft = 0;
+#include "llvm_spills.h"
   // A trial stops before stack slot numbering and later promotions.
   // Run the candidate first. A losing trial can finish the ordinary
   // allocation in place without another trip through the allocator.
   void allocate(Function &f, int &bytes, unsigned count,
                 AllocationPrice *trial = nullptr, bool baseline = false) {
-    struct Segment {
-      int start, end;
-    };
-    struct Range {
-      V val;
-      SmallVector<Segment, 4> live;
-      unsigned priority = 0;
-      bool pinned = false;
-    };
     std::vector<Range> ranges;
     DenseMap<V, int> pos;
     int next = 1;
@@ -4926,6 +4918,11 @@ struct Emitter : Native {
         return;
       }
     }
+    prefixes.clear();
+    prefixUsers.clear();
+    bool splitHomes = loopSpills && !loops.info.empty() && !spills.empty();
+    if (splitHomes)
+      reservePrefixes(spills, pos, depth, occupied, (all & ~preserved) | ((1u << used) - 1));
     // A dispatch loop often forwards most of its state unchanged.
     // If the loop header spilled, keep its single-use latch phi in
     // the same home. Parallel copies then skip unchanged inputs.
@@ -4956,7 +4953,7 @@ struct Emitter : Native {
         forwarded.push_back({q, p});
         ++dispatchHomes;
       }
-    // Color spill slots separately, using conservative interval hulls.
+    // Try exact segments for loop copies, otherwise use interval hulls.
     SmallVector<std::pair<int, Range *>> ordered;
     for (auto *iv : spills) {
       int first = next;
@@ -4966,24 +4963,28 @@ struct Emitter : Native {
     }
     std::stable_sort(ordered.begin(), ordered.end(),
                      [](auto l, auto r) { return l.first < r.first; });
-    SmallVector<int> until;
-    for (auto [first, iv] : ordered) {
-      unsigned k = 0;
-      while (k < until.size() && until[k] >= first)
-        ++k;
-      if (k == until.size())
-        until.push_back(0);
-      for (auto seg : iv->live)
-        until[k] = std::max(until[k], seg.end);
-      slot[iv->val] = bytes + 8 * k;
+    unsigned slots = splitHomes ? colorLoopSlots(spills, ordered, pos, depth, frequency, bytes) : 0;
+    if (!slots) {
+      SmallVector<int> until;
+      for (auto [first, iv] : ordered) {
+        unsigned k = 0;
+        while (k < until.size() && until[k] >= first)
+          ++k;
+        if (k == until.size())
+          until.push_back(0);
+        for (auto seg : iv->live)
+          until[k] = std::max(until[k], seg.end);
+        slot[iv->val] = bytes + 8 * k;
+      }
+      slots = until.size();
     }
     // A signed byte displacement saves three bytes on x86. Rank entire
     // slots after coloring so ranges sharing one slot move together.
-    if (x && bytes < 128 && bytes + 8 * until.size() > 128) {
-      SmallVector<unsigned> traffic(until.size()), order, offsets(until.size());
+    if (x && bytes < 128 && bytes + 8 * slots > 128) {
+      SmallVector<unsigned> traffic(slots), order, offsets(slots);
       for (auto *iv : spills)
         traffic[(location(iv->val) - bytes) / 8] += 1 + iv->val->getNumUses();
-      for (unsigned j = 0; j < until.size(); ++j)
+      for (unsigned j = 0; j < slots; ++j)
         order.push_back(j);
       std::stable_sort(order.begin(), order.end(), [&](unsigned a, unsigned b) {
         return traffic[a] > traffic[b];
@@ -5044,7 +5045,7 @@ struct Emitter : Native {
     // Give these homes distinct parallel-copy identities beyond the
     // last spill slot, even when interval coloring reused a slot.
     rebuild.clear();
-    vectorBase = bytes + 8 * until.size();
+    vectorBase = bytes + 8 * slots;
     // XMM0 is the loaded row and XMM1 holds the broadcast across masks.
     unsigned freeXmm = usesFP ? 0 : 0xffffu & ~vectorScratch;
     if (x && leaf && freeXmm && !spills.empty() && !loops.info.empty() &&
@@ -5313,9 +5314,9 @@ struct Emitter : Native {
       }
     }
 #ifdef FIAT_PBQP_BENCH
-    errs() << "frame " << f.getName() << " " << bytes << " " << bytes + 8 * until.size() << "\n";
+    errs() << "frame " << f.getName() << " " << bytes << " " << bytes + 8 * slots << "\n";
 #endif
-    bytes += 8 * until.size();
+    bytes += 8 * slots;
     saveBase = bytes;
     if (!x)
       bytes += 8 * used;
@@ -6481,11 +6482,13 @@ struct Emitter : Native {
 #ifdef FIAT_PBQP_BENCH
         mark(i.getOpcodeName());
 #endif
-        // Expose a second home only to the adjacent consumer. Later uses
-        // and deferred edge copies must read the original stack slot.
+        // Expose extra homes only at their scheduled reads. Later uses
+        // and deferred edges must see the original stack slot.
         auto *prev = early.empty() ? nullptr : i.getPrevNode();
         int reg = prev ? early.lookup(prev) : 0;
-        if (reg) {
+        if (!prefixUsers.empty())
+          withPrefixes(i, prev, reg);
+        else if (reg) {
           int old = location(prev);
           slot[prev] = reg;
           instruction(i);
@@ -6734,6 +6737,11 @@ struct Emitter : Native {
   }
 };
 int main(int argc, char **argv) try {
+  bool spills = argc > 1 && StringRef(argv[1]) == "--loop-spills";
+  if (spills) {
+    ++argv;
+    --argc;
+  }
   bool chains = argc > 1 && StringRef(argv[1]) == "--chain-blocks";
   if (chains) {
     ++argv;
@@ -6823,7 +6831,7 @@ int main(int argc, char **argv) try {
     --argc;
   }
   require(argc >= 4 && argc % 2 == 0,
-          "usage: llvm-object [--chain-blocks] [--split-guards] [--private-fields|--delay-reads] [--bit-shifts|--bit-fields|--bit-priority|--bitstream|--no-scan|--vector-only|--vector-blocks|--timed-values|--block-values|--carry|--cfg-regions|--no-observers|--no-graphs|--no-fusion|--ssa-reps|--no-emission|--no-compat|--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
+          "usage: llvm-object [--loop-spills] [--chain-blocks] [--split-guards] [--private-fields|--delay-reads] [--bit-shifts|--bit-fields|--bit-priority|--bitstream|--no-scan|--vector-only|--vector-blocks|--timed-values|--block-values|--carry|--cfg-regions|--no-observers|--no-graphs|--no-fusion|--ssa-reps|--no-emission|--no-compat|--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
           "--schedule-candidates|--schedule-learned|"
           "--joint=forms|ties|both|learned|chains|loops|loop-ranges|paths|path-ranges|local-paths|priced|priced-ranges|budget|hot|hot-ranges|hot-spills|abi|entry|wrap|bind] "
           "tools/llvm_covers.json input.bc "
@@ -6857,6 +6865,7 @@ int main(int argc, char **argv) try {
     e.cfgRegions = cfg;
     e.useRegions = regions;
     e.usePacked = !noPacked;
+    e.loopSpills = spills && e.x;
     e.chainBlocks = chains && e.x;
     e.useGuards = guards && e.x;
     e.privateFields = fields && e.x;
@@ -6902,7 +6911,8 @@ int main(int argc, char **argv) try {
         << " FP hits, " << e.fpBypasses << " FP bypasses, " << e.shortened
         << " short jumps, " << e.recipes
         << " DAG recipes, " << e.patterns << " register patterns, " << e.fused
-        << " fused branches, " << e.chained << " chain edges, " << e.deadWrites << " dead stores, "
+        << " fused branches, " << e.chained << " chain edges, "
+        << e.joinedSpills << " joined slots, " << e.prefixHits << " prefix reads, " << e.deadWrites << " dead stores, "
         << e.guards << " split guards, " << e.guardedReads << " guarded loads, "
         << e.delayedReads << " delayed reads, " << e.pairs << " paired divisions, " << e.reduced
         << " reductions, " << e.addresses << " simplified indices, " << e.copies

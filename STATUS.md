@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R148 Share loop spill slots and keep early reads in registers](benchmarks/meaning/README.md#r148-share-loop-spill-slots-and-keep-early-reads-in-registers)
+(#150) adds optional x86-64 loop spill handling. Zstd took 0.859× R130 on periodic data and 0.916× on source. Paired compilation took 1.037×.
+
 [R147 Coalesce spill slots at joins](benchmarks/meaning/README.md#r147-coalesce-spill-slots-at-joins)
 (#150) tested shared stack homes for loop-carried values.
 The joint prototype removed 337,934 instructions on source.

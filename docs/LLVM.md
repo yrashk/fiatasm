@@ -357,9 +357,35 @@ The proof covers the register operation. Allocation, addressing,
 instruction bytes and feature selection rely on differential tests.
 See the [R126 results](../benchmarks/meaning/README.md#r126-fixed-integer-vectors).
 
+## Loop spills
+
+On x86-64 put `--loop-spills` before other options. For example,
+on a BMI2 target run
+
+```sh
+build/llvm-object --loop-spills --chain-blocks --split-guards --delay-reads --bitstream tools/llvm_covers.json input.bc output.o
+```
+
+The allocator tries to give a spilled phi and its spilled loop
+input the same stack slot. It takes high-frequency edges first
+and checks the inclusive live segments of every pair of members
+before joining two groups. It stops trying merges after 16 segment
+comparisons per program position across the function. Slot assignment
+checks 64 slots together. If four banks fill up, the whole function
+returns to ordinary interval coloring. The `joined slots` counter
+counts successful merges.
+
+For spilled address calculations and integer casts in loops, the
+allocator also looks for a spare register from the definition through
+one or more early uses. It scans at most 48 positions in the same
+block, excluding the terminator. The stack store stays in place.
+Only scheduled uses after emission of the definition see the register.
+Calls, phi edges and later uses still read the canonical home.
+The `prefix reads` counter counts operand substitutions.
+
 ## Chain loop blocks
 
-Use `--chain-blocks` first to try a different emission order for
+Use `--chain-blocks` to try a different emission order for
 x86-64 functions with loops and at least eight blocks. For example,
 on a BMI2 target run
 

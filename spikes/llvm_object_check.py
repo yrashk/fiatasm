@@ -2673,6 +2673,53 @@ def chain_check(cc, header, root):
     print(f"x86_64 {len(names)} nested loops matched Clang, {edges} chain edges")
 
 
+def loop_spill_check(cc, header, root):
+    """Permuted phi inputs, aliasing addresses and a second bank of spill slots."""
+    ir, names = [header], []
+    rng = random.Random(148)
+    for size in (10, 14, 18, 24, 32, 84):
+        for trial in range(4):
+            name = f"plan{len(names)}"
+            names.append(name)
+            ir += [f"define i64 @{name}(i64 %x, i64 %y) {{", "entry:",
+                   "%base = alloca [64 x i64], align 8"]
+            for i in range(size):
+                ir.append(f"%v{i} = add i64 %x, {rng.getrandbits(32)}")
+            ir += ["br label %loop", "loop:", "%iter = phi i64 [0, %entry], [%next, %join]"]
+            for i, j in enumerate(rng.sample(range(size), size)):
+                ir.append(f"%p{i} = phi i64 [%v{i}, %entry], [%out{j}, %join]")
+            ir += ["%idx = and i64 %p0, 63", "%a = getelementptr i64, ptr %base, i64 %idx",
+                   "store i64 %p1, ptr %a", "%old = load i64, ptr %a",
+                   "%flag = trunc i64 %old to i1", "br i1 %flag, label %left, label %right",
+                   "left:", "store i64 %y, ptr %a", "br label %join",
+                   "right:", "br label %via", "via:", "br label %tail",
+                   "tail:", "br label %join", "join:",
+                   "%z = phi i64 [%p1, %left], [%p2, %tail]", "%new = load i64, ptr %a"]
+            v = "%new"
+            for i in range(size):
+                op = rng.choice(("add", "sub", "xor", "mul"))
+                w = rng.choice((8, 16, 32))
+                ir += [f"%small{i} = trunc i64 %p{i} to i{w}",
+                       f"%wide{i} = sext i{w} %small{i} to i64",
+                       f"%mix{i} = {op} i64 %wide{i}, {v}",
+                       f"%out{i} = add i64 %mix{i}, %z"]
+                v = f"%out{i}"
+            ir += ["%next = add i64 %iter, 1", "%again = icmp ult i64 %next, 9",
+                   "br i1 %again, label %loop, label %exit", "exit:", f"ret i64 {v}", "}"]
+    text = "\n".join(ir)
+    bc = root / "spill.bc"
+    sp.run(["llvm-as", "-o", bc], input=text, text=True, check=True)
+    for options in ([], ["--loop-spills"], ["--loop-spills", "--chain-blocks"]):
+        log = sp.run(["build/llvm-object", *options, "tools/llvm_covers.json", bc,
+                      root / "machine.o"], stderr=sp.PIPE, text=True, check=True).stderr
+        for counter in ("joined slots", "prefix reads"):
+            assert bool(re.search(r"[1-9]\d* " + counter, log)) == bool(options), log[:500]
+        if "--chain-blocks" in options:
+            assert re.search(r"[1-9]\d* chain edges", log)
+        check_literal_driver(cc, root, names, text)
+    print(f"x86_64 {len(names)} loop spill tests matched Clang")
+
+
 def check_literal_driver(cc, root, names, text):
     sp.run([*cc, "-O2", "-xir", "-c", "-", "-o", root / "oracle.o"],
            input=text.replace("@plan", "@refplan"), text=True, check=True)
@@ -4197,6 +4244,7 @@ def check(cpu, root):
         output_check(cc, header, root)
         layout_check(cc, header, root)
         chain_check(cc, header, root)
+        loop_spill_check(cc, header, root)
         machine_check(cc, header, root)
         representation_check(cc, header, root)
         parameter_check(cc, header, root)

@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [R148 Share loop spill slots and keep early reads in registers](benchmarks/meaning/README.md#r148-share-loop-spill-slots-and-keep-early-reads-in-registers) (#150). Keep both spill changes behind `--loop-spills`. The R147 groups fit the compile budget after scanning stack slots in banks. Early register copies still need a stack store. Retest before enabling either by default.
+
 - 2026-12-20. [R147 Coalesce spill slots at joins](benchmarks/meaning/README.md#r147-coalesce-spill-slots-at-joins) (#150). Bitsets cut the cost of checking slot interference. Keep the allocator unchanged until a joint test shows a runtime benefit.
 
 - 2026-12-20. [R146 Retain early consumers of shared bases](benchmarks/meaning/README.md#r146-retain-early-consumers-of-shared-bases) (#150). Keep shared-base ranking local to the experiment. A second home covered early reads with fewer copies. Test it together with spill-slot coalescing before deciding whether to add it to the emitter.

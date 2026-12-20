@@ -10321,3 +10321,46 @@ Joint took 0.8889 and 0.9499 on Zstd, 0.9761 and 1.0000 on LZ4,
 and 1.0050 and 1.0058 on zlib. Replacing the search cut build
 time but the native result does not justify changing spill
 assignment on its own. Keep the mask version for the combined test.
+
+## R148 Share loop spill slots and keep early reads in registers
+
+The R146 and R147 changes can run together. First reserve a free register
+for the early users of a spilled cast or address. Keep its stack home.
+Then try to remove loop edge copies by grouping compatible spilled phi
+ranges. See [loop spills](../../docs/LLVM.md#loop-spills) for the limits.
+The 38-module object had 161 merges and 155 operand substitutions.
+The allocator found them from the live ranges alone.
+
+Use the R145 command with `--loop-spills` before `--chain-blocks`.
+I screened eight builds on the R132 inputs with 40 trials per placement,
+seeds 148 and 1148, BMI2 throughout. Times below are relative to R130,
+with matched entry offsets and pairs from the same trial. All streams
+passed the reference checks.
+
+| Zstd build | periodic | source |
+| --- | ---: | ---: |
+| R140 | 0.895 | 0.946 |
+| R145 | 0.882 | 0.927 |
+| R145 with loop spills | 0.859 | 0.916 |
+| Also reuse reloads and lend RSI | 0.850 | 0.907 |
+| All four changes without block chaining | 0.871 | 0.928 |
+
+For loop spills the paired bootstrap intervals were 0.848–0.870 and
+0.904–0.925. LZ4 took 0.994× and 0.982×, zlib 0.994× and 0.995×.
+At natural placement Zstd still took 1.179× and 1.162× Clang.
+Source retired 17,043,748 guest instructions against 17,363,225
+for R145 and 19,004,673 for R130. Text fell from 985,734 bytes in
+R130 to 958,991. The extra reload and RSI experiments saved less
+than another percentage point each input together. I left them out
+given the extra clobber and invalidation checks they would require.
+
+The two short build samples disagreed (+2.0% and +6.4%). I rebuilt
+the clean implementation and checked byte identity against the
+screened objects on every run. In 32 new pinned trials with randomized
+order reversed in alternate trials, R130, R145 and this build took
+391, 397 and 411 ms (medians). Median paired ratios to R130 were
+1.018 and 1.037. The compile margin is small.
+
+LLVM 18 and 23 matched Clang on 24 loop functions in three modes.
+The LLVM 23 object suite passed. Both SQLite workloads also matched
+with loop spills alone and with the full option sequence.
