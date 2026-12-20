@@ -12133,3 +12133,34 @@ Pairing All directly with Temps + Word gave 0.9938
 establishes a gain for the extra table. Prioritize the smaller
 implementation with conservative register checks. The build
 medians here are short samples. Test compilation separately.
+
+## R183 Price clean temporary register implementations
+
+Remove the experimental policy switches. Implement the register
+check as a mask of available scratch roles for each instruction.
+Intersect it across the entire interval and with the complement
+of occupied positions from earlier reservations. Skip non-default
+joint allocation, functions using FP and block value tracking.
+Enable only with x64 loop spills and the full bitstream mode.
+Leave R155 Word disabled for this comparison.
+
+Use [compile_pairs.py](compile_pairs.py) with the R130, R154,
+All and Strict compilers in that order. Pin to core 2. Start
+each compiler once and time 144 full processes per variant,
+including reading the 38 modules and writing the object. Shuffle
+the order on even trials with seed 183, then reverse on odd
+trials. Compare the complete ELF to the saved object from the
+corresponding timing build on every invocation, outside the timer.
+
+| Compiler | Median ms | Median paired ratio to R130 | Text bytes |
+| --- | ---: | ---: | ---: |
+| R130 | 403.60 | 1 | 985,734 |
+| R154 | 414.40 | 1.0197 [1.0078, 1.0410] | 950,090 |
+| All | 418.65 | 1.0330 [1.0218, 1.0557] | 945,596 |
+| Strict | 414.97 | 1.0241 [1.0046, 1.0407] | 945,612 |
+
+All 580 objects including warmups matched. The intervals
+resample adjacent forward/reverse pairs. All's upper endpoint
+exceeds 1.05. Strict's upper endpoint is 1.0407. Check the
+combined compiler on its own before transferring this result
+to the version with Word enabled.

@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R183 Price clean temporary register implementations](benchmarks/meaning/README.md#r183-price-clean-temporary-register-implementations)
+(#150) times two independent release builds of the R180 policies and verifies the complete object on every trial.
+
 [R182 Combine word results and temporary registers](benchmarks/meaning/README.md#r182-combine-word-results-and-temporary-registers)
 (#150) measures how R179's inferred widths and R155's word results interact with R180 temporary register allocation.
 

@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-20. [R183 Price clean temporary register implementations](benchmarks/meaning/README.md#r183-price-clean-temporary-register-implementations) (#150). Use a conservative right-operand reservation. It gives up one static placement, avoids coupling the allocator to literal selection and stays inside the five percent compile-time budget in this measurement.
+
 - 2026-12-20. [R182 Combine word results and temporary registers](benchmarks/meaning/README.md#r182-combine-word-results-and-temporary-registers) (#150). Keep the components independently switchable until the joint measurements are in. Sharing a truncation can lengthen a live range and change the decisions made by the allocator.
 
 - 2026-12-20. [R181 Audit physical temporary lifetimes](benchmarks/meaning/README.md#r181-audit-physical-temporary-lifetimes) (#150). Follow reservations through branch relaxation and adjacent instruction replacement. An IR boundary can land inside the final machine instruction when the emitter rewinds bytes.
