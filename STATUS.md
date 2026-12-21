@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R223 Summarize the native codec comparison](benchmarks/meaning/README.md#r223-summarize-the-native-codec-comparison)
+(#150) records a 15.6% reduction in native Zstd time and 13.2% fewer function bytes versus R130. The integrated compiler took 0.9904 times the baseline compile time over 512 pairs.
+
 [R222 Reproduce the original baseline at every placement](benchmarks/meaning/README.md#r222-reproduce-the-original-baseline-at-every-placement)
 (#150) rebuilds the placement compiler from the R130 source archive. The natural object and all four matched baseline objects agree byte for byte.
 

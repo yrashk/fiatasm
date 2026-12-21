@@ -13866,3 +13866,83 @@ Both natural outputs match the R217 references.
 The repeat supports the pooled gain. The +32 median again
 misses the 10% threshold. Report both measurements instead of
 replacing the first with a more favorable repeat.
+
+## R223 Summarize the native codec comparison
+
+### What to run
+
+Use the R216 option sequence in [the LLVM
+guide](../../docs/LLVM.md#select-x86-64-vector-blocks-and-bit-scans).
+The comparison uses LLVM 23 linked bitcode on x86-64 Linux
+with BMI2 available. The ELF compiler does not need a solver
+or a native benchmark during selection. LLVM reads the input
+IR. Clang supplies comparison code and test harnesses.
+
+### What changed
+
+R131 attributed 798,692 of 926,477 executed stack operands
+in the decoder to spills. The gains accumulated across passes.
+
+* R133 through R145 removed unread private writes, delayed
+  reads under alias checks, split guards, expanded bitstream
+  selection and laid out loop blocks for fallthrough.
+* R148 and R154 coalesced noninterfering spill slots and gave
+  loop definitions and address operands higher priority.
+* R193 checked scratch availability over short intervals and
+  reused the known upper bits of BMI2 word results. R199
+  handled tied inline pointer choices without treating them
+  like a general call.
+* R205 and R207 removed host-dependent IR construction order.
+  R216 allowed the existing SIMD selectors and packed copies
+  to run with bitstream selection.
+
+Fiat meanings and costs supplied value and operand checks.
+The allocator, scheduling heuristics and experiments were
+engineered and evaluated on codec workloads. This comparison
+cannot establish fully automatic discovery or generalization
+to unseen workloads.
+
+### Measurements
+
+Time ratios below one favor Fiat's integrated build. Use the
+individual rounds for intervals, inputs and exclusions.
+
+| Experiment | Comparison | Ratio |
+| --- | --- | ---: |
+| R217 Zstd round trip | R216 / R130 | 0.8436 |
+| R217 LZ4 round trip | R216 / R130 | 0.9806 |
+| R217 zlib round trip | R216 / R130 | 0.9741 |
+| R217 Zstd round trip | R216 / R207 | 0.9925 |
+| R217 function bytes | 855,190 / 985,734 | 0.8676 |
+| R219 process time | R216 / R130 | 0.9904 |
+| R218 Zstd 1.5.7 | R216 / Clang | 1.0801 |
+| R218 Zstd 1.6.0 | R216 / Clang | 1.0842 |
+
+R217 compares 38 translation units with BMI2 enabled on linked
+bitcode. The six pooled Zstd estimates all improve by over 10%.
+PDF at offset 32 is the exception among 24 placement medians.
+R222 repeats PDF with an archived baseline. Its pooled ratio
+is 0.8718, with offset 32 still above the threshold at 0.9063.
+R218 separately enables BMI2 during C compilation and matches
+entry addresses across compilers. The two experiments use
+different bitcode. Do not divide their ratios to infer a third
+comparison. The current build still emits about 39% more
+function bytes than Clang.
+
+The baseline x86-64 test without BMI2 in R208 saved 8.9% on
+four inputs. R211 saved 6.4% to 8.8% on the two earlier Zstd
+versions and over 10% on 1.6.0. Those two rounds used R207.
+The correctness results are finite differential checks and
+specific solver obligations. They are not a proof of the
+whole compiler.
+
+### Remaining work
+
+The R220 phase measurements on Source attribute larger
+relative gains to decompression than compression. Level 9
+compression at natural layout still takes 1.27 times Clang.
+R214 reduced dynamic instructions but slowed the workload.
+R221 isolated much of that slowdown with a scan destination
+experiment. A profitable follow-up would test choosing an
+already available destination at allocation time without
+inserting a reset before every scan.

@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-21. [R223 Summarize the native codec comparison](benchmarks/meaning/README.md#r223-summarize-the-native-codec-comparison) (#150). Keep the combined path opt-in. It clears the six-input aggregate performance and compilation targets, but baseline x86-64, earlier upstream versions and individual placements give different results.
+
 - 2026-12-21. [R222 Reproduce the original baseline at every placement](benchmarks/meaning/README.md#r222-reproduce-the-original-baseline-at-every-placement) (#150). Verify the baseline by replaying the actual object offsets. Agreement on summed code size or the compressed output alone would miss a change in scheduling or internal branch layout.
 
 - 2026-12-21. [R221 Isolate an old destination dependency in bit scans](benchmarks/meaning/README.md#r221-isolate-an-old-destination-dependency-in-bit-scans) (#150). The previous physical destination can affect execution even when its value cannot change the defined output. Compare a zeroing instruction with identical space reserved for a NOP.
