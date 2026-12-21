@@ -13171,3 +13171,55 @@ sources. Both reproduce the four directly targeted objects
 at natural layout. The normal tool also reproduces the R130
 fixture compiled by R205. The LLVM object and quick checks
 passed locally.
+
+## R208 Repeat on the baseline x86 feature set
+
+Use R126 bitcode before R130's feature annotation. Verify
+that R130 emits its archived object for that fixture. All three
+builds report zero bit shifts selected by the BMI2 matcher.
+The latest compiler reports 289 temporary ranges and 20
+direct pointer choices. The R205 placement binary in natural
+mode and the R207 compiler produce the same ELF. Repeat the
+R171 comparison with 96 rounds and seed 208, checking 291
+outputs including warm-ups.
+
+| Compiler | Median ms | Paired time / R130 | Function bytes |
+| --- | ---: | ---: | ---: |
+| R130 | 389.77 | 1 | 998,432 |
+| R154 | 399.85 | 1.0228 [1.0045, 1.0341] | 962,821 |
+| R207 | 407.41 | 1.0397 [1.0078, 1.0719] | 957,987 |
+
+Use R190 options and 48 trials per placement with seeds 208,
+1208, 2208 and 3208. The first two ratios compare matched
+entry addresses. Clang runs at its natural layout on the same
+baseline bitcode.
+
+| Zstd | R207 / R130 | R207 / R154 | R207 / Clang |
+| --- | ---: | ---: | ---: |
+| Periodic | 0.8727 [0.8514, 0.8910] | 0.9789 [0.9542, 1.0000] | 1.2279 [1.1825, 1.2613] |
+| Source | 0.9329 [0.9205, 0.9446] | 0.9969 [0.9873, 1.0087] | 1.1176 [1.0866, 1.1450] |
+| Code | 0.9274 [0.9193, 0.9325] | 0.9804 [0.9740, 0.9857] | 1.1450 [1.1381, 1.1534] |
+| PDF | 0.9114 [0.9003, 0.9220] | 0.9509 [0.9424, 0.9597] | 1.1072 [1.0935, 1.1253] |
+
+The geometric means across inputs are 0.9108, 0.9766, 1.1484, respectively.
+
+| R207 / R130 | 0 | 16 | 32 | 48 |
+| --- | ---: | ---: | ---: | ---: |
+| Periodic | 0.8630 | 0.8863 | 0.8852 | 0.8565 |
+| Source | 0.9315 | 0.9327 | 0.9295 | 0.9379 |
+| Code | 0.9277 | 0.9408 | 0.9262 | 0.9152 |
+| PDF | 0.8963 | 0.9032 | 0.9346 | 0.9118 |
+
+| R207 / R130 | LZ4 | zlib |
+| --- | ---: | ---: |
+| Periodic | 0.9702 [0.9540, 0.9922] | 0.9736 [0.9515, 0.9968] |
+| Source | 0.9775 [0.9625, 0.9958] | 1.0059 [0.9819, 1.0195] |
+| Code | 0.9721 [0.9658, 0.9836] | 1.0092 [0.9998, 1.0149] |
+| PDF | 0.9961 [0.9803, 1.0096] | 0.9832 [0.9730, 0.9952] |
+The baseline build saves 8.9% on geometric mean. Only Periodic
+clears the 10% target across its four placements. The baseline
+feature set still benefits from allocation and scalar selection,
+but R206's gains do not transfer in full. The 3.97% paired
+compile penalty has an upper endpoint of 7.19%. These are runs
+on the same CPU with different feature permissions. They cannot
+predict the exact result on an older microarchitecture.

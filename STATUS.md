@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R208 Repeat on the baseline x86 feature set](benchmarks/meaning/README.md#r208-repeat-on-the-baseline-x86-feature-set)
+(#150) measures the R207 changes on the unmodified R126 x86-64 module without BMI2. This isolates improvements available without the newer shift and extraction instructions.
+
 [R207 Sequence floating point and wide comparison lowering](benchmarks/meaning/README.md#r207-sequence-floating-point-and-wide-comparison-lowering)
 (#150) fixes further host-dependent construction order and checks byte-for-byte compiler agreement on both SQLite modules, the R130 fixture and four independently built codec inputs.
 
