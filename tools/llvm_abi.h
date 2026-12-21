@@ -517,8 +517,9 @@ void splitCopies(Function &f) {
       auto id = c->getIntrinsicID();
       if (id == Intrinsic::abs) {
         auto *arg = input(0);
-        return lanes[i][j] = b.CreateSelect(b.CreateICmpSLT(arg, ConstantInt::get(elem, 0)),
-                                            b.CreateNeg(arg), arg);
+        auto *neg = b.CreateNeg(arg);
+        auto *negative = b.CreateICmpSLT(arg, ConstantInt::get(elem, 0));
+        return lanes[i][j] = b.CreateSelect(negative, neg, arg);
       }
       if ((id == Intrinsic::sadd_sat || id == Intrinsic::ssub_sat || id == Intrinsic::uadd_sat) &&
           (size == 8 || size == 16)) {
@@ -536,8 +537,11 @@ void splitCopies(Function &f) {
       if (id == Intrinsic::usub_sat) {
         auto *left = input(0);
         auto *right = input(1);
-        return lanes[i][j] = b.CreateSelect(b.CreateICmpULT(left, right),
-                                            ConstantInt::get(elem, 0), b.CreateSub(left, right));
+        // IRBuilder calls append in evaluation order. Put the comparison
+        // next to the select regardless of the host C++ compiler.
+        auto *diff = b.CreateSub(left, right);
+        auto *below = b.CreateICmpULT(left, right);
+        return lanes[i][j] = b.CreateSelect(below, ConstantInt::get(elem, 0), diff);
       }
       require(id == Intrinsic::smin || id == Intrinsic::smax ||
                   id == Intrinsic::umin || id == Intrinsic::umax,

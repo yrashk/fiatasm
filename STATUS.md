@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R205 Make vector fallback construction order explicit](benchmarks/meaning/README.md#r205-make-vector-fallback-construction-order-explicit)
+(#150) finds two host-dependent orders in vector scalarization. Explicitly sequencing the operations makes optimized GCC and Clang agree on all four directly targeted codec inputs.
+
 [R204 Match Clang and Fiat function entry addresses](benchmarks/meaning/README.md#r204-match-clang-and-fiat-function-entry-addresses)
 (#150) adds an x86-64 benchmark that checks the exact linked address and size of every function for both compilers. It compares native performance on directly targeted BMI2 bitcode.
 

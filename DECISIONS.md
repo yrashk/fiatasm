@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-21. [R205 Make vector fallback construction order explicit](benchmarks/meaning/README.md#r205-make-vector-fallback-construction-order-explicit) (#150). Do not let C++ function argument evaluation order choose the lowering schedule. Compute the arithmetic value first so the predicate can remain adjacent to the select.
+
 - 2026-12-21. [R204 Match Clang and Fiat function entry addresses](benchmarks/meaning/README.md#r204-match-clang-and-fiat-function-entry-addresses) (#150). Use identical entry locations across compilers and retain the alignment constraints in the Clang object. This controls placement of the functions while leaving instruction choices, internal layout and code size visible.
 
 - 2026-12-21. [R203 Return flat pointer pairs and expand larger lane masks](benchmarks/meaning/README.md#r203-return-flat-pointer-pairs-and-expand-larger-lane-masks) (#150). Keep the two-lane return convention narrow. A 64-bit flat pointer occupies the same register class as an integer here. Increasing a fixed scalarization bound does not change the set of supported vector operators.

@@ -13032,3 +13032,36 @@ These are comparisons inside each build. They cannot rank the
 absolute run times of different frontend choices. The direct O2
 Fiat bodies are 53.5% larger than Clang's. Code footprint
 remains a separate problem even near time parity.
+
+## R205 Make vector fallback construction order explicit
+
+Build R203 with GCC at `-O0` using AddressSanitizer, UBSan,
+`-D_GLIBCXX_ASSERTIONS` and `-fno-sanitize-recover=all`. Use
+the same LLVM 23 libraries as the optimized Clang build. Code
+generation completed without diagnostics on the R203 modules and
+both SQLite modules. Compare the resulting relocatable objects.
+
+On the direct `-O2 -mbmi2` input, 6 of 641 function bodies
+differed. The compiler reported 449 flag selects in the Clang
+build and 509 in the GCC build. A select constructor had two
+calls that each inserted an instruction. C++ lets either call
+run first. Putting the subtraction before the comparison in
+unsigned saturating subtraction eliminated five differences.
+The remaining function, ZSTD_splitBlock, had six absolute-value
+operations on two-lane vectors. Constructing the negation before
+the comparison removed the remaining difference.
+
+| Frontend | Differing bodies initially | After subtraction | After both |
+| --- | ---: | ---: | ---: |
+| -O1 | 0 | 0 | 0 |
+| -O2 | 6 | 1 | 0 |
+| -O3 | 6 | 1 | 0 |
+| -Os | 3 | 1 | 0 |
+
+An optimized GCC build of the revised source agreed with Clang
+on all four complete objects and the original R130 bitcode.
+The order change did not settle the separate SQLite differences.
+
+The LLVM 23 integrated builds reproduced the four directly
+targeted objects. The R130 fixture also matched the revised
+compiler. The LLVM object and quick checks passed.
