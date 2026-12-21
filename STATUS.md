@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R211 Measure native performance on three other releases](benchmarks/meaning/README.md#r211-measure-native-performance-on-three-other-releases)
+(#150) tests whether the Zstd result transfers to upstream versions 1.4.8, 1.5.4 and 1.6.0 without changing the compiler.
+
 [R210 Check three other Zstd releases](benchmarks/meaning/README.md#r210-check-three-other-zstd-releases)
 (#150) checks 13,500 frames from the candidate across Zstd 1.4.8, 1.5.4 and 1.6.0. The candidate compiled every module in the three feature configurations.
 

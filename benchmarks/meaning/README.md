@@ -13293,3 +13293,50 @@ BZHI intrinsic. Their seven other builds each passed, for
 Retain Feature for matched comparisons with R130. The older
 releases exercise the short register reservations without any
 of the inline pointer choices.
+
+## R211 Measure native performance on three other releases
+
+Use the Feature modules from R210 and the same three compilers
+as R208. Use the R132 harness with headers from the corresponding
+release. Verify each natural object against its R210 build.
+Measure Source and Code in that order on 1.6.0, 1.5.4 and
+1.4.8, starting at seed 211 and adding 1,000 for each run.
+Use 40 trials at each placement. As in R206, the two Fiat
+comparisons match entry addresses. Clang uses its natural layout.
+Intervals use the paired bootstrap.
+
+| Release and payload | R207 / R130 | R207 / R154 | R207 / Clang |
+| --- | ---: | ---: | ---: |
+| 1.6.0-Source | 0.8812 [0.8720, 0.8902] | 0.9665 [0.9567, 0.9779] | 1.0802 [1.0490, 1.0893] |
+| 1.6.0-Code | 0.8732 [0.8649, 0.8806] | 0.9510 [0.9444, 0.9591] | 1.1049 [1.0853, 1.1222] |
+| 1.5.4-Source | 0.9125 [0.9020, 0.9200] | 0.9865 [0.9782, 0.9989] | 1.0811 [1.0617, 1.1047] |
+| 1.5.4-Code | 0.9259 [0.9151, 0.9367] | 0.9920 [0.9810, 1.0015] | 1.1138 [1.0859, 1.1311] |
+| 1.4.8-Source | 0.9266 [0.9193, 0.9348] | 0.9907 [0.9812, 1.0000] | 1.0662 [1.0495, 1.1045] |
+| 1.4.8-Code | 0.9358 [0.9237, 0.9442] | 0.9959 [0.9884, 1.0067] | 1.1027 [1.0735, 1.1258] |
+
+The geometric mean ratios across six runs by column are 0.9089, 0.9803, 1.0914, respectively.
+
+| R207 / R130 | 0 | 16 | 32 | 48 |
+| --- | ---: | ---: | ---: | ---: |
+| 1.6.0-Source | 0.8850 | 0.8762 | 0.8780 | 0.8857 |
+| 1.6.0-Code | 0.8910 | 0.8676 | 0.8829 | 0.8517 |
+| 1.5.4-Source | 0.9134 | 0.9152 | 0.9095 | 0.9118 |
+| 1.5.4-Code | 0.9339 | 0.9084 | 0.9312 | 0.9303 |
+| 1.4.8-Source | 0.9371 | 0.9319 | 0.9131 | 0.9245 |
+| 1.4.8-Code | 0.9298 | 0.9307 | 0.9322 | 0.9506 |
+
+| R207 / R130 | LZ4 | zlib |
+| --- | ---: | ---: |
+| 1.6.0-Source | 0.9971 [0.9869, 1.0051] | 0.9959 [0.9811, 1.0059] |
+| 1.6.0-Code | 0.9610 [0.9474, 0.9739] | 1.0166 [1.0061, 1.0241] |
+| 1.5.4-Source | 0.9916 [0.9732, 1.0083] | 1.0003 [0.9883, 1.0157] |
+| 1.5.4-Code | 0.9782 [0.9684, 0.9889] | 1.0167 [1.0071, 1.0300] |
+| 1.4.8-Source | 0.9996 [0.9905, 1.0120] | 0.9886 [0.9770, 1.0041] |
+| 1.4.8-Code | 0.9936 [0.9789, 1.0104] | 1.0142 [1.0018, 1.0207] |
+
+The 1.6.0 runs save more than 10% at every tested offset on
+both inputs. The two older releases save 6.4% to 8.8% on the
+pooled estimates. Neither older release uses direct pointer
+selection, but the release comparison also changes the source
+and layout. It does not isolate that optimization. On all three
+versions zlib on Code regresses between 1.4% and 1.7%.
