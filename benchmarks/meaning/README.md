@@ -13126,3 +13126,48 @@ largest observed slowdown for another codec is 1.46% on zlib
 with Code. R205 has a 4.08% median paired compilation penalty.
 Its upper endpoint of 5.82% leaves some uncertainty about the
 5% budget. R199 falls inside the budget on this repeat.
+
+## R207 Sequence floating point and wide comparison lowering
+
+The R205 vector fixes left 27 function bodies differing between
+optimized GCC and Clang builds in each of the two x86-64 SQLite
+modules. For example, the two expansions of an ordered FP test
+could compare the first operand with itself before or after the
+other comparison. That changed which results were available for
+fusion and which operands were still resident.
+
+Evaluate the first operand explicitly for ordered FP comparison
+pairs, the right shift and sticky bit in unsigned conversion, the
+two halves of a wide equality and the two sign extensions for
+saturating subtraction. This preserves the previous Clang order.
+Do not relax any FP semantics.
+
+Build the compiler at `-O2` with each host compiler and the same
+LLVM 23 reader. Use all five R190 options. Compare the entire
+relocatable ELF for each of the following inputs.
+
+* Both R70 SQLite modules (1,480 functions each).
+* R130's BMI2-enabled 38-module input.
+* All four R203 inputs from Clang with `-mbmi2`.
+
+All seven pairs matched byte for byte. Both SQLite programs
+matched the reference output. On the four directly targeted
+builds, all 6,000 R195 frame comparisons passed. This is a
+cross-build regression check, not a guarantee about every version
+of the host standard library or LLVM.
+
+For a cross-target check, build the six CoreMark and seven bzip2
+modules from the existing benchmark drivers with scalar Clang
+`-O2` on each of x86-64, AArch64 and RV64. Enable `-mbmi2` and
+the full R190 option sequence on x86-64 only. All 39 objects
+matched across compiler hosts. The CoreMark CRCs for both seed
+sets at 1,000 iterations matched Clang, and the three supplied
+bzip2 streams matched byte for byte on each target. The short
+CoreMark run checks results only. Use native x86-64 and QEMU
+user mode for the other two targets.
+
+Rebuild the normal and placement tools from the integrated
+sources. Both reproduce the four directly targeted objects
+at natural layout. The normal tool also reproduces the R130
+fixture compiled by R205. The LLVM object and quick checks
+passed locally.

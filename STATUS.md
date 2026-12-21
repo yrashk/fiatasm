@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R207 Sequence floating point and wide comparison lowering](benchmarks/meaning/README.md#r207-sequence-floating-point-and-wide-comparison-lowering)
+(#150) fixes further host-dependent construction order and checks byte-for-byte compiler agreement on both SQLite modules, the R130 fixture and four independently built codec inputs.
+
 [R206 Repeat the integrated compiler comparison](benchmarks/meaning/README.md#r206-repeat-the-integrated-compiler-comparison)
 (#150) compares the full R205 object to R130, R154 and R199 across six native codec inputs and 160 rounds of compilation.
 

@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-21. [R207 Sequence floating point and wide comparison lowering](benchmarks/meaning/README.md#r207-sequence-floating-point-and-wide-comparison-lowering) (#150). Use separate statements for IR builders with insertion side effects. Ordered inputs in the instruction semantics do not specify the order in which C++ evaluates constructor arguments.
+
 - 2026-12-21. [R206 Repeat the integrated compiler comparison](benchmarks/meaning/README.md#r206-repeat-the-integrated-compiler-comparison) (#150). Validate the object that follows the host sequencing changes independently. Better reuse of flags can change branch encodings, spill choices and instruction alignment for the same input IR.
 
 - 2026-12-21. [R205 Make vector fallback construction order explicit](benchmarks/meaning/README.md#r205-make-vector-fallback-construction-order-explicit) (#150). Do not let C++ function argument evaluation order choose the lowering schedule. Compute the arithmetic value first so the predicate can remain adjacent to the select.

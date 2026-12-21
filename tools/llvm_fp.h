@@ -173,12 +173,16 @@ void expandScalars(Function &f) {
       case CmpInst::FCMP_OGE:
         result = b.CreateFCmpOLE(u, v);
         break;
-      case CmpInst::FCMP_ONE:
-        result = b.CreateOr(b.CreateFCmpOLT(v, u), b.CreateFCmpOLT(u, v));
+      case CmpInst::FCMP_ONE: {
+        auto *first = b.CreateFCmpOLT(v, u);
+        result = b.CreateOr(first, b.CreateFCmpOLT(u, v));
         break;
-      case CmpInst::FCMP_ORD:
-        result = b.CreateAnd(b.CreateFCmpOEQ(v, v), b.CreateFCmpOEQ(u, u));
+      }
+      case CmpInst::FCMP_ORD: {
+        auto *first = b.CreateFCmpOEQ(v, v);
+        result = b.CreateAnd(first, b.CreateFCmpOEQ(u, u));
         break;
+      }
       default:
         throw std::runtime_error("unsupported fcmp");
       }
@@ -188,7 +192,8 @@ void expandScalars(Function &f) {
       v = b.CreateZExt(v, b.getInt64Ty());
       auto *high = b.CreateICmpSLT(v, b.getInt64(0));
       // Shift right with a sticky low bit before signed conversion.
-      auto *half = b.CreateOr(b.CreateLShr(v, 1), b.CreateAnd(v, 1));
+      auto *shifted = b.CreateLShr(v, 1);
+      auto *half = b.CreateOr(shifted, b.CreateAnd(v, 1));
       auto *d = b.CreateSIToFP(b.CreateSelect(high, half, v), t);
       result = b.CreateSelect(high, b.CreateFAdd(d, d), d);
     } else if (isa<FPToUIInst>(i)) {
@@ -216,7 +221,8 @@ void expandScalars(Function &f) {
       auto *u = i->getOperand(1);
       auto [lo, hi] = halves(v);
       auto [lo2, hi2] = halves(u);
-      result = b.CreateAnd(b.CreateICmpEQ(lo, lo2), b.CreateICmpEQ(hi, hi2));
+      auto *sameLow = b.CreateICmpEQ(lo, lo2);
+      result = b.CreateAnd(sameLow, b.CreateICmpEQ(hi, hi2));
       if (cmp->getPredicate() == CmpInst::ICMP_NE)
         result = b.CreateNot(result);
       i->dropAllReferences();
@@ -231,8 +237,8 @@ void expandScalars(Function &f) {
     } else if (auto *c = dyn_cast<CallInst>(i);
                c && c->getIntrinsicID() == Intrinsic::ssub_sat) {
       require(t->isIntegerTy(32), "expected i32 saturation");
-      auto *d = b.CreateSub(b.CreateSExt(v, b.getInt64Ty()),
-                            b.CreateSExt(i->getOperand(1), b.getInt64Ty()));
+      auto *left = b.CreateSExt(v, b.getInt64Ty());
+      auto *d = b.CreateSub(left, b.CreateSExt(i->getOperand(1), b.getInt64Ty()));
       auto *lo = b.getInt64(INT32_MIN), *hi = b.getInt64(INT32_MAX);
       d = b.CreateSelect(b.CreateICmpSLT(d, lo), lo, d);
       result = b.CreateTrunc(b.CreateSelect(b.CreateICmpSGT(d, hi), hi, d), t);
