@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R196 Compare compression strategies at fixed input](benchmarks/meaning/README.md#r196-compare-compression-strategies-at-fixed-input)
+(#150) adds a Zstd level option to the codec driver and measures the R192 changes on four compression levels of the same source sample.
+
 [R195 Cross check compression levels and block boundaries](benchmarks/meaning/README.md#r195-cross-check-compression-levels-and-block-boundaries)
 (#150) adds a native Zstd differential driver covering 25 levels and ten sizes per input. Five Fiat variants agree with Clang on 7,500 compressed streams and decompressions.
 

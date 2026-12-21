@@ -12,7 +12,7 @@ FLAGS = [["--no-scan"], ["--vector-only"], [], ["--vector-blocks"]]
 
 
 def measure(root, bc, include, seed, bitstream=False, allocation=False,
-            variants=None, corpus=None, split=False, trials=24, previous=None):
+            variants=None, corpus=None, split=False, trials=24, previous=None, zstd_level=3):
     modes = [[], ["--bit-shifts"], ["--bit-fields"], ["--bit-priority"]] if bitstream else FLAGS
     if allocation:
         modes = [[], ["--bit-fields"], ["--bit-priority"], ["--bitstream"]]
@@ -27,7 +27,7 @@ def measure(root, bc, include, seed, bitstream=False, allocation=False,
     if payload is not None and len(payload) != 262144:
         raise ValueError("expected a 256 KiB corpus")
     root.mkdir(exist_ok=True, parents=True)
-    link = ["clang", "-O2", "-static", "-fuse-ld=lld", "-DPAIR_CODECS", "-DSLIDE_WINDOW",
+    link = ["clang", "-O2", "-static", "-fuse-ld=lld", "-DPAIR_CODECS", f"-DFIAT_BENCH_ZSTD_LEVEL={zstd_level}", "-DSLIDE_WINDOW",
             *["-I"+str(path) for path in include], "benchmarks/meaning/codec.c"]
     if payload is not None:
         link.insert(1, "-DCODEC_STDIN")
@@ -136,9 +136,10 @@ if __name__ == "__main__":
     parser.add_argument("--previous", type=Path, help="saved llvm-placement for @previous variants")
     parser.add_argument("--input", type=Path, help="exactly 256 KiB to replace the periodic input")
     parser.add_argument("--phases", action="store_true", help="measure encoding and decoding separately")
+    parser.add_argument("--zstd-level", type=int, default=3, help="compression level for all Zstd runs")
     parser.add_argument("--trials", type=int, default=24)
     args = parser.parse_args()
     if args.trials <= 0 or args.trials % 2:
         parser.error("--trials requires a positive even count")
     measure(args.root, args.bc, args.include, args.seed, args.bitstream, args.allocation,
-            args.variant, args.input, args.phases, args.trials, args.previous)
+            args.variant, args.input, args.phases, args.trials, args.previous, args.zstd_level)

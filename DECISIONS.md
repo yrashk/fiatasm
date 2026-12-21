@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-21. [R196 Compare compression strategies at fixed input](benchmarks/meaning/README.md#r196-compare-compression-strategies-at-fixed-input) (#150). Change the compression level in the driver alone. The linked backend objects stay identical. Each level can shift work between different match finders, entropy coding and decoding.
+
 - 2026-12-21. [R195 Cross check compression levels and block boundaries](benchmarks/meaning/README.md#r195-cross-check-compression-levels-and-block-boundaries) (#150). Include sizes either side of the 128 KiB Zstd block boundary and compare actual frame bytes. A successful decode alone cannot establish that the compressor made the same choices.
 
 - 2026-12-21. [R194 Measure register barriers for inline alignment](benchmarks/meaning/README.md#r194-measure-register-barriers-for-inline-alignment) (#150). Preserve side effects and placement even for a template with no register clobbers. A smaller object can still run more instructions if a register crosses a different loop edge.

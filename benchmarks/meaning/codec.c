@@ -4,6 +4,9 @@
 #include "zlib.h"
 #ifdef PAIR_CODECS
 #include "zstd.h"
+#ifndef FIAT_BENCH_ZSTD_LEVEL
+#define FIAT_BENCH_ZSTD_LEVEL 3
+#endif
 enum { codecs = 3 };
 #else
 enum { codecs = 2 };
@@ -25,7 +28,7 @@ static void roundtrip(int z, int n, int record) {
   unsigned long length = sizeof compressed, out = sizeof restored;
 #ifdef PAIR_CODECS
   if (z == 2) {
-    length = ZSTD_compress(compressed, sizeof compressed, input, n, 3);
+    length = ZSTD_compress(compressed, sizeof compressed, input, n, FIAT_BENCH_ZSTD_LEVEL);
     if (ZSTD_isError(length) ||
         ZSTD_decompress(restored, N, compressed, length) != (size_t)n)
       abort();
@@ -60,7 +63,7 @@ static void phases(int z, int repeats) {
   for (int i = 0; i < repeats; ++i) {
 #ifdef PAIR_CODECS
     if (z == 2) {
-      length = ZSTD_compress(compressed, sizeof compressed, input, N, 3);
+      length = ZSTD_compress(compressed, sizeof compressed, input, N, FIAT_BENCH_ZSTD_LEVEL);
       if (ZSTD_isError(length))
         abort();
     } else

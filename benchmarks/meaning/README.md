@@ -12655,3 +12655,38 @@ flexible operands and the R194 alignment extension of the latter.
 All 1,500 frames per candidate matched the reference. This checks
 the same bitcode at additional run-time parameter settings. It
 does not establish safety for arbitrary programs or other targets.
+
+## R196 Compare compression strategies at fixed input
+
+Use the R132 source input and R130 bitcode with the R192
+variants. The optional `--zstd-level` argument of
+[vector_blocks.py](vector_blocks.py) sets the compression
+level in both the round trip and separate phase measurements.
+The default remains 3. Check the compressed and restored data
+before timing. Warm up each codec before its measured batch.
+
+Use 24 paired trials at each placement and level, with seeds
+1196, 3196, 5196 and 9196. The table gives matched Zstd
+round trip time relative to R130 with paired 95% intervals.
+Align adds R194's removal of allocation barriers for empty
+templates, NOPs and alignment directives to Joint.
+
+| Build | Function bytes | Level 1 | Level 3 | Level 5 | Level 9 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| R154 | 950,090 | 0.9062 [0.8914, 0.9248] | 0.8858 [0.8701, 0.9014] | 0.8944 [0.8742, 0.9093] | 0.8553 [0.8494, 0.8638] |
+| R190 | 943,148 | 0.8998 [0.8729, 0.9165] | 0.8796 [0.8664, 0.8928] | 0.9001 [0.8828, 0.9188] | 0.8551 [0.8388, 0.8646] |
+| Joint | 942,886 | 0.8876 [0.8771, 0.8975] | 0.8693 [0.8542, 0.8864] | 0.8894 [0.8697, 0.9043] | 0.8561 [0.8479, 0.8656] |
+| Align | 941,496 | 0.8614 [0.8522, 0.8738] | 0.8688 [0.8575, 0.8830] | 0.8955 [0.8793, 0.9098] | 0.8533 [0.8419, 0.8605] |
+
+Joint takes 0.8755 times R130 by geometric mean. Its level 5
+interval still permits a gain slightly below 10%. Directly
+pairing Joint with Align gives 1.0312 [1.0145, 1.0487] at
+level 1. The other three intervals include one. Keep the
+extra barrier changes experimental.
+
+At natural layout, Joint / Clang grows from 1.0348 and 1.0416
+at levels 1 and 3 to 1.1783 and 1.2519 at 5 and 9. Most of
+the improvement over R130 at the higher levels is already
+present in R154. At level 9, Joint / R154 is 0.9949
+[0.9784, 1.0056]. The higher compression settings remain a
+useful test of work outside the level 3 hot paths.
