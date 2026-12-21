@@ -12965,3 +12965,70 @@ reproduces the R199 object.
 Both LLVM 23 integrated compilers matched the four directly
 targeted objects. The full local LLVM object check and quick
 check passed.
+
+## R204 Match Clang and Fiat function entry addresses
+
+[matched.py](matched.py) emits the R203 builds from the same
+linked bitcode as Clang 23. Pass `-O2 -Xclang -disable-llvm-passes`
+to Clang's backend and keep its functions in separate sections.
+Read their alignment and sizes from the object. Reserve enough
+space for the larger body and use a linker script to put both
+versions at the same address. Verify every function entry and
+length in both static executables. Reject any change to the
+unlinked Fiat bodies. Use 0, 16, 32 and 48 byte offsets,
+rounding down to preserve alignments greater than 16.
+The padding can change distances relative to normal linking.
+
+Use the R203 O2 build for all six R190 inputs. Repeat with O3,
+O1 and Os frontend optimization for the first three inputs.
+The backend settings stay fixed. Check all eight linked
+executables on each input before timing. Run 48 comparisons
+per placement on one CPU. Randomize placement and candidate
+order, reversing both the next trial. Compute paired 95%
+intervals as in R132. Lower ratios favor Fiat.
+
+```sh
+taskset -c 3 python3 benchmarks/meaning/matched.py out all.bc \
+  "$LZ4/lib" "$ZLIB" "$z/lib" --trials 48 --seed 204 \
+  --input periodic --input source --input sqlite \
+  --input pdf --input dvi --input code
+```
+
+The seeds for the four frontend settings are 204, 1204, 2204
+and 3204 plus the zero-based input index. The compilation
+column gives a single cold backend invocation per compiler in
+milliseconds, excluding linking. Use it only for scale.
+
+| Frontend | Functions | Overaligned | Function bytes Fiat / Clang | Cold ms Fiat / Clang |
+| --- | ---: | ---: | ---: | ---: |
+| O2 | 641 | 29 | 942,864 / 614,234 | 490.8 / 5988.3 |
+| O3 | 634 | 29 | 1,004,645 / 663,364 | 412.3 / 5722.3 |
+| O1 | 643 | 29 | 769,186 / 553,879 | 325.8 / 4575.4 |
+| Os | 682 | 29 | 675,805 / 477,558 | 375.9 / 4635.9 |
+
+| Frontend | Input | Zstd Fiat / Clang | LZ4 | zlib |
+| --- | --- | ---: | ---: | ---: |
+| O2 | Periodic | 1.1302 [1.1026, 1.1551] | 1.0545 | 1.0332 |
+| O2 | Source | 1.0781 [1.0679, 1.0883] | 1.1049 | 1.0851 |
+| O2 | SQLite | 1.0839 [1.0685, 1.0935] | 1.0831 | 1.0939 |
+| O2 | PDF | 1.1217 [1.0990, 1.1512] | 1.1455 | 1.1748 |
+| O2 | DVI | 1.0864 [1.0710, 1.1033] | 1.1044 | 1.1080 |
+| O2 | Code | 1.0968 [1.0831, 1.1147] | 1.1246 | 1.1062 |
+| O3 | Periodic | 1.1229 [1.1016, 1.1378] | 1.0618 | 1.0387 |
+| O3 | Source | 1.0824 [1.0695, 1.0993] | 1.0851 | 1.0978 |
+| O3 | SQLite | 1.0847 [1.0696, 1.0953] | 1.1001 | 1.0799 |
+| O1 | Periodic | 1.3555 [1.3167, 1.3801] | 1.0926 | 1.0366 |
+| O1 | Source | 1.1829 [1.1763, 1.1928] | 1.1387 | 1.0671 |
+| O1 | SQLite | 1.1925 [1.1714, 1.2092] | 1.1241 | 1.0631 |
+| Os | Periodic | 1.1637 [1.1470, 1.1804] | 1.0171 | 1.0173 |
+| Os | Source | 1.1014 [1.0787, 1.1208] | 1.0780 | 1.0478 |
+| Os | SQLite | 1.0832 [1.0646, 1.0972] | 1.0846 | 1.0608 |
+
+Across the six O2 inputs the time ratios to Clang by geometric
+mean are 1.0993 for Zstd, 1.1025 for LZ4 and 1.0994 for zlib.
+On the common first three inputs, Zstd ratios are 1.0972 with
+O2, 1.0965 with O3, 1.2412 with O1 and 1.1156 with Os.
+These are comparisons inside each build. They cannot rank the
+absolute run times of different frontend choices. The direct O2
+Fiat bodies are 53.5% larger than Clang's. Code footprint
+remains a separate problem even near time parity.

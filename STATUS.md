@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R204 Match Clang and Fiat function entry addresses](benchmarks/meaning/README.md#r204-match-clang-and-fiat-function-entry-addresses)
+(#150) adds an x86-64 benchmark that checks the exact linked address and size of every function for both compilers. It compares native performance on directly targeted BMI2 bitcode.
+
 [R203 Return flat pointer pairs and expand larger lane masks](benchmarks/meaning/README.md#r203-return-flat-pointer-pairs-and-expand-larger-lane-masks)
 (#150) supports x86-64 pointer and length results plus scalar fallback for up to 64 fixed lanes. All four directly targeted Zstd builds passed 6,000 frame checks in total.
 
