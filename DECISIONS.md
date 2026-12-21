@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-21. [R226 Discover feature gated direct count forms](benchmarks/meaning/README.md#r226-discover-feature-gated-direct-count-forms) (#150). Use solver results to distinguish total operations from those valid only for nonzero inputs. Keep feature availability separate from equivalence. BMI2 alone does not promise BMI1 or LZCNT.
+
 - 2026-12-21. [R225 Establish the matched baseline for the parity run](benchmarks/meaning/README.md#r225-establish-the-matched-baseline-for-the-parity-run) (#150). Repeat the original control before attributing differences to selection. Preserve linked bitcode, compressor settings and CPU features within each comparison.
 
 - 2026-12-21. [R224 Measure dependencies on overwritten registers](benchmarks/meaning/README.md#r224-measure-dependencies-on-overwritten-registers) (#150). Separate architectural value dependence from timing. Use measured microarchitecture data only to rank legal choices. An instruction with the same latency and micro-op count can put a different edge on a recurrence.

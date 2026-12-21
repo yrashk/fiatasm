@@ -14045,3 +14045,37 @@ needs a paired comparison on the same run. LZ4 and zlib use
 the same code in both modules, so these are repeat measurements
 for those codecs. Count a win over Clang separately for each
 codec. Report natural layout as well as the controlled comparison.
+
+## R226 Discover feature gated direct count forms
+
+Run `python3 tools/llvm_count_forms.py` with the C probe and
+Z3 Python bindings available. For every two-register rule head
+with same-width operands, bind the accumulator and count
+registers. Compare its paths with the 32- and 64-bit leading
+zero, trailing zero and population counts. Compare the entire
+64-bit result, including the upper bits on word forms. The
+source's upper bits are arbitrary. Reject other register or
+memory writes, traps, missing paths and unresolved inputs.
+Arithmetic flags must be dead.
+
+Check the total domain first. On failure, repeat for nonzero
+inputs where LLVM permits a poison result at zero. Accept only
+UNSAT for the negated equivalence. A separate probe checks
+the encoding family over the 16 by 16 physical register matrix.
+This verifies byte construction against Fiat. The semantic
+proof uses the representative register pair.
+
+| Operation | Width | Form | Domain | Required LLVM feature |
+| --- | ---: | --- | --- | --- |
+| Leading zero count | 32, 64 | LZCNT | All | +lzcnt |
+| Trailing zero count | 32, 64 | TZCNT | All | +bmi |
+| Population count | 64 | POPCNT | All | +popcnt |
+| Trailing zero count | 64 | BSF | Nonzero | Baseline |
+
+All six matches have cost 3 and one micro-op. Emit only the
+five total feature-gated entries. The existing fallback already
+handles BSF for defined nonzero inputs. The generated table
+has no machine-specific timing measurements. R224 motivates
+testing the alternatives even where the static price ties.
+The R225 module only requests BMI2 among these extensions.
+Measure any broader target against its own control.

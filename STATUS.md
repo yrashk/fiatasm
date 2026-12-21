@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R226 Discover feature gated direct count forms](benchmarks/meaning/README.md#r226-discover-feature-gated-direct-count-forms)
+(#150) derives five total count implementations from x64 meanings. It checks the encodings of all 256 register pairs for each form, including high and identical registers.
+
 [R225 Establish the matched baseline for the parity run](benchmarks/meaning/README.md#r225-establish-the-matched-baseline-for-the-parity-run)
 (#150) rechecks R223 and Clang 23 with function entry addresses matched across compilers for two Zstd versions and six inputs.
 
