@@ -13065,3 +13065,64 @@ The order change did not settle the separate SQLite differences.
 The LLVM 23 integrated builds reproduced the four directly
 targeted objects. The R130 fixture also matched the revised
 compiler. The LLVM object and quick checks passed.
+
+## R206 Repeat the integrated compiler comparison
+
+Use R190's 38-file fixture and compiler options. R199 and
+R205 share the R193 register reservations and R199 direct
+selection. R203 emits the same object as R199 on this input.
+The R205 object includes the evaluation order changes.
+Compare cold compiler times using R171 with 160 rounds,
+seed 206, one warm-up per compiler and a pinned core. Verify
+every object, including all four warm-ups.
+
+| Compiler | Median ms | Paired time / R130 | Function bytes |
+| --- | ---: | ---: | ---: |
+| R130 | 385.63 | 1 | 985,734 |
+| R154 | 395.61 | 1.0276 [1.0148, 1.0429] | 950,090 |
+| R199 | 397.85 | 1.0340 [1.0180, 1.0465] | 942,886 |
+| R205 | 398.05 | 1.0408 [1.0286, 1.0582] | 942,383 |
+
+For native timing use the R132 method with 64 trials per
+placement and seeds 206 through 5206 in steps of 1,000.
+The first two comparisons below match function entries.
+The last compares natural layouts. R204 separately matches
+Clang's entry addresses on directly targeted frontend output.
+Intervals are paired 95% bootstrap estimates.
+
+| Zstd | R205 / R130 | R205 / R154 | R205 / Clang |
+| --- | ---: | ---: | ---: |
+| Periodic | 0.7765 [0.7628, 0.7883] | 0.9242 [0.9144, 0.9370] | 1.0816 [1.0523, 1.1087] |
+| Source | 0.8657 [0.8545, 0.8781] | 0.9716 [0.9587, 0.9874] | 1.0869 [1.0325, 1.1163] |
+| SQLite | 0.8631 [0.8591, 0.8689] | 0.9704 [0.9609, 0.9804] | 1.0842 [1.0730, 1.1014] |
+| Code | 0.8740 [0.8671, 0.8824] | 0.9590 [0.9498, 0.9660] | 1.1333 [1.0940, 1.1464] |
+| PDF | 0.8730 [0.8619, 0.8841] | 0.9219 [0.9029, 0.9363] | 1.1004 [1.0263, 1.1384] |
+| DVI | 0.8626 [0.8550, 0.8679] | 0.9604 [0.9514, 0.9689] | 1.0917 [1.0650, 1.1139] |
+
+The geometric means across inputs are 0.8518, 0.951, 1.0962, respectively.
+
+| R205 / R130 | 0 | 16 | 32 | 48 |
+| --- | ---: | ---: | ---: | ---: |
+| Periodic | 0.7664 | 0.7771 | 0.7883 | 0.7744 |
+| Source | 0.8787 | 0.8623 | 0.8615 | 0.8604 |
+| SQLite | 0.8575 | 0.8661 | 0.8591 | 0.8696 |
+| Code | 0.8591 | 0.8697 | 0.8815 | 0.8860 |
+| PDF | 0.8961 | 0.8741 | 0.8549 | 0.8673 |
+| DVI | 0.8507 | 0.8680 | 0.8547 | 0.8773 |
+
+| R205 / R130 | LZ4 | zlib |
+| --- | ---: | ---: |
+| Periodic | 0.9917 [0.9757, 1.0057] | 0.9788 [0.9606, 1.0049] |
+| Source | 0.9842 [0.9710, 0.9965] | 0.9892 [0.9742, 1.0067] |
+| SQLite | 0.9917 [0.9794, 1.0004] | 1.0052 [0.9964, 1.0137] |
+| Code | 0.9797 [0.9688, 0.9926] | 1.0146 [1.0051, 1.0256] |
+| PDF | 0.9776 [0.9596, 1.0012] | 0.9815 [0.9665, 0.9933] |
+| DVI | 0.9817 [0.9733, 0.9885] | 1.0026 [0.9954, 1.0121] |
+
+All 24 placement medians are below 0.90. Even the highest
+upper endpoint across the six pooled Zstd intervals is below
+0.89. R205 reduces Zstd time by 14.8% on geometric mean. The
+largest observed slowdown for another codec is 1.46% on zlib
+with Code. R205 has a 4.08% median paired compilation penalty.
+Its upper endpoint of 5.82% leaves some uncertainty about the
+5% budget. R199 falls inside the budget on this repeat.

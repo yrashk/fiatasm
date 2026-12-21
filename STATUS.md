@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R206 Repeat the integrated compiler comparison](benchmarks/meaning/README.md#r206-repeat-the-integrated-compiler-comparison)
+(#150) compares the full R205 object to R130, R154 and R199 across six native codec inputs and 160 rounds of compilation.
+
 [R205 Make vector fallback construction order explicit](benchmarks/meaning/README.md#r205-make-vector-fallback-construction-order-explicit)
 (#150) finds two host-dependent orders in vector scalarization. Explicitly sequencing the operations makes optimized GCC and Clang agree on all four directly targeted codec inputs.
 
