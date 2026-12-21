@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-21. [R192 Combine register choices with temporary ranges](benchmarks/meaning/README.md#r192-combine-register-choices-with-temporary-ranges) (#150). Use direct paired comparisons with the combined allocator. Savings from a change to a match finder and savings in the encoder can vary independently with input composition.
+
 - 2026-12-21. [R191 Identify the exact outputs of an inline register choice](benchmarks/meaning/README.md#r191-identify-the-exact-outputs-of-an-inline-register-choice) (#150). Only relax a barrier when the exact assembly contract has known effects. Keep a reservation for every fixed scratch register even when the value does not survive the template.
 
 - 2026-12-20. [R190 Measure temporary registers and word writes together](benchmarks/meaning/README.md#r190-measure-temporary-registers-and-word-writes-together) (#150). Measure the exact code that would ship. The temporary register policy and the simplified word writes affect the same instructions and can change each other's allocation and layout.

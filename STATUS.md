@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R192 Combine register choices with temporary ranges](benchmarks/meaning/README.md#r192-combine-register-choices-with-temporary-ranges)
+(#150) tests the interaction of register-only pointer selection, temporary register reservations and bitstream word results on four inputs.
+
 [R191 Identify the exact outputs of an inline register choice](benchmarks/meaning/README.md#r191-identify-the-exact-outputs-of-an-inline-register-choice)
 (#150) separates the effects of call barriers and fixed register assignment for one supported inline assembly operation. Removing both cuts 437,557 executed instructions on source.
 

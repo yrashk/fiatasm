@@ -12512,3 +12512,50 @@ runtime gain. Both and Late had the same source counts and size.
 Use Both for the combined experiment to avoid depending on the
 flag behavior of frame address materialization. Retain Late as
 a comparison.
+
+## R192 Combine register choices with temporary ranges
+
+Take R190 as the new baseline. Recheck that its object matches
+the experimental build. Joint adds R191 Both. Short adds the
+smaller projections from R179 to Joint. Late substitutes the
+delayed frame address version of R191 for Both. All cases use
+the same R130 bitcode and target features.
+
+One R132 source round trip ran 15,781,443 guest instructions with
+R190. Joint and Late each ran 15,343,542. In Joint the match
+finder accounted for the full reduction of 437,901, including a
+change from 1,950,832 to 1,500,911 stack operands. Short lowered
+the total to 15,317,020. In particular, its encoder dropped from
+3,282,504 to 3,203,103, while its decoder grew from 4,055,985
+to 4,108,925.
+
+Use the R132 native protocol with 56 trials per placement,
+seeds 192, 1192, 2192 and 3192. Compare Zstd round trips to
+R190. Brackets give placement-preserving paired 95% intervals.
+
+| Build | Function bytes | Periodic | Source | Code | DVI |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| R154 | 950,090 | 1.0333 [1.0193, 1.0457] | 1.0160 [1.0087, 1.0241] | 1.0158 [1.0068, 1.0264] | 1.0130 [1.0069, 1.0210] |
+| R190 | 943,148 | 1 | 1 | 1 | 1 |
+| Joint | 942,886 | 0.9619 [0.9452, 0.9726] | 0.9893 [0.9797, 0.9971] | 0.9742 [0.9668, 0.9838] | 0.9792 [0.9720, 0.9857] |
+| Short | 942,836 | 0.9615 [0.9449, 0.9759] | 0.9905 [0.9829, 0.9955] | 0.9740 [0.9664, 0.9831] | 0.9824 [0.9749, 0.9896] |
+| Late | 942,886 | 0.9544 [0.9419, 0.9656] | 0.9875 [0.9786, 0.9952] | 0.9759 [0.9645, 0.9818] | 0.9815 [0.9757, 0.9903] |
+
+Joint improves every comparison to R190. The extra machinery in
+Short and Late has no consistent advantage. Keep Joint for a clean
+compiler build and further checks. Its eight-build median cold
+times were 388, 368, 409 and 375 ms respectively. Use more
+repetitions to decide the compilation budget.
+
+| Input | Joint / R130 | Range across four placement medians | Natural Joint / Clang | LZ4 / R130 | zlib / R130 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Periodic | 0.7854 [0.7755, 0.7941] | 0.7754–0.8014 | 1.0940 | 0.9813 | 1.0054 |
+| Source | 0.8735 [0.8663, 0.8812] | 0.8675–0.8802 | 1.0661 | 0.9917 | 1.0065 |
+| Code | 0.8711 [0.8660, 0.8789] | 0.8590–0.8816 | 1.1251 | 0.9739 | 1.0127 |
+| DVI | 0.8583 [0.8495, 0.8654] | 0.8515–0.8671 | 1.0822 | 0.9739 | 1.0020 |
+
+The Zstd geometric means relative to R130, R190 and natural
+Clang are 0.8463, 0.9761 and 1.0917 respectively over these four
+inputs. Only the Fiat comparisons match function entry addresses.
+The zlib Code ratio has a 95% interval of [1.0019, 1.0255].
+The other three zlib intervals include one.
