@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R233 Delay residual addresses in loop-carried views](benchmarks/meaning/README.md#r233-delay-residual-addresses-in-loop-carried-views)
+(#150) moves both remaining address calculations off a frequent loop path. This reduces matched zlib time by 1.3% on the six-input mean.
+
 [R232 Check free scratch registers in the final code](benchmarks/meaning/README.md#r232-check-free-scratch-registers-in-the-final-code)
 (#150) looks for scratch registers unused throughout a closed loop in the final executable. One LZ4 loop contains two frequent reads of a single stack slot and a repeated wide immediate.
 

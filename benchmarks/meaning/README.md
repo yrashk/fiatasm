@@ -14367,3 +14367,61 @@ both a folded subtraction operand and a base reload, or cache
 the constant. Those alternatives compete for RAX. Compare
 them separately. The existing memory update experiment may
 already remove the histogram opportunity.
+
+## R233 Delay residual addresses in loop-carried views
+
+Use the same module, control, verification and isolated zlib
+timing as R231. Start the seed sequence at 234. Base is R231
+Base. Outer gives the first header load a private GEP and delays
+the remaining use of the outer GEP. Inner moves the original
+inner GEP. Both applies the two changes together. The movement
+test requires a non-phi use in the loop that dominates every
+other remaining use and caps fanout below 16. The operands
+remain available at the new instruction. No memory operation
+moves.
+
+The control's first probe reloads a base from RSP, computes
+an address, sign extends the evolving state, adds it to that
+address and compares a byte. Both emits one indexed memory
+comparison. It uses the carried base and the varying index.
+The next comparison folds displacement minus one. The original
+base is only reloaded if both comparisons succeed. The control
+takes 718 bytes for this function and Both takes 782.
+
+### Matched entry addresses
+
+| Input | Base | Outer | Inner | Both |
+| --- | ---: | ---: | ---: | ---: |
+| Source | 0.9942 [0.9814, 1.0086] | 0.9785 [0.9700, 0.9894] | 0.9844 [0.9723, 0.9973] | 0.9761 [0.9543, 0.9922] |
+| Code | 1.0187 [1.0029, 1.0286] | 0.9831 [0.9717, 0.9960] | 0.9988 [0.9798, 1.0126] | 0.9771 [0.9605, 0.9923] |
+| PDF | 1.0071 [0.9883, 1.0265] | 0.9982 [0.9871, 1.0090] | 1.0052 [0.9795, 1.0249] | 1.0079 [0.9926, 1.0213] |
+| Periodic | 1.0415 [1.0179, 1.0592] | 1.0157 [0.9992, 1.0341] | 1.0098 [0.9933, 1.0327] | 1.0123 [0.9869, 1.0407] |
+| DVI | 0.9998 [0.9872, 1.0154] | 0.9789 [0.9672, 0.9925] | 0.9819 [0.9671, 0.9903] | 0.9747 [0.9612, 0.9911] |
+| SQLite | 1.0036 [0.9862, 1.0173] | 0.9800 [0.9721, 0.9921] | 0.9768 [0.9666, 0.9876] | 0.9736 [0.9646, 0.9841] |
+| Geometric mean | 1.0107 | 0.9890 | 0.9928 | 0.9868 |
+
+### Natural placement against Clang
+
+| Input | Control | Base | Outer | Inner | Both |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Source | 1.0478 [1.0252, 1.0706] | 1.0513 [1.0242, 1.0740] | 1.0260 [1.0052, 1.0455] | 1.0221 [0.9876, 1.0519] | 1.0371 [0.9910, 1.0661] |
+| Code | 1.0505 [1.0321, 1.0817] | 1.0733 [1.0348, 1.1013] | 1.0489 [1.0093, 1.0736] | 1.0631 [1.0288, 1.1105] | 1.0325 [0.9978, 1.0678] |
+| PDF | 1.1120 [1.0622, 1.1713] | 1.1057 [1.0690, 1.1316] | 1.1255 [1.0837, 1.1589] | 1.0993 [1.0902, 1.1353] | 1.1073 [1.0832, 1.1796] |
+| Periodic | 0.9756 [0.9307, 0.9945] | 0.9937 [0.9493, 1.0221] | 1.0083 [0.9639, 1.0287] | 0.9697 [0.9328, 1.0023] | 0.9657 [0.9159, 0.9856] |
+| DVI | 1.0529 [1.0344, 1.0724] | 1.0469 [1.0096, 1.0676] | 1.0387 [1.0253, 1.0706] | 1.0405 [1.0182, 1.0584] | 1.0231 [1.0121, 1.0448] |
+| SQLite | 1.0329 [1.0171, 1.0525] | 1.0363 [1.0178, 1.0531] | 1.0240 [0.9919, 1.0425] | 1.0282 [1.0009, 1.0466] | 1.0112 [0.9944, 1.0348] |
+| Geometric mean | 1.0445 | 1.0506 | 1.0446 | 1.0364 | 1.0286 |
+
+With [codec_work.py](codec_work.py), compare Both directly to
+Control on the six zlib inputs. The runs agree on the streams.
+Executed instructions fall from 350,453,055 to 322,731,576
+(7.9%). RSP operands fall by 5,840,503 and LEAs by 15,865,844.
+Register copies rise by 564,330 and the jump count is unchanged.
+The instruction bytes executed fall by 95,318,510.
+
+Both takes 1.32% less time on the matched geometric mean.
+The corresponding natural ratios against Clang are 1.0445
+for Control and 1.0286 for Both. The intervals for Source,
+DVI and SQLite favor Both at matched addresses. Periodic's
+point estimate moves the other way. Repeat the combined result
+before treating it as an integrated gain.
