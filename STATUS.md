@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R210 Check three other Zstd releases](benchmarks/meaning/README.md#r210-check-three-other-zstd-releases)
+(#150) checks 13,500 frames from the candidate across Zstd 1.4.8, 1.5.4 and 1.6.0. The candidate compiled every module in the three feature configurations.
+
 [R209 Exercise register reservations after scalar optimization](benchmarks/meaning/README.md#r209-exercise-register-reservations-after-scalar-optimization)
 (#150) checks 7,077,888 loop executions under three LLVM scalar optimization configurations and two Fiat option sets. All return values and buffers matched Clang.
 

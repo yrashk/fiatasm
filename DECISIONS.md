@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-21. [R210 Check three other Zstd releases](benchmarks/meaning/README.md#r210-check-three-other-zstd-releases) (#150). Freeze the compiler before varying upstream sources. Distinguish enabling a feature after IR optimization from enabling it when compiling C, which can introduce new intrinsic calls.
+
 - 2026-12-21. [R209 Exercise register reservations after scalar optimization](benchmarks/meaning/README.md#r209-exercise-register-reservations-after-scalar-optimization) (#150). Test the same generated program both before and after IR optimization. Sharing the optimized bitcode isolates instruction selection from the choice of scalar simplifications.
 
 - 2026-12-21. [R208 Repeat on the baseline x86 feature set](benchmarks/meaning/README.md#r208-repeat-on-the-baseline-x86-feature-set) (#150). Use the same options and compare identical feature sets. Separating the instruction availability gate from register allocation makes the result useful on older machines.

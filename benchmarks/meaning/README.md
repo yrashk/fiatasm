@@ -13250,3 +13250,46 @@ Both option sets gave the same counts. The size configuration
 gave the same totals as O2, so do not count these as independent
 programs. All comparisons passed. This is differential coverage
 of the supported scalar loops.
+
+## R210 Check three other Zstd releases
+
+Keep LZ4 and zlib fixed. Replace only Zstd with the following
+unmodified upstream source archives from the [Debian
+pool](https://deb.debian.org/debian/pool/main/libz/libzstd/),
+checking the SHA-256 against the corresponding source description.
+
+| Archive | SHA-256 |
+| --- | --- |
+| libzstd_1.4.8+dfsg.orig.tar.xz | `1e8ce5c4880a6d5bd8d3186e4186607dd19b64fc98a3877fc13aeefd566d67c5` |
+| libzstd_1.5.4+dfsg2.orig.tar.xz | `8cf4bbb65e77ec348d052c8d6230eba66d435bddf64c8b5be2fcb16880c19953` |
+| libzstd_1.6.0+dfsg.orig.tar.xz | `48a893bf7b1a2e216a1d6710604ffd447d1d5b7b857da50fd347f70f5d6cd204` |
+
+Use the R126 C file globs, options and link order with LLVM 23.
+These cover 37 translation units for the first two releases
+and 38 for 1.6.0. Base is the original x86-64 target. Feature
+uses R130's addition of BMI2 to the linked bitcode. Direct
+passes `-mbmi2` to Clang when compiling each C file instead.
+Run the R207 compiler with the five R190 switches. Check that
+Fiat and Clang emit the same set of defined text symbols.
+Sum their function sizes, excluding inter-function padding.
+
+| Release | Target | Functions | Temporary ranges | Direct pointer choices | Fiat bytes | Clang bytes |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1.4.8 | Base | 560 | 268 | 0 | 907,698 | 583,436 |
+| 1.4.8 | Feature | 560 | 291 | 0 | 899,514 | 585,685 |
+| 1.4.8 | Direct | 560 | 291 | 0 | 899,451 | 585,566 |
+| 1.5.4 | Base | 623 | 274 | 0 | 927,045 | 593,334 |
+| 1.5.4 | Feature | 623 | 295 | 0 | 912,788 | 593,216 |
+| 1.5.4 | Direct | 623 | 296 | 0 | 912,766 | 592,923 |
+| 1.6.0 | Base | 646 | 288 | 20 | 960,498 | 616,556 |
+| 1.6.0 | Feature | 646 | 350 | 20 | 945,245 | 616,714 |
+| 1.6.0 | Direct | 646 | 351 | 20 | 945,239 | 616,293 |
+
+All nine builds passed the R195 checks of 1,500 frames each.
+Also check R130 and R154 on every configuration they accept.
+Both reject Direct on 1.5.4 and 1.6.0 at the explicit 64-bit
+BZHI intrinsic. Their seven other builds each passed, for
+34,500 verified frame comparisons including the candidate.
+Retain Feature for matched comparisons with R130. The older
+releases exercise the short register reservations without any
+of the inline pointer choices.
