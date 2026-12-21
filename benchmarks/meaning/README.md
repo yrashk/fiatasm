@@ -14106,3 +14106,60 @@ checks 6,000 candidate frames. The original BMI2 modules and
 the R126 and R130 fixtures retained their R223 object bytes.
 See [the feature contract](../../docs/LLVM.md). Measure the
 new target separately from the R225 series.
+
+## R228 Measure direct counts under matched feature contracts
+
+Use R227's inputs and the R225 payloads on the same machine.
+Both compilers receive the same O2 bitcode and seven switches.
+For each release, interleave 128 compilations per version using
+[compile_pairs.py](compile_pairs.py). Check every output against
+the corresponding saved object. Time includes the LLVM reader,
+object generation and process start. The reference for these
+ratios is the R223 compiler. Measurements on the shared host
+include periods of elevated load.
+
+| Release | R223 ms | R227 ms | Paired ratio | R223 bytes | R227 bytes | Changed functions |
+| --- | ---: | ---: | --- | ---: | ---: | ---: |
+| 1.5.7 | 541.7 | 545.8 | 1.0095 [0.9920, 1.0268] | 855,246 | 852,620 | 135 |
+| 1.6.0 | 402.7 | 400.5 | 0.9945 [0.9804, 1.0145] | 857,929 | 855,383 | 135 |
+
+For execution use [vector_blocks.py](vector_blocks.py) with the
+previous placement compiler, R227 as the current compiler and
+48 trials per placement. Start seeds at 228 and 1,228 then
+add 2,000 per input. Check all streams and function entry
+addresses across the two Fiat variants. The first three ratios
+divide R227 time by R223 at offsets 0, 16, 32 and 48. The last
+uses natural placement on both R227 and Clang 23. Intervals
+are paired bootstrap estimates. A number below one favors R227.
+
+### Zstd 1.5.7
+
+| Input | Zstd | LZ4 | zlib | Zstd vs natural Clang |
+| --- | ---: | ---: | ---: | ---: |
+| Source | 0.9903 [0.9699, 1.0208] | 1.0036 [0.9760, 1.0277] | 1.0022 [0.9704, 1.0335] | 1.0653 [1.0084, 1.0940] |
+| Code | 0.9774 [0.9656, 0.9918] | 0.9971 [0.9806, 1.0187] | 1.0005 [0.9833, 1.0242] | 1.0862 [1.0629, 1.1307] |
+| PDF | 0.9999 [0.9855, 1.0174] | 1.0187 [0.9879, 1.0414] | 1.0037 [0.9853, 1.0224] | 1.1222 [1.0615, 1.1669] |
+| Periodic | 0.9757 [0.9582, 0.9918] | 1.0007 [0.9781, 1.0237] | 0.9872 [0.9723, 1.0029] | 1.0889 [1.0733, 1.1222] |
+| DVI | 0.9916 [0.9834, 0.9987] | 0.9953 [0.9815, 1.0190] | 0.9952 [0.9842, 1.0102] | 1.0666 [1.0437, 1.0907] |
+| SQLite | 0.9998 [0.9899, 1.0085] | 1.0010 [0.9916, 1.0118] | 0.9969 [0.9861, 1.0071] | 1.0499 [1.0225, 1.0664] |
+| Geometric mean | 0.9891 | 1.0027 | 0.9976 | 1.0796 |
+
+### Zstd 1.6.0
+
+| Input | Zstd | LZ4 | zlib | Zstd vs natural Clang |
+| --- | ---: | ---: | ---: | ---: |
+| Source | 0.9953 [0.9875, 1.0044] | 1.0054 [0.9950, 1.0146] | 1.0047 [0.9933, 1.0122] | 1.0803 [1.0475, 1.0862] |
+| Code | 0.9861 [0.9748, 0.9999] | 0.9917 [0.9793, 1.0123] | 0.9937 [0.9771, 1.0062] | 1.0827 [1.0598, 1.0977] |
+| PDF | 1.0010 [0.9807, 1.0164] | 0.9918 [0.9695, 1.0178] | 1.0053 [0.9939, 1.0217] | 1.0923 [1.0660, 1.1126] |
+| Periodic | 1.0243 [0.9890, 1.0749] | 1.0017 [0.9793, 1.0275] | 1.0060 [0.9811, 1.0436] | 1.1786 [1.0813, 1.2899] |
+| DVI | 1.0017 [0.9819, 1.0297] | 0.9919 [0.9690, 1.0183] | 0.9770 [0.9512, 1.0079] | 1.0713 [1.0561, 1.0875] |
+| SQLite | 0.9996 [0.9914, 1.0110] | 0.9994 [0.9871, 1.0117] | 1.0100 [0.9972, 1.0229] | 1.0765 [1.0593, 1.0992] |
+| Geometric mean | 1.0012 | 0.9970 | 0.9994 | 1.0964 |
+
+The smaller code repeats across releases. The Zstd time
+improvement does not. It is 1.1% on 1.5.7 and the 1.6.0
+mean is within 0.2% of R223. Both compilation intervals
+include one. Keep the capability for explicit targets, with
+no change to the BMI2 control and no claim of a general
+runtime win. The gap to natural Clang remains roughly 8%
+to 10% for Zstd on this wider feature set.

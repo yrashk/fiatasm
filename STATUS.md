@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R228 Measure direct counts under matched feature contracts](benchmarks/meaning/README.md#r228-measure-direct-counts-under-matched-feature-contracts)
+(#150) compares the R227 count selector with R223 on linked inputs explicitly enabling all three count features. It reports both compiler time and native runtime.
+
 [R227 Emit register count forms under explicit feature contracts](benchmarks/meaning/README.md#r227-emit-register-count-forms-under-explicit-feature-contracts)
 (#150) selects the R226 forms in x64 bitstream mode and checks the target contract separately in each function. Both compiler builds produced identical natural objects.
 
