@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R213 Project scan results and carry live condition flags](benchmarks/meaning/README.md#r213-project-scan-results-and-carry-live-condition-flags)
+(#150) checks scalar scan width and logic outputs from Fiat meanings, then tests their interaction with loop padding on the R212 inputs.
+
 [R212 Trace the change in compression strategy](benchmarks/meaning/README.md#r212-trace-the-change-in-compression-strategy)
 (#150) attributes 76% of the level 9 instruction gap on source data to a row search. In this loop, the compiler also executes alignment padding on a frequently taken backedge.
 

@@ -13377,3 +13377,48 @@ the block order puts the latch just before the header. Two
 alignment NOPs execute on each of 1,042,734 fallthroughs.
 These counts suggest three independent experiments. They
 cannot predict the cycle cost of the padding or copies.
+
+## R213 Project scan results and carry live condition flags
+
+Run `PYTHONPATH=tools python3 benchmarks/meaning/live_outputs.py`.
+Separate the zero-input path of BSF, where the destination is
+undefined. Check the nonzero paths cover exactly the domain
+of a defined result. Test unsigned projections to 1, 8, 16
+and 32 bits. Z3 proves the last three, so allow these truncations
+of a 64-bit zero-poison CTZ to share the original register home.
+The selected BSF costs three cycles and one micro-op.
+
+For 32-bit and 64-bit AND, OR and XOR, check the .fi zero flag
+against a comparison of the full destination with zero. Check
+representative MOV and LEA forms preserve the flags. These checks
+cover the register semantics and examples of preserving operations.
+They do not prove every immediate or indexed encoding.
+
+* Scan shares the home at 79 truncations.
+* Flags tracks the position of the last ordinary logical operation.
+  Reuse ZF for an equality or inequality against zero directly
+  controlling the terminator. Require the same block, with no
+  bytes emitted in between except a simple 32-bit load using
+  assigned base and index registers. This version excludes
+  deferred index computations. It eliminated 114 tests.
+* Fall skips alignment at 446 loop headers where the preceding
+  block belongs to the loop and has an edge to the header.
+  This is a conservative way to identify padding that might
+  execute on a backedge.
+
+Count guest instructions for one R212 round trip at each level.
+All streams and restored bytes matched Clang.
+
+| Choice | Level 1 | Level 3 | Level 5 | Level 9 |
+| --- | ---: | ---: | ---: | ---: |
+| R207 | 13,499,779 | 15,343,589 | 35,204,775 | 73,634,233 |
+| Scan | 13,499,770 | 15,343,590 | 34,654,302 | 71,417,830 |
+| Flags | 13,499,702 | 15,343,559 | 35,204,716 | 73,634,202 |
+| Fall | 13,400,731 | 15,236,525 | 34,879,630 | 71,434,415 |
+| Scan + Flags | 13,499,693 | 15,343,560 | 34,654,243 | 71,417,799 |
+| All | 13,400,611 | 15,236,485 | 34,307,572 | 69,217,970 |
+
+Despite the static count, Flags saves just 31 executed
+instructions at level 9. The hottest comparisons run across
+a folded scaled address and inside a compound branch. Test
+the actual distance to the point of emission in those cases.
