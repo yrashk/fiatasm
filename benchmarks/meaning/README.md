@@ -14005,3 +14005,43 @@ ratios of 2.820 and 2.897. All other medians stayed below one
 in both runs. The multiply chain amplifies a dependency and
 does not estimate application speedup. Treat the result as
 local to this CPU. No native timing enters compiler selection.
+
+## R225 Establish the matched baseline for the parity run
+
+Use R218's method on the Intel Xeon Platinum 8573C. Freeze the
+R223 compiler and its seven options. Compare the same linked
+Direct O2 bitcode, including BMI2, on one pinned CPU. Check
+stream bytes and function entry addresses before measuring 48
+trials at each of four offsets. Start the seeds at 225 and
+1,225. The measured values divide Fiat time by Clang time.
+The Zstd intervals use the paired bootstrap.
+
+| Zstd release | Functions | Clang bytes | Fiat bytes | Size ratio |
+| --- | ---: | ---: | ---: | ---: |
+| 1.5.7 | 641 | 614,234 | 855,246 | 1.3924 |
+| 1.6.0 | 646 | 616,302 | 857,929 | 1.3921 |
+
+| Release | Input | Zstd Fiat / Clang | LZ4 | zlib |
+| --- | --- | ---: | ---: | ---: |
+| 1.5.7 | Periodic | 1.0761 [1.0563, 1.0924] | 1.0535 | 0.9769 |
+| 1.5.7 | Source | 1.0671 [1.0559, 1.0780] | 1.0964 | 1.0732 |
+| 1.5.7 | SQLite | 1.0611 [1.0521, 1.0706] | 1.0921 | 1.0690 |
+| 1.5.7 | PDF | 1.0989 [1.0820, 1.1194] | 1.1331 | 1.1394 |
+| 1.5.7 | DVI | 1.0692 [1.0624, 1.0753] | 1.1030 | 1.0749 |
+| 1.5.7 | Code | 1.1008 [1.0894, 1.1086] | 1.1216 | 1.0796 |
+| 1.5.7 | Geometric mean | 1.0788 | 1.0997 | 1.0677 |
+| 1.6.0 | Periodic | 1.0878 [1.0577, 1.1108] | 1.0484 | 0.9607 |
+| 1.6.0 | Source | 1.0768 [1.0628, 1.0862] | 1.0888 | 1.0682 |
+| 1.6.0 | SQLite | 1.0684 [1.0583, 1.0799] | 1.0825 | 1.0640 |
+| 1.6.0 | PDF | 1.0820 [1.0685, 1.0985] | 1.1396 | 1.1150 |
+| 1.6.0 | DVI | 1.0785 [1.0675, 1.0916] | 1.1209 | 1.0838 |
+| 1.6.0 | Code | 1.0944 [1.0708, 1.1173] | 1.1222 | 1.1046 |
+| 1.6.0 | Geometric mean | 1.0813 | 1.1000 | 1.0648 |
+
+The two runs put LZ4 about 10% over Clang and Zstd about 8%
+over. The zlib means are 6.5% to 6.8% over. R218 measured
+5.6% and 6.4% there. An improvement of a percentage point
+needs a paired comparison on the same run. LZ4 and zlib use
+the same code in both modules, so these are repeat measurements
+for those codecs. Count a win over Clang separately for each
+codec. Report natural layout as well as the controlled comparison.

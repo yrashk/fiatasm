@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R225 Establish the matched baseline for the parity run](benchmarks/meaning/README.md#r225-establish-the-matched-baseline-for-the-parity-run)
+(#150) rechecks R223 and Clang 23 with function entry addresses matched across compilers for two Zstd versions and six inputs.
+
 [R224 Measure dependencies on overwritten registers](benchmarks/meaning/README.md#r224-measure-dependencies-on-overwritten-registers)
 (#150) finds 15 x86 register forms whose output is independent of the old destination on the tested domain. Two bit scans still carry a strong timing dependency on this host.
 
