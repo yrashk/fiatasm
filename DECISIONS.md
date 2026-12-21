@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-21. [R194 Measure register barriers for inline alignment](benchmarks/meaning/README.md#r194-measure-register-barriers-for-inline-alignment) (#150). Preserve side effects and placement even for a template with no register clobbers. A smaller object can still run more instructions if a register crosses a different loop edge.
+
 - 2026-12-21. [R193 Check final scratch register reservations](benchmarks/meaning/README.md#r193-check-final-scratch-register-reservations) (#150). A scratch register needs protection from the first read of the defining instruction through the last consumer. Late writes can otherwise overlap a reload at the same instruction.
 
 - 2026-12-21. [R192 Combine register choices with temporary ranges](benchmarks/meaning/README.md#r192-combine-register-choices-with-temporary-ranges) (#150). Use direct paired comparisons with the combined allocator. Savings from a change to a match finder and savings in the encoder can vary independently with input composition.

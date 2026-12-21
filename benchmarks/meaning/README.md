@@ -12601,3 +12601,33 @@ target feature present and absent.
 LLVM 18 and 23 passed the 27 spill cases and 4,096 bitstream inputs.
 The LLVM 23 integrated build also passed `make llvm-object-check`
 and `make check-quick`. See [the usage notes](../../docs/LLVM.md).
+
+## R194 Measure register barriers for inline alignment
+
+For the exact x64 empty template, NOP and supported .p2align
+directives, omit the allocation barrier. Keep emitting the
+directive at the same IR position. Exclude operand bundles,
+align-stack requests, musttail calls, non-AT&T assembly and
+unrecognized constraints. Leave CPUID unchanged. There were
+12 empty statements, four NOPs and 34 alignments in the codec
+bitcode.
+
+Use the R132 source input. Here the size column is the entire
+ELF .text section, including alignment gaps.
+
+| Build | Section bytes | Executed instructions |
+| --- | ---: | ---: |
+| R154 | 955,017 | 16,357,356 |
+| Empty only | 955,017 | 16,357,356 |
+| NOP only | 955,017 | 16,357,356 |
+| Align only | 954,969 | 16,357,420 |
+| All three | 954,873 | 16,357,366 |
+| R190 | 947,977 | 15,781,443 |
+| R190 + all three | 947,737 | 15,807,902 |
+| R192 Joint | 947,721 | 15,343,542 |
+| Same + all three | 946,361 | 15,370,001 |
+
+The last two additions each increased execution by 26,459
+instructions. At level 3, many alignment sites are in unexecuted
+compression strategies. Check whether different compression
+levels change that result before considering any default change.

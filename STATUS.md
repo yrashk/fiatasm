@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R194 Measure register barriers for inline alignment](benchmarks/meaning/README.md#r194-measure-register-barriers-for-inline-alignment)
+(#150) checks which other accepted inline assembly templates have no GPR writes and whether treating them as transparent to allocation reduces executed work.
+
 [R193 Check final scratch register reservations](benchmarks/meaning/README.md#r193-check-final-scratch-register-reservations)
 (#150) integrates the R190 allocation and tests it alongside chain ordering, guard splitting and delayed reads. It records 2,788 physical ranges in 24 object comparisons.
 
