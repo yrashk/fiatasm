@@ -14489,3 +14489,62 @@ The two take 0.9975 and 1.0057 times Control respectively
 at matched addresses. PreferConstant gives the smallest
 matched mean, but at natural addresses its ratio to Clang
 exceeds Control's. None closes a meaningful part of the gap.
+
+## R235 Place conditional loop paths as a unit
+
+Find innermost loops with a preheader and three blocks.
+The header branches to the latch or to a private side block.
+The side block and latch both have conditional terminators
+and the side block has a path to the latch. Disallow phis in
+the side and latch blocks. Keep the original CFG, allocation
+and edge copies. Place each group contiguously at the first
+of its original positions. This finds 14 groups in the R225
+1.5.7 module. All happen to be in LZ4. Six function bodies
+change in each variant.
+
+| Policy | Block sequence | Aligned block | Function bytes |
+| --- | --- | --- | ---: |
+| Control | Existing chain order | Header | 855,246 |
+| Header | Header, side, latch | Header | 855,246 |
+| Latch | Latch, header, side | Header | 855,246 |
+| AlignLatch | Latch, header, side | Latch | 855,182 |
+| Side | Side, latch, header | Side | 855,246 |
+
+Use R234's LZ4 protocol with seeds starting at 236. All stream
+checks and 7,500 Zstd frame checks passed. Ratios use the
+R231 conventions.
+
+### Matched entry addresses
+
+| Input | Header | Latch | AlignLatch | Side |
+| --- | ---: | ---: | ---: | ---: |
+| Source | 1.0050 [0.9864, 1.0168] | 0.9909 [0.9790, 1.0068] | 1.0075 [0.9958, 1.0222] | 0.9943 [0.9833, 1.0063] |
+| Code | 0.9771 [0.9548, 0.9978] | 0.9959 [0.9797, 1.0065] | 0.9785 [0.9612, 0.9962] | 0.9767 [0.9566, 0.9940] |
+| PDF | 0.9143 [0.8884, 0.9406] | 0.9888 [0.9623, 1.0144] | 0.9746 [0.9506, 1.0034] | 0.9132 [0.8968, 0.9312] |
+| Periodic | 1.0237 [1.0060, 1.0426] | 1.0041 [0.9741, 1.0231] | 0.9965 [0.9764, 1.0140] | 1.0225 [1.0039, 1.0449] |
+| DVI | 0.9804 [0.9703, 0.9931] | 0.9939 [0.9790, 1.0103] | 1.0055 [0.9897, 1.0199] | 0.9920 [0.9784, 1.0019] |
+| SQLite | 0.9947 [0.9798, 1.0097] | 1.0075 [0.9942, 1.0263] | 0.9988 [0.9854, 1.0124] | 0.9931 [0.9788, 1.0021] |
+| Geometric mean | 0.9819 | 0.9968 | 0.9935 | 0.9814 |
+
+### Natural placement against Clang
+
+| Input | Control | Header | Latch | AlignLatch | Side |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Source | 1.1286 [1.0915, 1.1498] | 1.1005 [1.0869, 1.1173] | 1.1049 [1.0754, 1.1200] | 1.0995 [1.0917, 1.1301] | 1.1002 [1.0861, 1.1496] |
+| Code | 1.1389 [1.0944, 1.1796] | 1.1194 [1.0901, 1.1616] | 1.0925 [1.0739, 1.1261] | 1.1235 [1.1003, 1.1635] | 1.0889 [1.0527, 1.1425] |
+| PDF | 1.0114 [0.9450, 1.0533] | 0.9942 [0.9344, 1.0459] | 1.0439 [0.9973, 1.1504] | 1.0221 [0.9645, 1.0844] | 0.9700 [0.9266, 1.0172] |
+| Periodic | 1.0644 [1.0193, 1.1040] | 1.0557 [1.0171, 1.1581] | 1.0706 [0.9993, 1.1069] | 1.0704 [1.0181, 1.0828] | 1.0690 [1.0316, 1.0816] |
+| DVI | 1.0958 [1.0753, 1.1454] | 1.1085 [1.0812, 1.1419] | 1.0963 [1.0766, 1.1172] | 1.1296 [1.0976, 1.1422] | 1.0905 [1.0743, 1.1192] |
+| SQLite | 1.0983 [1.0804, 1.1144] | 1.0790 [1.0572, 1.0999] | 1.0684 [1.0465, 1.1030] | 1.0962 [1.0707, 1.1119] | 1.0735 [1.0336, 1.0914] |
+| Geometric mean | 1.0887 | 1.0754 | 1.0792 | 1.0896 | 1.0644 |
+
+In the frequent LZ4 probe the old order branches to the
+side block, back to the latch and then to the header. Header
+falls through the first two decisions on that path. It has
+exactly the same aggregate instruction count, bytes executed
+and jumps as Control on the six R229 LZ4 traces. AlignLatch
+removes 223,915 dynamic jumps but saves just 0.65% in time.
+Side adds 106,240 jumps yet has the lowest mean time. Both
+Header and Side save over 8% on PDF and cost over 2% on
+Periodic. This does not support selecting solely by predicted
+branch count.

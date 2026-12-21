@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R235 Place conditional loop paths as a unit](benchmarks/meaning/README.md#r235-place-conditional-loop-paths-as-a-unit)
+(#150) tests four block orders in a loop with an optional side path. Two reduce the geometric mean time for LZ4 by about 1.8%. The effect varies by input.
+
 [R234 Compare pointer and constant residency in RAX](benchmarks/meaning/README.md#r234-compare-pointer-and-constant-residency-in-rax)
 (#150) tests two competing uses for the spare accumulator in x64 loops. Removing materializations and reloads from the LZ4 path gave little improvement at matched function addresses.
 

@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-21. [R235 Place conditional loop paths as a unit](benchmarks/meaning/README.md#r235-place-conditional-loop-paths-as-a-unit) (#150). Retest the two fastest orders on different inputs. The largest improvement comes from PDF, while both slow Periodic. Counting jumps alone would choose a different order.
+
 - 2026-12-21. [R234 Compare pointer and constant residency in RAX](benchmarks/meaning/README.md#r234-compare-pointer-and-constant-residency-in-rax) (#150). Retain neither policy. A reduction in repeated instructions alone does not justify extending RAX lifetimes through backedges and fixed operands.
 
 - 2026-12-21. [R233 Delay residual addresses in loop-carried views](benchmarks/meaning/README.md#r233-delay-residual-addresses-in-loop-carried-views) (#150). Test moving address calculations to their first dominating use alongside the carried view. Either change alone leaves redundant work in the probe. Keep the combined candidate for further checking, including the cost of a larger function.
