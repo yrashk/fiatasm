@@ -13340,3 +13340,40 @@ pooled estimates. Neither older release uses direct pointer
 selection, but the release comparison also changes the source
 and layout. It does not isolate that optimization. On all three
 versions zlib on Code regresses between 1.4% and 1.7%.
+
+## R212 Trace the change in compression strategy
+
+Compile the R130 bitcode with the R207 compiler and R190 options.
+Use the R196 source input and level controls in the R132 QEMU
+trace driver. Count the instructions in linked codec functions
+over one full round trip. Match the compressed stream against
+the corresponding Clang build and verify the restored input.
+
+| Level | R130 | R154 | R207 | Clang |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 16,061,611 | 14,152,839 | 13,499,779 | 11,300,604 |
+| 3 | 19,004,673 | 16,357,356 | 15,343,589 | 13,067,072 |
+| 5 | 37,574,100 | 35,730,970 | 35,204,775 | 30,198,032 |
+| 9 | 74,366,290 | 73,564,034 | 73,634,233 | 60,008,939 |
+
+Level 5 executes 23,492,557 Fiat instructions in
+`ZSTD_RowFindBestMatch_noDict_5_5` against 20,655,948 for
+Clang. At level 9 the `_4_5` version dominates.
+
+| Level 9 row search | R207 | Clang |
+| --- | ---: | ---: |
+| Instructions | 58,601,625 | 48,200,471 |
+| Stack operands | 5,602,061 | 5,317,478 |
+| Register MOVs | 7,465,416 | 2,988,720 |
+| LEAs | 7,364,979 | 3,522,836 |
+| Jump instructions | 9,353,556 | 7,924,684 |
+| Executed instruction bytes | 231,516,184 | 175,489,390 |
+
+One loop header has 1,108,204 visits. A 64-bit BSF precedes
+a self move of the low word, followed by a word addition,
+copy, mask, indexed load and zero test. The latch also tests
+a live AND result immediately after computing it. Finally,
+the block order puts the latch just before the header. Two
+alignment NOPs execute on each of 1,042,734 fallthroughs.
+These counts suggest three independent experiments. They
+cannot predict the cycle cost of the padding or copies.

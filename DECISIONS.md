@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-21. [R212 Trace the change in compression strategy](benchmarks/meaning/README.md#r212-trace-the-change-in-compression-strategy) (#150). Profile the executed path at each level separately before changing selection. A decoder improvement at level 3 may have little influence when compression dominates.
+
 - 2026-12-21. [R211 Measure native performance on three other releases](benchmarks/meaning/README.md#r211-measure-native-performance-on-three-other-releases) (#150). Vary the upstream code independently of the payload. Match function entries within each release because adding or removing functions changes the available layout.
 
 - 2026-12-21. [R210 Check three other Zstd releases](benchmarks/meaning/README.md#r210-check-three-other-zstd-releases) (#150). Freeze the compiler before varying upstream sources. Distinguish enabling a feature after IR optimization from enabling it when compiling C, which can introduce new intrinsic calls.

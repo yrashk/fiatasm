@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R212 Trace the change in compression strategy](benchmarks/meaning/README.md#r212-trace-the-change-in-compression-strategy)
+(#150) attributes 76% of the level 9 instruction gap on source data to a row search. In this loop, the compiler also executes alignment padding on a frequently taken backedge.
+
 [R211 Measure native performance on three other releases](benchmarks/meaning/README.md#r211-measure-native-performance-on-three-other-releases)
 (#150) tests whether the Zstd result transfers to upstream versions 1.4.8, 1.5.4 and 1.6.0 without changing the compiler.
 
