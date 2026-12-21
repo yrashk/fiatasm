@@ -13782,3 +13782,87 @@ the extra instruction unconditionally, and keep the scan
 projection experimental. Future allocation work can test
 choosing a destination whose old value is ready with the
 source, or using the source itself on its final use.
+
+## R222 Reproduce the original baseline at every placement
+
+R217 uses the saved R137 placement binary with just
+`--bitstream` for its R130 side. Its natural output is
+checked against the R130 compiler. As a separate check,
+extract `tools`, `ports/c/include`, `ports/common` and
+`benchmarks/meaning` from commit `836ff6b`. Build
+`tools/llvm_object.cpp` with LLVM 23 and the placement
+target flags, retaining the same shared meaning library
+and covers as the comparison. Replay Source on the exact
+R217 bitcode. The natural build and all four layouts match
+the recorded R130 objects, including their relocation and
+symbol tables. Each object has 641 functions.
+
+For a two-compiler repeat, use the R130 input recipe and
+the R132 source payload. Set `old` to the R130 placement
+executable and `d` to a fresh working directory. Use a
+BMI2-capable x86-64 Linux machine and the same LLVM version
+for both builds. Keep the flag ordering shown here.
+
+```sh
+make build/llvm-object build/llvm-placement
+opts="--loop-spills --chain-blocks --split-guards --delay-reads --simd-regions --vector-blocks --bitstream"
+python3 benchmarks/meaning/vector_blocks.py "$d/repeat" "$d/bmi.bc" \
+  "$LZ4/lib" "$ZLIB" "$z/lib" --input "$d/source" --seed 1217 --trials 64 \
+  --previous "$old" --variant="@previous --bitstream" --variant="$opts" >"$d/paired.log"
+python3 benchmarks/meaning/placement_pairs.py "$d/paired.log" 1 0 --by-placement
+```
+
+This repeat omits R207. That changes trial order and can
+change spacing between functions. To audit the exact three-way
+layout use the R217 control objects before removing the timing
+directory. From the repository root, set `run` to that directory.
+The Python check below reads function offsets in object order.
+
+```sh
+PYTHONPATH=benchmarks/meaning python3 - "$old" "$d/bmi.bc" "$run" <<'PY'
+from pathlib import Path
+import os
+import subprocess
+import sys
+import tempfile
+from placement import symbols
+
+old, bc, root = sys.argv[1:]
+with tempfile.TemporaryDirectory() as temp:
+    actual = Path(temp) / "check.o"
+    for offset in ("natural", 0, 16, 32, 48):
+        expected = Path(root) / f"run-{offset}-0.o"
+        env = os.environ.copy()
+        env.pop("FIAT_NATURAL", None)
+        data = b""
+        if offset == "natural":
+            env["FIAT_NATURAL"] = "1"
+        else:
+            table = symbols(expected)
+            data = "".join(f"{pos}\n" for pos, size in table.values()).encode()
+        subprocess.run([old, "--bitstream", "tools/llvm_covers.json", bc, actual],
+                       env=env, input=data, check=True)
+        if actual.read_bytes() != expected.read_bytes():
+            raise ValueError(offset)
+PY
+```
+
+Check the two-way command on Source with two trials as a smoke
+test. Then repeat the least certain R217 case, PDF, using the
+archived R130 placement compiler and integrated R216 build.
+Use the R166 PDF input, seed 222, 96 trials per placement.
+Both natural outputs match the R217 references.
+
+| PDF | R216 / R130 | 95% interval |
+| --- | ---: | ---: |
+| Zstd pooled | 0.8718 | 0.8620 to 0.8840 |
+| Zstd +0 | 0.8475 | 0.8226 to 0.8746 |
+| Zstd +16 | 0.8594 | 0.8423 to 0.8809 |
+| Zstd +32 | 0.9063 | 0.8887 to 0.9313 |
+| Zstd +48 | 0.8752 | 0.8498 to 0.8979 |
+| LZ4 pooled | 0.9757 | 0.9561 to 0.9998 |
+| zlib pooled | 0.9637 | 0.9441 to 0.9804 |
+
+The repeat supports the pooled gain. The +32 median again
+misses the 10% threshold. Report both measurements instead of
+replacing the first with a more favorable repeat.

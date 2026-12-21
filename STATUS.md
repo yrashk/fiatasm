@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R222 Reproduce the original baseline at every placement](benchmarks/meaning/README.md#r222-reproduce-the-original-baseline-at-every-placement)
+(#150) rebuilds the placement compiler from the R130 source archive. The natural object and all four matched baseline objects agree byte for byte.
+
 [R221 Isolate an old destination dependency in bit scans](benchmarks/meaning/README.md#r221-isolate-an-old-destination-dependency-in-bit-scans)
 (#150) checks the extra dependency introduced when scan projection changes register assignment. Matched relocatable objects differ only at the three bytes before each selected scan.
 

@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-21. [R222 Reproduce the original baseline at every placement](benchmarks/meaning/README.md#r222-reproduce-the-original-baseline-at-every-placement) (#150). Verify the baseline by replaying the actual object offsets. Agreement on summed code size or the compressed output alone would miss a change in scheduling or internal branch layout.
+
 - 2026-12-21. [R221 Isolate an old destination dependency in bit scans](benchmarks/meaning/README.md#r221-isolate-an-old-destination-dependency-in-bit-scans) (#150). The previous physical destination can affect execution even when its value cannot change the defined output. Compare a zeroing instruction with identical space reserved for a NOP.
 
 - 2026-12-21. [R220 Separate compression and decompression by level](benchmarks/meaning/README.md#r220-separate-compression-and-decompression-by-level) (#150). Use separate phase measurements to check which half of a round trip benefits from the selector. The ratio of phase times cannot simply be averaged to estimate whole-codec improvement.
