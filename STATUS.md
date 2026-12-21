@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R236 Move padding off backedges and repeat branch shortening](benchmarks/meaning/README.md#r236-move-padding-off-backedges-and-repeat-branch-shortening)
+(#150) separates the effects of moving loop alignment and shortening branches after nearby branches shrink.
+
 [R235 Place conditional loop paths as a unit](benchmarks/meaning/README.md#r235-place-conditional-loop-paths-as-a-unit)
 (#150) tests four block orders in a loop with an optional side path. Two reduce the geometric mean time for LZ4 by about 1.8%. The effect varies by input.
 

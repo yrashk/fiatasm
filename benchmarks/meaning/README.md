@@ -14548,3 +14548,85 @@ Side adds 106,240 jumps yet has the lowest mean time. Both
 Header and Side save over 8% on PDF and cost over 2% on
 Periodic. This does not support selecting solely by predicted
 branch count.
+
+## R236 Move padding off backedges and repeat branch shortening
+
+In the R225 BMI2 1.5.7 module, 446 headers follow a block in
+the same loop with an edge to the header. Their padding can
+execute on the backedge. Walk backwards from each such header
+while the preceding noncold block in the same loop has a
+direct edge to its successor. Trace aligns the earliest block
+on this path instead. Skip drops alignment at those headers.
+
+Short repeats branch compaction up to four additional times,
+stopping on no change. Leave short branches short and remap
+their positions as the code shrinks. Remap all targets, layout
+sites, switch entries and relocations after each round. The
+later layout pass can only remove bytes. Check final signed
+byte displacements when applying fixups.
+
+| Policy | Additional short branches | Function bytes | Changed bodies |
+| --- | ---: | ---: | ---: |
+| Control | 0 | 855,246 | 0 |
+| Short | 276 | 854,417 | 151 |
+| Trace | 0 | 855,257 | 195 |
+| Trace + Short | 293 | 854,309 | 248 |
+| Skip + Short | 309 | 850,851 | 248 |
+
+Use R230's procedure with 40 trials per placement and seeds
+starting at 237. All streams matched, including the 7,500
+Zstd frame checks. Build times summarize the median of
+eight timed compilations per executable per input. They
+are descriptive, without a separate confidence interval.
+Matched execution ratios use the R230 control and paired
+intervals. The natural column compares to Clang 23.
+
+| Variant | Build ms | Zstd | LZ4 | zlib | Natural Zstd / Clang |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Short | 380.2 | 1.0051 | 1.0086 | 0.9997 | 1.0686 |
+| Trace | 374.6 | 0.9978 | 0.9991 | 0.9938 | 1.0878 |
+| Trace + Short | 375.9 | 0.9968 | 1.0005 | 0.9900 | 1.0728 |
+| Skip + Short | 376.0 | 0.9982 | 1.0034 | 0.9988 | 1.0684 |
+
+The median of the six control build medians was 378.9 ms.
+
+### Zstd
+
+| Input | Short | Trace | Trace + Short | Skip + Short |
+| --- | ---: | ---: | ---: | ---: |
+| Source | 0.9895 [0.9792, 1.0017] | 0.9979 [0.9827, 1.0095] | 0.9892 [0.9781, 1.0008] | 0.9906 [0.9777, 1.0047] |
+| Code | 0.9972 [0.9889, 1.0064] | 1.0025 [0.9926, 1.0114] | 0.9989 [0.9902, 1.0094] | 0.9954 [0.9866, 1.0034] |
+| PDF | 1.0085 [0.9755, 1.0384] | 0.9997 [0.9752, 1.0239] | 1.0120 [0.9928, 1.0395] | 1.0092 [0.9816, 1.0295] |
+| Periodic | 1.0211 [0.9940, 1.0351] | 1.0043 [0.9835, 1.0207] | 0.9821 [0.9662, 1.0004] | 0.9953 [0.9713, 1.0175] |
+| DVI | 1.0127 [0.9997, 1.0240] | 0.9919 [0.9819, 1.0007] | 1.0027 [0.9921, 1.0111] | 0.9983 [0.9850, 1.0136] |
+| SQLite | 1.0019 [0.9897, 1.0137] | 0.9907 [0.9804, 1.0062] | 0.9961 [0.9870, 1.0079] | 1.0008 [0.9874, 1.0111] |
+
+### LZ4
+
+| Input | Short | Trace | Trace + Short | Skip + Short |
+| --- | ---: | ---: | ---: | ---: |
+| Source | 1.0026 [0.9895, 1.0159] | 1.0029 [0.9899, 1.0166] | 1.0086 [0.9899, 1.0195] | 1.0150 [1.0017, 1.0238] |
+| Code | 1.0053 [0.9871, 1.0229] | 1.0060 [0.9884, 1.0240] | 1.0021 [0.9797, 1.0154] | 0.9921 [0.9785, 1.0190] |
+| PDF | 1.0241 [0.9917, 1.0565] | 0.9940 [0.9714, 1.0134] | 0.9892 [0.9604, 1.0152] | 1.0084 [0.9901, 1.0392] |
+| Periodic | 1.0181 [1.0005, 1.0348] | 1.0062 [0.9915, 1.0344] | 1.0079 [0.9875, 1.0270] | 1.0053 [0.9777, 1.0287] |
+| DVI | 1.0037 [0.9903, 1.0188] | 0.9923 [0.9824, 1.0045] | 0.9981 [0.9867, 1.0160] | 0.9948 [0.9862, 1.0083] |
+| SQLite | 0.9983 [0.9905, 1.0168] | 0.9931 [0.9846, 1.0062] | 0.9969 [0.9844, 1.0092] | 1.0052 [0.9901, 1.0190] |
+
+### zlib
+
+| Input | Short | Trace | Trace + Short | Skip + Short |
+| --- | ---: | ---: | ---: | ---: |
+| Source | 0.9945 [0.9822, 1.0115] | 0.9953 [0.9771, 1.0095] | 0.9901 [0.9717, 1.0113] | 1.0056 [0.9969, 1.0219] |
+| Code | 1.0062 [0.9895, 1.0231] | 1.0015 [0.9894, 1.0299] | 0.9827 [0.9698, 1.0035] | 1.0072 [0.9897, 1.0186] |
+| PDF | 0.9941 [0.9770, 1.0199] | 0.9929 [0.9709, 1.0175] | 0.9835 [0.9693, 1.0021] | 0.9886 [0.9718, 1.0193] |
+| Periodic | 0.9922 [0.9702, 1.0138] | 1.0041 [0.9874, 1.0230] | 1.0185 [0.9879, 1.0370] | 1.0001 [0.9855, 1.0156] |
+| DVI | 1.0130 [1.0009, 1.0273] | 0.9887 [0.9773, 1.0020] | 0.9855 [0.9753, 1.0014] | 0.9981 [0.9858, 1.0169] |
+| SQLite | 0.9987 [0.9825, 1.0129] | 0.9809 [0.9679, 0.9911] | 0.9801 [0.9673, 0.9993] | 0.9930 [0.9777, 1.0060] |
+
+Trace + Short has the best zlib point estimate and saves
+937 bytes. Skip + Short saves 4,395 bytes, or 0.51%, with
+execution means within 0.4% of the control. Short alone
+does not help the matched means for LZ4 or Zstd. Leave
+the compiler unchanged. Moving padding is worth revisiting
+in combination with R233 because it changes the executed
+backedge in the same loop.
