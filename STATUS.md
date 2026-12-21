@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R200 Discover word operations that tolerate unnormalized inputs](benchmarks/meaning/README.md#r200-discover-word-operations-that-tolerate-unnormalized-inputs)
+(#150) projects LLVM and x86 meanings to find consumers that can accept a low word without an explicit preceding truncation. It distinguishes complete register results from low-word results.
+
 [R199 Allocate the operands of an inline pointer choice](benchmarks/meaning/README.md#r199-allocate-the-operands-of-an-inline-pointer-choice)
 (#150) uses the register choices of R191 in the existing x86 pointer selection template and tests ties, constants, aliases and unsupported assembly contracts.
 

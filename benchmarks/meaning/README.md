@@ -12809,3 +12809,42 @@ with the broader input support.
 The integrated normal and placement compilers reproduced the
 Joint object. LLVM 23 passed `make llvm-object-check` and
 `make check-quick`.
+
+## R200 Discover word operations that tolerate unnormalized inputs
+
+Run `PYTHONPATH=tools python3 benchmarks/meaning/low_inputs.py`.
+Use two independent 64-bit inputs with unconstrained high bits.
+Project each total binary LLVM expression to the low word and
+check whether projecting the inputs first changes the result.
+Enumerate x86 register forms by signature, compare with Z3 and rank
+matches by cost, length and assembly spelling.
+
+ADD, SUB, AND, OR and XOR all have a three-byte register form
+on EAX and ECX with a complete result, at one cycle and one
+micro-op. For multiply the search finds only a low-word match,
+the four-byte 64-bit IMUL at three cycles and one micro-op.
+
+In the experimental compiler share a truncation's home with
+its source only if every use is a qualifying, non-folded word
+operation. Bound the walk at 32 uses. Compare Five with Six,
+which also allows multiply and relies on the emitter's existing
+word write. The latter case has only the low-word proof above.
+Five found 543 aliases and Six found 588. Restriction to loop
+blocks gave 311 and 353. Each of the four cases passed 589,824
+R199 differential executions starting at seed 4864.
+
+On the R132 source trace, R199 ran 15,343,542 instructions.
+Five ran 15,260,996 and Six ran 15,223,444. Measure the
+unrestricted variants against R199 with 48 trials per placement,
+seeds 1200, 200 and 2200.
+
+| Build | Function bytes | Source | Periodic | Code |
+| --- | ---: | ---: | ---: | ---: |
+| R199 | 942,886 | 1 | 1 | 1 |
+| Six | 941,802 | 0.9920 [0.9790, 1.0069] | 0.9924 [0.9796, 1.0158] | 1.0004 [0.9850, 1.0062] |
+| Five | 941,781 | 0.9921 [0.9807, 1.0028] | 0.9796 [0.9641, 0.9968] | 0.9917 [0.9843, 1.0018] |
+
+The only interval excluding parity is Five on the periodic
+input. Five saves 1,105 function bytes overall. Neither policy
+establishes a repeatable improvement across the other inputs.
+Retain the solver experiment without changing selection.

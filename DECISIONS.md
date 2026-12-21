@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-21. [R200 Discover word operations that tolerate unnormalized inputs](benchmarks/meaning/README.md#r200-discover-word-operations-that-tolerate-unnormalized-inputs) (#150). A proof about the low 32 bits alone cannot justify a clean 64-bit register result. Separate those cases when measuring how often a truncation could disappear.
+
 - 2026-12-21. [R199 Allocate the operands of an inline pointer choice](benchmarks/meaning/README.md#r199-allocate-the-operands-of-an-inline-pointer-choice) (#150). A supported template with known uses, writes and flags can coexist with allocated values across the instruction. Keep a scratch register available for a reloaded input and preserve the barriers on other assembly.
 
 - 2026-12-21. [R198 Reconstruct address phis from invariant components](benchmarks/meaning/README.md#r198-reconstruct-address-phis-from-invariant-components) (#150). Check both sides of a proposed phi elimination. Carrying fewer distinct values can move an address calculation onto every iteration and change the register choices for other values.
