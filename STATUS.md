@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R227 Emit register count forms under explicit feature contracts](benchmarks/meaning/README.md#r227-emit-register-count-forms-under-explicit-feature-contracts)
+(#150) selects the R226 forms in x64 bitstream mode and checks the target contract separately in each function. Both compiler builds produced identical natural objects.
+
 [R226 Discover feature gated direct count forms](benchmarks/meaning/README.md#r226-discover-feature-gated-direct-count-forms)
 (#150) derives five total count implementations from x64 meanings. It checks the encodings of all 256 register pairs for each form, including high and identical registers.
 

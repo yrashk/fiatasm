@@ -14079,3 +14079,30 @@ has no machine-specific timing measurements. R224 motivates
 testing the alternatives even where the static price ties.
 The R225 module only requests BMI2 among these extensions.
 Measure any broader target against its own control.
+
+## R227 Emit register count forms under explicit feature contracts
+
+Use [llvm_counts_check.py](../../spikes/llvm_counts_check.py)
+with the integrated compiler. Its 70 functions vary the operation,
+input width, zero policy and per-function feature set. The poison
+cases substitute one for a zero operand. Test 4,096 arguments per
+function under QEMU x86-64 with CPU max. Both fallback and
+`--bitstream` matched all 286,720 Clang results. The fixture
+expects 18 static direct counts in the latter mode and none in
+the former. Changing the expectation to 19 failed as intended.
+The check also passed with an LLVM 18 reader. The LLVM 23
+`llvm-object-check` target passed.
+
+For both R225 releases rebuild the linked input with Clang 23
+at O2, adding `-mbmi -mlzcnt -mpopcnt` to `-mbmi2`. Emit the
+Clang object with further IR passes disabled. Compare R223 and
+the extended emitter with the same seven options on this bitcode.
+Each new object contains 709 static direct counts. The natural
+placement build and regular compiler both reproduced the trial
+object byte for byte. For each release, both variants matched
+Clang on six inputs times 250 Zstd frames per input using
+[codec_levels.py](codec_levels.py). Across both releases this
+checks 6,000 candidate frames. The original BMI2 modules and
+the R126 and R130 fixtures retained their R223 object bytes.
+See [the feature contract](../../docs/LLVM.md). Measure the
+new target separately from the R225 series.

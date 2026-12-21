@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-21. [R227 Emit register count forms under explicit feature contracts](benchmarks/meaning/README.md#r227-emit-register-count-forms-under-explicit-feature-contracts) (#150). Honor positive and negative function attributes even when adjacent functions require different hardware. A defined result for zero supports both LLVM poison policies. Retain the fallback when either the feature or a proved width is absent.
+
 - 2026-12-21. [R226 Discover feature gated direct count forms](benchmarks/meaning/README.md#r226-discover-feature-gated-direct-count-forms) (#150). Use solver results to distinguish total operations from those valid only for nonzero inputs. Keep feature availability separate from equivalence. BMI2 alone does not promise BMI1 or LZCNT.
 
 - 2026-12-21. [R225 Establish the matched baseline for the parity run](benchmarks/meaning/README.md#r225-establish-the-matched-baseline-for-the-parity-run) (#150). Repeat the original control before attributing differences to selection. Preserve linked bitcode, compressor settings and CPU features within each comparison.

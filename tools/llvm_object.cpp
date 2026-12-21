@@ -2899,7 +2899,38 @@ struct Emitter : Native {
     }
   }
 #include "llvm_bitstream_match.h"
+#include "llvm_count_forms.h"
+  unsigned countFeatures = 0, countSelected = 0;
+  void enableCounts(Function &f) {
+    countFeatures = 0;
+    auto attr = f.getFnAttribute("target-features");
+    if (!attr.isValid())
+      return;
+    SmallVector<StringRef, 16> features;
+    attr.getValueAsString().split(features, ',');
+    for (unsigned i = 0; i < std::size(countForms); ++i)
+      if (llvm::is_contained(features, countForms[i].enable) &&
+          !llvm::is_contained(features, countForms[i].disable))
+        countFeatures |= 1u << i;
+  }
+  const CountForm *countForm(CallInst &c) const {
+    if (!countFeatures || c.hasOperandBundles() || c.isMustTailCall() ||
+        c.getCallingConv() != CallingConv::C)
+      return nullptr;
+    auto id = c.getIntrinsicID();
+    if (id != Intrinsic::cttz && id != Intrinsic::ctlz && id != Intrinsic::ctpop)
+      return nullptr;
+    for (unsigned i = 0; i < std::size(countForms); ++i) {
+      const auto &form = countForms[i];
+      if ((countFeatures & (1u << i)) && id == form.intrinsic &&
+          c.getType()->isIntegerTy(form.width))
+        return &form;
+    }
+    return nullptr;
+  }
   bool registerIntrinsic(CallInst &c) const {
+    if (countForm(c))
+      return true;
     if (bitMode && bitCalls.contains(&c))
       return true;
     if (r)
@@ -2929,6 +2960,16 @@ struct Emitter : Native {
         return emitBits(c, it->second, d);
     bool sign = id == Intrinsic::smin || id == Intrinsic::smax;
     int l = read(c.getArgOperand(0), args[0], sign);
+    if (auto *form = countForm(c)) {
+      ++countSelected;
+      if (form->prefix)
+        byte(form->prefix);
+      rex(d, l, form->width == 64);
+      byte(15);
+      byte(form->opcode);
+      mod(d, l);
+      return;
+    }
     if (id == Intrinsic::ctlz) {
       ++scanCount;
       bool wide = c.getType()->isIntegerTy(64);
@@ -6291,6 +6332,8 @@ struct Emitter : Native {
   bool privateFields = false, deferLoads = false;
   unsigned deadWrites = 0, delayedReads = 0;
   void function(Function &f) {
+    if (x && bitMode == 4)
+      enableCounts(f);
     if (joint == Hot && loopReport)
       loopColors.clear();
     values.end = postEnd = stackEnd = SIZE_MAX;
@@ -7040,7 +7083,7 @@ int main(int argc, char **argv) try {
         << " first differences, " << e.vectorSpills << " vector homes, "
         << e.bitShifts << " bit shifts, " << e.bitMasks << " bit fields, "
         << e.unaryCounts << " unary counts, " << e.bitTables << " bit tables, " << e.bitPairs << " bit pairs, " << e.bitHomes << " bit homes, "
-        << e.scanCount << " scans, " << e.blockCount << " SIMD blocks, " << e.regionCount << " SIMD regions, " << e.packedCopies << " packed copies, " << e.packedCount << " packed stores, " << e.maskCount << " SIMD masks, " << e.reusedBroadcasts << " reused broadcasts, "
+        << e.countSelected << " direct counts, " << e.scanCount << " scans, " << e.blockCount << " SIMD blocks, " << e.regionCount << " SIMD regions, " << e.packedCopies << " packed copies, " << e.packedCount << " packed stores, " << e.maskCount << " SIMD masks, " << e.reusedBroadcasts << " reused broadcasts, "
         << e.inherited.size() << " inherited bounds, " << e.rebuilt
         << " rebuilt addresses, " << e.splits << " resident splits, "
         << e.residentUses << " resident uses, " << e.chains << " chains, "

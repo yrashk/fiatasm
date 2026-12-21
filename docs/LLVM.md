@@ -498,13 +498,25 @@ any byte from that bound to the end of the object. Inbounds alone
 allows negative indices. Older LLVM versions skip objects with
 dynamic GEPs. See the [two-input results](../benchmarks/meaning/README.md#r133-unread-private-fields).
 
-## Select BMI2 bitstream operations
+## Select bitstream operations on x86-64
 
 Use `build/llvm-object --bitstream tools/llvm_covers.json in.bc out.o`
-to try the x86-64 bitstream selector. The function must explicitly
-list `+bmi2` in `target-features`. An absent feature or any `-bmi2`
-keeps the ordinary lowering. The caller must supply compatible
+to try the x86-64 bitstream selector. The caller must supply compatible
 hardware. The emitter does no runtime dispatch.
+
+Direct counts use independent per-function `target-features`.
+The selector accepts `+bmi` for trailing zeros, `+lzcnt` for
+leading zeros and `+popcnt` for population count. Both zero
+counts cover i32 and i64, population count covers i64. All
+include zero inputs. A missing feature or its explicit negative
+keeps the existing lowering. For example, `+bmi2` alone enables
+none of these forms. The log records static `direct counts`.
+Regenerate the table with `python3 tools/llvm_count_forms.py`
+and compare stdout to `tools/llvm_count_forms.h`.
+
+For the BMI2 operations below, the function must explicitly
+list `+bmi2` in `target-features`. An absent feature or any
+`-bmi2` keeps the ordinary lowering.
 
 The pass recognizes variable shifts of i32 and i64, removes redundant
 count masks and extracts low fields from shift-based masks or private
