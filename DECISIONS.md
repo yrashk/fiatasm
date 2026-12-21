@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-21. [R224 Measure dependencies on overwritten registers](benchmarks/meaning/README.md#r224-measure-dependencies-on-overwritten-registers) (#150). Separate architectural value dependence from timing. Use measured microarchitecture data only to rank legal choices. An instruction with the same latency and micro-op count can put a different edge on a recurrence.
+
 - 2026-12-21. [R223 Summarize the native codec comparison](benchmarks/meaning/README.md#r223-summarize-the-native-codec-comparison) (#150). Keep the combined path opt-in. It clears the six-input aggregate performance and compilation targets, but baseline x86-64, earlier upstream versions and individual placements give different results.
 
 - 2026-12-21. [R222 Reproduce the original baseline at every placement](benchmarks/meaning/README.md#r222-reproduce-the-original-baseline-at-every-placement) (#150). Verify the baseline by replaying the actual object offsets. Agreement on summed code size or the compressed output alone would miss a change in scheduling or internal branch layout.

@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R224 Measure dependencies on overwritten registers](benchmarks/meaning/README.md#r224-measure-dependencies-on-overwritten-registers)
+(#150) finds 15 x86 register forms whose output is independent of the old destination on the tested domain. Two bit scans still carry a strong timing dependency on this host.
+
 [R223 Summarize the native codec comparison](benchmarks/meaning/README.md#r223-summarize-the-native-codec-comparison)
 (#150) records a 15.6% reduction in native Zstd time and 13.2% fewer function bytes versus R130. The integrated compiler took 0.9904 times the baseline compile time over 512 pairs.
 

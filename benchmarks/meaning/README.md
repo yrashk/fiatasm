@@ -13946,3 +13946,62 @@ R221 isolated much of that slowdown with a scan destination
 experiment. A profitable follow-up would test choosing an
 already available destination at allocation time without
 inserting a reset before every scan.
+
+## R224 Measure dependencies on overwritten registers
+
+Run [old_destination.py](old_destination.py) from the repository
+root with the Fiat probe built. The native harness requires
+x86-64 Linux with BMI1, POPCNT and LZCNT. This experiment uses
+no application code.
+
+```sh
+PYTHONPATH=tools taskset -c 1 python3 benchmarks/meaning/old_destination.py
+PYTHONPATH=tools taskset -c 2 python3 benchmarks/meaning/old_destination.py --trials 160
+```
+
+Enumerate x64 meanings with two register operands in the same
+32- or 64-bit class. Instantiate the accumulator and count
+registers. Leave arithmetic flags dead. For nonzero low 32 bits
+of the source, require coverage by the defined paths and prove
+that varying the initial destination preserves the path and
+result. Reject changes to the source or memory and unsupported
+symbolic inputs. This checks the selected register instances.
+ADD, XCHG, conditional move and two-source XOR fail this filter.
+
+For each survivor, probe its Fiat encoding and build a loop.
+Each step applies three dependent multiplies to the destination
+and then overwrites it using the invariant source. Immediately
+before the overwrite, insert a three-byte NOP, a self XOR or
+a copy of the source. Check equal instruction lengths and the
+returned value. Use 16 steps per iteration, 25,000 iterations
+per batch. Reverse the shuffled order within each trial pair.
+Change the nonzero input between pairs. Exclude the warm-up pair.
+
+On an Intel Xeon Platinum 8573C, median thread CPU nanoseconds
+per step for 160 trials on CPU 2 follow. The ratio is the median
+of NOP time divided by the slower of the two alternatives in
+each trial. The final column counts ratios above 1.5.
+
+| Form | Cost | NOP | Clear | Copy | Ratio | Above 1.5 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| blsi rax, rcx | (1, 1) | 0.915 | 0.895 | 0.909 | 0.951 | 6 |
+| blsmsk rax, rcx | (1, 1) | 0.898 | 0.922 | 0.905 | 0.944 | 5 |
+| blsr rax, rcx | (1, 1) | 0.907 | 0.903 | 0.899 | 0.952 | 4 |
+| bsf rax, rcx | (3, 1) | 3.727 | 1.203 | 1.199 | 2.905 | 156 |
+| bsr rax, rcx | (3, 1) | 3.775 | 1.235 | 1.192 | 2.919 | 155 |
+| lzcnt rax, rcx | (3, 1) | 1.188 | 1.200 | 1.192 | 0.960 | 6 |
+| mov rax, rcx | (0, 1) | 0.902 | 0.898 | 0.908 | 0.935 | 6 |
+| popcnt rax, rcx | (3, 1) | 1.228 | 1.203 | 1.214 | 0.946 | 5 |
+| tzcnt rax, rcx | (3, 1) | 1.199 | 1.224 | 1.202 | 0.947 | 2 |
+| blsi eax, ecx | (1, 1) | 0.910 | 0.900 | 0.891 | 0.954 | 4 |
+| blsmsk eax, ecx | (1, 1) | 0.899 | 0.911 | 0.902 | 0.943 | 4 |
+| blsr eax, ecx | (1, 1) | 0.898 | 0.905 | 0.903 | 0.944 | 7 |
+| lzcnt eax, ecx | (3, 1) | 1.189 | 1.224 | 1.197 | 0.950 | 3 |
+| mov eax, ecx | (1, 1) | 0.892 | 0.900 | 0.903 | 0.934 | 7 |
+| tzcnt eax, ecx | (3, 1) | 1.217 | 1.189 | 1.200 | 0.965 | 7 |
+
+BSF and BSR stand apart. The initial 80 trials on CPU 1 gave
+ratios of 2.820 and 2.897. All other medians stayed below one
+in both runs. The multiply chain amplifies a dependency and
+does not estimate application speedup. Treat the result as
+local to this CPU. No native timing enters compiler selection.
