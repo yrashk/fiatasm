@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R218 Compare the combined selector to Clang across releases](benchmarks/meaning/README.md#r218-compare-the-combined-selector-to-clang-across-releases)
+(#150) matches function entry addresses against Clang 23 for Zstd 1.5.7 and 1.6.0 with BMI2 enabled during C compilation.
+
 [R217 Measure the combined selector against both releases](benchmarks/meaning/README.md#r217-measure-the-combined-selector-against-both-releases)
 (#150) compares R216 with R207 and the original R130 compiler on the same bitcode, feature set, inputs and entry placements.
 

@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-21. [R218 Compare the combined selector to Clang across releases](benchmarks/meaning/README.md#r218-compare-the-combined-selector-to-clang-across-releases) (#150). Measure the remaining gap independently from the R130 improvement. A directly targeted build changes intrinsic availability, and the compiler can only be compared on inputs it supports.
+
 - 2026-12-21. [R217 Measure the combined selector against both releases](benchmarks/meaning/README.md#r217-measure-the-combined-selector-against-both-releases) (#150). Check Zstd, zlib and LZ4 together. Changing how copies are lowered can shrink rarely executed functions while changing register pressure in the hot path.
 
 - 2026-12-21. [R216 Combine optional SIMD regions with bitstream selection](benchmarks/meaning/README.md#r216-combine-optional-simd-regions-with-bitstream-selection) (#150). Permit the optional vector passes to run alongside the bitstream selector. Their matchers already check the operand shapes, features and memory ordering. Preserve existing single-option behavior and keep default selection unchanged.

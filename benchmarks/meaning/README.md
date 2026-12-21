@@ -13619,3 +13619,50 @@ between R207 and R216 on Zstd is much smaller than the total
 gain. Crediting SIMD with the entire improvement would overlook
 the effects of register allocation, loop layout and scalar
 selection. The Clang ratio here still includes natural placement.
+
+## R218 Compare the combined selector to Clang across releases
+
+Use [matched.py](matched.py) with R216's seven flags and
+the R204 and R210 Direct O2 modules. Keep LZ4 and zlib
+unchanged. Compare to Clang 23 at O2 with further IR passes
+disabled. Both compilers receive identical linked bitcode.
+Verify every function address and the emitted streams before
+timing. Each payload gets 48 trials per placement at the
+four matched offsets. The seeds start at 218 for 1.5.7 and
+1,218 for 1.6.0, increasing by one in table order. Ratios
+above one mean Fiat took longer.
+
+| Zstd release | Functions | Clang bytes | Fiat bytes | Size ratio |
+| --- | ---: | ---: | ---: | ---: |
+| 1.5.7 | 641 | 614,234 | 855,246 | 1.3924 |
+| 1.6.0 | 646 | 616,302 | 857,929 | 1.3921 |
+
+| Release | Input | Zstd Fiat / Clang | LZ4 | zlib |
+| --- | --- | ---: | ---: | ---: |
+| 1.5.7 | Periodic | 1.0939 [1.0614, 1.1257] | 1.0588 | 0.9619 |
+| 1.5.7 | Source | 1.0634 [1.0472, 1.0771] | 1.1224 | 1.0572 |
+| 1.5.7 | SQLite | 1.0620 [1.0466, 1.0759] | 1.0812 | 1.0556 |
+| 1.5.7 | PDF | 1.1021 [1.0732, 1.1332] | 1.1393 | 1.0975 |
+| 1.5.7 | DVI | 1.0618 [1.0480, 1.0772] | 1.1119 | 1.0754 |
+| 1.5.7 | Code | 1.0982 [1.0875, 1.1172] | 1.1179 | 1.0954 |
+| 1.5.7 | Geometric mean | 1.0801 | 1.1049 | 1.0561 |
+| 1.6.0 | Periodic | 1.1191 [1.0925, 1.1423] | 1.0360 | 0.9823 |
+| 1.6.0 | Source | 1.0836 [1.0726, 1.0899] | 1.0951 | 1.0542 |
+| 1.6.0 | SQLite | 1.0608 [1.0460, 1.0756] | 1.0824 | 1.0478 |
+| 1.6.0 | PDF | 1.0839 [1.0502, 1.1120] | 1.1607 | 1.1364 |
+| 1.6.0 | DVI | 1.0716 [1.0575, 1.0871] | 1.1134 | 1.0846 |
+| 1.6.0 | Code | 1.0870 [1.0759, 1.0985] | 1.1178 | 1.0842 |
+| 1.6.0 | Geometric mean | 1.0842 | 1.1002 | 1.0639 |
+
+Both matched Zstd ratios are about 1.08. On 1.5.7, R204
+reported 1.0993 for Zstd, 1.1025 for LZ4 and 1.0994 for
+zlib. These were separate runs. Use R217 for the direct
+paired comparison between selectors. Even with the smaller
+objects, the current build emits 39% more function bytes than
+Clang. Every Zstd interval here remains above one.
+
+The single cold compilations for the two linked modules took
+409 and 416 ms for Fiat and 6,286 and 5,878 ms for Clang.
+These observations include the benchmark compilation options,
+including function sections on Clang. They exclude C to bitcode
+translation and do not establish a precise compile speed ratio.
