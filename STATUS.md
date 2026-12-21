@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R229 Attribute dynamic work to functions across three codecs](benchmarks/meaning/README.md#r229-attribute-dynamic-work-to-functions-across-three-codecs)
+(#150) adds a streaming QEMU comparison for two codec objects. It counts executed x64 instructions by symbol, verifies round trips and requires equal compressed bytes.
+
 [R228 Measure direct counts under matched feature contracts](benchmarks/meaning/README.md#r228-measure-direct-counts-under-matched-feature-contracts)
 (#150) compares the R227 count selector with R223 on linked inputs explicitly enabling all three count features. It reports both compiler time and native runtime.
 

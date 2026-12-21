@@ -14163,3 +14163,48 @@ include one. Keep the capability for explicit targets, with
 no change to the BMI2 control and no claim of a general
 runtime win. The gap to natural Clang remains roughly 8%
 to 10% for Zstd on this wider feature set.
+
+## R229 Attribute dynamic work to functions across three codecs
+
+Run [codec_work.py](codec_work.py) on the R225 BMI2 pair for
+1.5.7 with the six 256 KiB inputs. The two objects came from
+the same bitcode. The driver checks each restored buffer then
+compares the compressed lengths and bytes. QEMU user mode
+records translation blocks with chaining disabled. Weight
+each decoded PC by the number of block entries. Count only
+symbols from the objects. This excludes the harness and libc.
+Sum the six runs without normalizing by input difficulty.
+
+The table gives executed instructions followed by Fiat minus
+Clang differences. RSP counts instructions with a memory
+operand based on RSP, including address calculations. Copies
+count register to register MOV. Jumps include direct and
+indirect jumps and exclude calls. Bytes are instruction lengths
+weighted by execution count. They do not measure cache misses.
+The streaming implementation reproduced every column of the
+original run, which decoded each input separately.
+
+| Function | Clang | Fiat | Extra | RSP | Copies | LEA | Jumps | Bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| lz4 | 19,306,193 | 22,748,493 | 3,442,300 | 1,617,291 | 923,283 | 1,352,330 | 232,367 | 21,140,590 |
+| `LZ4_compress_fast_extState` | 15,374,167 | 18,229,513 | 2,855,346 | 1,397,433 | 807,201 | 935,350 | 229,801 | 18,029,792 |
+| `LZ4_decompress_safe` | 3,931,966 | 4,518,860 | 586,894 | 219,846 | 116,034 | 416,968 | 2,566 | 3,110,648 |
+| `LZ4_compress_default` | 60 | 120 | 60 | 12 | 48 | 12 | 0 | 150 |
+| zlib | 272,174,441 | 350,453,055 | 78,278,614 | 36,428,870 | 12,448,774 | 37,496,661 | 1,945,251 | 443,854,263 |
+| `longest_match` | 147,181,966 | 192,102,711 | 44,920,745 | 32,227,479 | -713,391 | 20,486,493 | 839,333 | 279,670,444 |
+| `deflate_slow` | 64,144,355 | 80,474,673 | 16,330,318 | 573,544 | 6,420,642 | 6,529,893 | -162,685 | 81,217,175 |
+| `compress_block` | 21,319,113 | 28,487,054 | 7,167,941 | 1,113,236 | 3,029,393 | 870,858 | 201,406 | 25,181,853 |
+| `inflate_fast` | 21,703,306 | 26,174,869 | 4,471,563 | 1,671,682 | 3,033,738 | 1,993,153 | 787,536 | 30,693,489 |
+| zstd | 66,793,019 | 79,623,406 | 12,830,387 | 3,437,594 | 2,799,499 | 7,272,385 | 493,045 | 70,197,242 |
+| `ZSTD_encodeSequences` | 11,322,203 | 15,056,624 | 3,734,421 | 2,168,259 | 1,084,110 | 1,083,967 | 240,857 | 21,802,791 |
+| `HIST_count_parallel_wksp` | 2,331,877 | 5,420,512 | 3,088,635 | 347,934 | 394,502 | 1,508,530 | 53,874 | 10,085,973 |
+| `ZSTD_compressBlock_doubleFast` | 30,227,100 | 32,121,474 | 1,894,374 | 1,599,962 | -774,331 | 1,939,161 | 80,090 | 20,434,645 |
+| `ZSTD_decompressSequences` | 17,269,816 | 18,461,850 | 1,192,034 | -1,271,540 | 969,062 | 1,788,571 | 171,847 | 5,531,805 |
+
+LZ4 compression accounts for 83% of the instruction difference
+in LZ4. The zlib match search accounts for 57% of its difference.
+Zstd sequence encoding and the parallel histogram together
+account for 53% of the Zstd difference. These fractions describe
+dynamic work. They do not predict the speedup from deleting an
+instruction. For example, the decompressor executes fewer RSP
+operands than Clang while executing more total instructions.

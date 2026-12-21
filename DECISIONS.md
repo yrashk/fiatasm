@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-21. [R229 Attribute dynamic work to functions across three codecs](benchmarks/meaning/README.md#r229-attribute-dynamic-work-to-functions-across-three-codecs) (#150). Use executed instruction counts to bound the frequency of a change. Keep native time as the decision criterion. Stack addressing, copies and address generation overlap and their counts cannot be added as independent savings.
+
 - 2026-12-21. [R228 Measure direct counts under matched feature contracts](benchmarks/meaning/README.md#r228-measure-direct-counts-under-matched-feature-contracts) (#150). Compare each target to a control on the same bitcode. Changing feature flags on just one side would conflate backend selection with earlier optimization and hardware availability.
 
 - 2026-12-21. [R227 Emit register count forms under explicit feature contracts](benchmarks/meaning/README.md#r227-emit-register-count-forms-under-explicit-feature-contracts) (#150). Honor positive and negative function attributes even when adjacent functions require different hardware. A defined result for zero supports both LLVM poison policies. Retain the fallback when either the feature or a proved width is absent.
