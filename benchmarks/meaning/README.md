@@ -13556,3 +13556,66 @@ matched exactly. The parser also rejected five incompatible
 or out-of-order combinations. Rebuilding the normal and
 placement tools reproduced all four Direct objects. The
 normal tool reproduced the combined R130 fixture.
+
+## R217 Measure the combined selector against both releases
+
+Use R130's bitcode, the R190 option sequence on R207 and
+the R216 sequence on the combined build. Run R171 on one
+core with seed 217. Each of the 160 measured rounds and
+the warm-up round checks all three objects against the
+corresponding frozen output.
+
+| Compiler | Median ms | Paired time / R130 | Function bytes |
+| --- | ---: | ---: | ---: |
+| R130 | 457.73 | 1 | 985,734 |
+| R207 | 474.27 | 1.0248 [1.0063, 1.0387] | 942,383 |
+| R216 | 455.46 | 0.9916 [0.9819, 1.0033] | 855,190 |
+
+Use 64 native trials per placement with seeds 217 through
+5217 in steps of 1,000. Check natural placement objects
+against the compiler timing references. Match the function
+entries for comparisons with R130 and R207. Compare Clang
+and Fiat at natural layout in the last column.
+
+| Zstd | R216 / R130 | R216 / R207 | R216 / Clang |
+| --- | ---: | ---: | ---: |
+| Periodic | 0.7741 [0.7592, 0.7900] | 0.9888 [0.9688, 1.0088] | 1.0561 [1.0222, 1.1033] |
+| Source | 0.8583 [0.8524, 0.8670] | 0.9781 [0.9673, 0.9914] | 1.0550 [1.0276, 1.0721] |
+| Code | 0.8500 [0.8421, 0.8588] | 0.9809 [0.9691, 0.9908] | 1.0814 [1.0703, 1.1113] |
+| PDF | 0.8806 [0.8580, 0.9034] | 1.0225 [0.9966, 1.0472] | 1.0714 [1.0022, 1.1245] |
+| SQLite | 0.8551 [0.8412, 0.8668] | 0.9901 [0.9757, 1.0055] | 1.0547 [1.0233, 1.0830] |
+| DVI | 0.8474 [0.8375, 0.8613] | 0.9954 [0.9821, 1.0100] | 1.0613 [1.0222, 1.0887] |
+
+The geometric means across inputs are 0.8436, 0.9925, 1.0633, respectively.
+
+| R216 / R130 | 0 | 16 | 32 | 48 |
+| --- | ---: | ---: | ---: | ---: |
+| Periodic | 0.7726 | 0.7805 | 0.7811 | 0.7623 |
+| Source | 0.8614 | 0.8623 | 0.8586 | 0.8508 |
+| Code | 0.8639 | 0.8630 | 0.8256 | 0.8479 |
+| PDF | 0.8625 | 0.8533 | 0.9123 | 0.8956 |
+| SQLite | 0.8565 | 0.8682 | 0.8358 | 0.8605 |
+| DVI | 0.8440 | 0.8580 | 0.8460 | 0.8415 |
+
+| R216 / R130 | LZ4 | zlib |
+| --- | ---: | ---: |
+| Periodic | 0.9806 [0.9616, 0.9995] | 0.9506 [0.9227, 0.9670] |
+| Source | 0.9935 [0.9808, 1.0003] | 0.9866 [0.9707, 1.0007] |
+| Code | 0.9782 [0.9642, 0.9889] | 0.9963 [0.9854, 1.0105] |
+| PDF | 0.9806 [0.9416, 1.0099] | 0.9591 [0.9387, 0.9854] |
+| SQLite | 0.9753 [0.9615, 0.9912] | 0.9760 [0.9576, 0.9933] |
+| DVI | 0.9754 [0.9589, 0.9942] | 0.9766 [0.9633, 0.9909] |
+Relative to R130, R216 saves 15.6% on Zstd by geometric
+mean. Five inputs clear the 10% target even at the upper
+endpoint. PDF clears it at the point estimate, but its
+interval reaches 0.9034 and its +32 placement reaches
+0.9123. Overall 23 of 24 placement medians clear 10%.
+LZ4 and zlib take 0.9806 and 0.9741 times R130 by geometric
+mean, with no observed slowdown in the pooled estimates.
+
+R216 saves 13.2% in function bytes compared with R130. The
+paired compiler interval is inside the budget. The difference
+between R207 and R216 on Zstd is much smaller than the total
+gain. Crediting SIMD with the entire improvement would overlook
+the effects of register allocation, loop layout and scalar
+selection. The Clang ratio here still includes natural placement.

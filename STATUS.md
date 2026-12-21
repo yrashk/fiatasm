@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R217 Measure the combined selector against both releases](benchmarks/meaning/README.md#r217-measure-the-combined-selector-against-both-releases)
+(#150) compares R216 with R207 and the original R130 compiler on the same bitcode, feature set, inputs and entry placements.
+
 [R216 Combine optional SIMD regions with bitstream selection](benchmarks/meaning/README.md#r216-combine-optional-simd-regions-with-bitstream-selection)
 (#150) tests the existing SIMD selectors together with R207. Function bodies shrink 9.3% on the original fixture. Both SQLite checks and 7,500 cross-level Zstd comparisons passed.
 
