@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-21. [R232 Check free scratch registers in the final code](benchmarks/meaning/README.md#r232-check-free-scratch-registers-in-the-final-code) (#150). Use machine traces only to estimate opportunity. An absent register in the emitted loop does not prove that rewriting the loop leaves it free. Check implicit operands, register aliases, parallel copies and every incoming path before using the scratch register.
+
 - 2026-12-21. [R231 Carry partial computations across unchanged recurrence arms](benchmarks/meaning/README.md#r231-carry-partial-computations-across-unchanged-recurrence-arms) (#150). Keep the recurrence transformation experimental. Placing the new computation on update edges leaves redundant address calculations on the common path. The next comparison tests the placement of those remaining computations.
 
 - 2026-12-21. [R230 Repeat memory updates on the current compiler](benchmarks/meaning/README.md#r230-repeat-memory-updates-on-the-current-compiler) (#150). Keep the indexed form as a candidate for the combined experiment. The workload sensitivity repeats and the simpler update alone does not save time across the six inputs. Leave production unchanged.

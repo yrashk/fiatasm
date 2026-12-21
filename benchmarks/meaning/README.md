@@ -14328,3 +14328,42 @@ that address as well as the one used by the comparison.
 The largest improvement in the matched means is 0.36% for
 Replace. At natural placement that same variant loses to
 Control on the geometric mean.
+
+## R232 Check free scratch registers in the final code
+
+For each R229 Fiat binary add the six PC counts for each
+function. Decode complete functions with Capstone. Use direct
+branches, fallthroughs and returns to construct instruction
+predecessors. For a backward edge, walk predecessors from
+the source to the header, stopping at the header. Union the
+closures of backedges to the same header. Reject a closure
+containing the first instruction, one with over 200 instructions
+or a header without exactly one external predecessor. A closure
+can include a side path laid out after the backward branch.
+
+Consider headers reached at least 1,000 times. Reject calls,
+indirect jumps, RSP writes and stack operands with unknown
+access or a variable index. Collect implicit and explicit
+register accesses, ignoring padding NOPs. Treat partial GPRs
+as their full register. Look for one of the three SysV scratch
+registers reserved by the emitter. Count 4 and 8 byte RSP reads
+with no overlapping direct RSP writes in the closure. Also count
+MOVABS immediate definitions. Filter out loops with neither.
+This is a screening test. It does not rule out indirect stack
+writes or a register being live through the loop.
+
+| Loop in | Offset | Instructions | Scratch absent | Header visits | External predecessor executions | Most frequent opportunity |
+| --- | ---: | ---: | --- | ---: | ---: | --- |
+| LZ4_compress_fast_extState | 2256 | 27 | RAX | 336,515 | 56,300 | 666,670 reads at RSP + 56 |
+| inflate_table | 2336 | 11 | RAX, RSI | 22,797 | 8,480 | 22,797 reads at RSP + 48 |
+| HIST_count_parallel_wksp | 224 | 114 | RAX, RSI | 45,065 | 43 | 180,260 reads at RSP |
+| FSE_buildCTable_wksp | 432 | 26 | RAX, RDI, RSI | 6,592 | 46 | 13,184 reads at RSP + 24 |
+
+One LZ4 loop, one zlib loop and seven Zstd loops survived.
+These are the largest by codec. The LZ4 loop also materializes
+a constant 336,515 times. Its pointer and pointer to integer
+view occupy the same stack slot. A register could replace
+both a folded subtraction operand and a base reload, or cache
+the constant. Those alternatives compete for RAX. Compare
+them separately. The existing memory update experiment may
+already remove the histogram opportunity.

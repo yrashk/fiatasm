@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R232 Check free scratch registers in the final code](benchmarks/meaning/README.md#r232-check-free-scratch-registers-in-the-final-code)
+(#150) looks for scratch registers unused throughout a closed loop in the final executable. One LZ4 loop contains two frequent reads of a single stack slot and a repeated wide immediate.
+
 [R231 Carry partial computations across unchanged recurrence arms](benchmarks/meaning/README.md#r231-carry-partial-computations-across-unchanged-recurrence-arms)
 (#150) compares four ways to carry a derived value through control flow. Two improve zlib on Source, but none gives a consistent advantage across all six inputs.
 
