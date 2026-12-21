@@ -13666,3 +13666,36 @@ The single cold compilations for the two linked modules took
 These observations include the benchmark compilation options,
 including function sections on Clang. They exclude C to bitcode
 translation and do not establish a precise compile speed ratio.
+
+## R219 Repeat compilation with the integrated executable
+
+Use [compile_pairs.py](compile_pairs.py), pinned to one core.
+Reuse the R217 module and require byte identity against the
+previously timed object for every invocation of each compiler.
+Use R130 with `--bitstream` and R216 with the seven options
+in its example. Measure complete process time through ELF
+emission after a warm-up. Exclude C frontend compilation and
+linking. Use seed 219 and bootstrap reversed pairs.
+
+| Compiler | Process median ms | Paired median / R130 | 95% interval |
+| --- | ---: | ---: | ---: |
+| R130 | 397.34 | 1 | |
+| R216 | 393.08 | 0.9904 | 0.9837 to 0.9955 |
+
+All 1,026 objects matched, including the two warm-ups.
+The 512 measured pairs put the integrated tool inside the
+5% allowance. This confirms the R217 result on another core
+with two executables instead of three. The small improvement
+in compilation time is specific to this fixture and machine.
+
+Independently rerun the extended [bit_loops.py](bit_loops.py)
+check with all seven options on seeds 7936 to 8031, with the
+same Clang oracle used in R209. Each row covers 294,912
+executions. All return values and buffers matched.
+
+| IR | Joined slots | Variable shifts | Temporary ranges |
+| --- | ---: | ---: | ---: |
+| Unoptimized | 13,664 | 16,090 | 1,086 |
+| O1 | 9,465 | 13,751 | 462 |
+| O2 | 9,393 | 13,746 | 479 |
+| O2 with optsize | 9,393 | 13,746 | 479 |

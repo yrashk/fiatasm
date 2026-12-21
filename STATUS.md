@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R219 Repeat compilation with the integrated executable](benchmarks/meaning/README.md#r219-repeat-compilation-with-the-integrated-executable)
+(#150) checks the integrated R216 tool against the R130 compiler in a two-way paired run, including object emission.
+
 [R218 Compare the combined selector to Clang across releases](benchmarks/meaning/README.md#r218-compare-the-combined-selector-to-clang-across-releases)
 (#150) matches function entry addresses against Clang 23 for Zstd 1.5.7 and 1.6.0 with BMI2 enabled during C compilation.
 
