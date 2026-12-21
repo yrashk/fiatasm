@@ -323,7 +323,7 @@ scalar lanes. These include simple transfers, phis, integer arithmetic,
 comparisons, selects, integer casts, constant shuffles and broadcasts,
 fixed inserts and extracts, and add, and, or, xor and unsigned maximum
 reductions. Scalar expansion keeps loads at their original positions.
-The limit is 32 lanes. Scalable vectors, vector calling conventions,
+The limit is 64 lanes. Scalable vectors, vector calling conventions,
 arbitrary intrinsics, masked memory operations and ordered vector
 accesses remain outside this profile. Unsupported cases fail compilation.
 
@@ -698,14 +698,17 @@ unsupported alignments and other targets' `byval` attributes.
 
 For `[2 x i64]` and `{ i64, i64 }` returns the allocator owns the first
 lane and a private stack slot holds the second. The emitter handles
-insertion, extraction and calls. AArch64 and RV64 can pass these values
+insertion, extraction and calls. On x86-64 it also accepts
+`{ ptr, i64 }` results when the pointer occupies 64 bits in
+address space zero. The pointer is returned in RAX and the integer
+in RDX. AArch64 and RV64 can pass the integer pairs
 in two available integer registers. Clang splits the corresponding
 SysV arguments before this stage. General aggregate phis and partially
 stack-passed pairs remain unsupported.
 
 Clang may generate fixed vector transfers for struct copies even with
 loop and SLP vectorization off. The backend splits simple loads, phis
-and stores of up to 32 integer or flat pointer lanes, keeping reads at
+and stores of up to 64 integer or flat pointer lanes, keeping reads at
 the original load site so overlapping copies preserve the original
 bytes. See [fixed integer vectors](#select-fixed-integer-vectors) for
 packed operations, scalar expansion and limits.

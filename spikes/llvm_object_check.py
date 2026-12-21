@@ -1732,6 +1732,7 @@ TYPES = """
 typedef unsigned long U;
 typedef struct { U a,b,c; } Large;
 typedef struct { U a,b; } Pair;
+typedef struct { U *data; U n; } Span;
 """
 CALLEE = TYPES + """
 double sumArgs(int count, ...) {
@@ -1759,6 +1760,9 @@ Large adjust(U n, Large v, U b, U c, U d, U e, U f, U g, U h, U i) {
     return v;
 }
 Pair bounds(U x, U y) { return (Pair){x + y, x ^ y}; }
+#ifdef __x86_64__
+Span skip(U *p, U n) { return (Span){p + 1, n - 1}; }
+#endif
 """
 CALLER = TYPES + """
 extern double sumArgs(int, ...);
@@ -1771,7 +1775,15 @@ int fpCheck(void) {
 }
 extern Large adjust(U, Large, U, U, U, U, U, U, U, U);
 extern Pair bounds(U, U);
+#ifdef __x86_64__
+extern Span skip(U *, U);
+#endif
 U check(U n) {
+#ifdef __x86_64__
+    U data[2] = {n, n + 1};
+    Span s = skip(data, n);
+    if (s.data != data + 1 || s.n != n - 1) return 0;
+#endif
     Large v = { n, n + 1, n + 2 };
     Large w = adjust(n, v, 2, 3, 4, 5, 6, 7, 8, 9);
     Pair p = bounds(w.a, w.b);
@@ -2793,6 +2805,30 @@ def inline_choice_check(cc, header, root):
                       root / "unsupported.o"], capture_output=True, text=True)
         assert job.returncode and "unsupported asm contract" in job.stderr, job.stderr
     print(f"x86_64 {len(names)} inline pointer choices matched Clang")
+
+
+def large_mask_check(cc, header, root):
+    """Exercise both a partial word and a complete 64-bit lane mask."""
+    ir, names = [header], []
+    for w in (48, 64):
+        name = f"plan{w}"
+        names.append(name)
+        vector = f"<{w} x i16>"
+        constants = ", ".join(f"i16 {(j * 1009) % 65536}" for j in range(w))
+        ir += [f"define i64 @{name}(i64 %x, i64 %y) {{",
+               "%n = trunc i64 %x to i16",
+               f"%seed = insertelement {vector} poison, i16 %n, i32 0",
+               f"%v = shufflevector {vector} %seed, {vector} poison, <{w} x i32> zeroinitializer",
+               f"%cmp = icmp ult {vector} %v, <{constants}>",
+               f"%bits = bitcast <{w} x i1> %cmp to i{w}"]
+        if w < 64:
+            ir.append(f"%out = zext i{w} %bits to i64")
+        ir += ["ret i64 " + ("%bits" if w == 64 else "%out"), "}"]
+    text = "\n".join(ir)
+    bc = root / "lanes.bc"
+    sp.run(["llvm-as", "-o", bc], input=text, text=True, check=True)
+    sp.check_call(["build/llvm-object", "tools/llvm_covers.json", bc, root / "machine.o"])
+    check_literal_driver(cc, root, names, text)
 
 
 def check_literal_driver(cc, root, names, text):
@@ -4321,6 +4357,7 @@ def check(cpu, root):
         chain_check(cc, header, root)
         loop_spill_check(cc, header, root)
         inline_choice_check(cc, header, root)
+        large_mask_check(cc, header, root)
         machine_check(cc, header, root)
         representation_check(cc, header, root)
         parameter_check(cc, header, root)

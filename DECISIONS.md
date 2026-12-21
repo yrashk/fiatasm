@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-21. [R203 Return flat pointer pairs and expand larger lane masks](benchmarks/meaning/README.md#r203-return-flat-pointer-pairs-and-expand-larger-lane-masks) (#150). Keep the two-lane return convention narrow. A 64-bit flat pointer occupies the same register class as an integer here. Increasing a fixed scalarization bound does not change the set of supported vector operators.
+
 - 2026-12-21. [R202 Select explicit BMI2 low field intrinsics](benchmarks/meaning/README.md#r202-select-explicit-bmi2-low-field-intrinsics) (#150). Apply the feature and option gates to explicit intrinsic calls too. Enabling BMI2 during C compilation changes the IR, so the R130 feature-only fixture cannot establish support for that frontend output.
 
 - 2026-12-21. [R201 Combine SIMD grouping and register allocation](benchmarks/meaning/README.md#r201-combine-simd-grouping-and-register-allocation) (#150). Test the combinations independently. Expanding the use of vector registers changes the functions eligible for scalar scratch reservations, so savings from either optimization need not add.

@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R203 Return flat pointer pairs and expand larger lane masks](benchmarks/meaning/README.md#r203-return-flat-pointer-pairs-and-expand-larger-lane-masks)
+(#150) supports x86-64 pointer and length results plus scalar fallback for up to 64 fixed lanes. All four directly targeted Zstd builds passed 6,000 frame checks in total.
+
 [R202 Select explicit BMI2 low field intrinsics](benchmarks/meaning/README.md#r202-select-explicit-bmi2-low-field-intrinsics)
 (#150) supports LLVM's two x86 BZHI intrinsics using the register forms selected from Fiat meanings. It checks all eight count bits including counts beyond the lane width.
 

@@ -3,9 +3,12 @@
 // give lane one a dedicated slot independent of instruction order.
 DenseMap<V, int> highLane;
 int returnBuffer = -1;
-static bool pairType(Type *t) {
+bool pairType(Type *t) const {
   if (auto *s = dyn_cast<StructType>(t))
-    return s->getNumElements() == 2 && s->getElementType(0)->isIntegerTy(64) &&
+    return s->getNumElements() == 2 &&
+           (s->getElementType(0)->isIntegerTy(64) ||
+            (x && s->getElementType(0)->isPointerTy() &&
+             !s->getElementType(0)->getPointerAddressSpace() && dl.getPointerSizeInBits(0) == 64)) &&
            s->getElementType(1)->isIntegerTy(64);
   auto *v = dyn_cast<ArrayType>(t);
   return v && v->getNumElements() == 2 && v->getElementType()->isIntegerTy(64);
@@ -446,7 +449,7 @@ void splitCopies(Function &f) {
   DenseMap<V, SmallVector<Value *>> lanes;
   auto laneAt = [&](auto &self, Value *v, unsigned j, unsigned depth) -> Value * {
     auto *t = dyn_cast<FixedVectorType>(v->getType());
-    require(t && t->getNumElements() <= 32 && j < t->getNumElements() && depth < 256,
+    require(t && t->getNumElements() <= 64 && j < t->getNumElements() && depth < 256,
             "unsupported vector shape");
     auto *elem = t->getElementType();
     unsigned size = width(elem);

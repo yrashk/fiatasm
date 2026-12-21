@@ -12932,3 +12932,36 @@ separate from intrinsic coverage.
 The LLVM 23 integrated builds reproduced both the R199 fixture
 and the direct O2 object. The generated table matched byte for
 byte. `make llvm-object-check` and `make check-quick` passed.
+
+## R203 Return flat pointer pairs and expand larger lane masks
+
+R202 isolated an Os failure in zstdmt_compress and an O3
+failure in zstd_compress. Handle a first lane of type ptr
+in the existing two-lane x86-64 return path, requiring address
+space zero, a 64-bit pointer and an i64 second lane. Keep
+the second lane in the existing private home. Test the same
+function in both directions across the Clang ABI boundary
+and check both a pointer increment and a length decrement.
+
+Raise the fixed vector lane expansion limit to 64. Test a
+48-lane and a 64-lane unsigned comparison, packing the i1
+results into a scalar integer. Compare each with Clang on
+512 input pairs. The focused checks passed with LLVM 18 and 23.
+
+| Clang 23 frontend with -mbmi2 | IR instructions | Temporary ranges | Variable shifts | Low fields |
+| --- | ---: | ---: | ---: | ---: |
+| O1 | 138,382 | 109 | 1,811 | 75 |
+| O2 | 175,901 | 344 | 2,193 | 72 |
+| O3 | 189,268 | 357 | 2,376 | 72 |
+| Os | 126,039 | 53 | 1,767 | 64 |
+
+Each 38-file module compiled to ELF. Compare against Clang
+on the same bitcode with further IR passes disabled. All
+four builds passed the stream and buffer checks on five
+inputs. R195 also passed 1,500 frames per build using six
+inputs, ten lengths and 25 levels. Recompiling R130 still
+reproduces the R199 object.
+
+Both LLVM 23 integrated compilers matched the four directly
+targeted objects. The full local LLVM object check and quick
+check passed.
