@@ -13223,3 +13223,30 @@ but R206's gains do not transfer in full. The 3.97% paired
 compile penalty has an upper endpoint of 7.19%. These are runs
 on the same CPU with different feature permissions. They cannot
 predict the exact result on an older microarchitecture.
+
+## R209 Exercise register reservations after scalar optimization
+
+Give [bit_loops.py](bit_loops.py) the option to run LLVM 23
+`opt` once on each generated module. Disable loop unrolling,
+loop vectorization and SLP. Use the resulting bitcode for both
+backends and disable Clang's further IR passes. For the size
+case mark every function `optsize` and use O2, following LLVM
+23's diagnostic for the removed Os pipeline. The compiler
+under test receives only the bitcode.
+
+Use 384 extended seeds starting at 5056, 24 functions per seed
+and 128 argument sets per function. Compare the return value
+and all 512 writable bytes. Run once with the R193 option pair
+and once with all five R190 options. The counts below are per
+Fiat option set.
+
+| Pipeline | Executions | Joined slots | Variable shifts | Temporary ranges |
+| --- | ---: | ---: | ---: | ---: |
+| O1 | 1,179,648 | 37,029 | 55,924 | 1,910 |
+| O2 | 1,179,648 | 36,803 | 55,905 | 1,926 |
+| O2 with optsize | 1,179,648 | 36,803 | 55,905 | 1,926 |
+
+Both option sets gave the same counts. The size configuration
+gave the same totals as O2, so do not count these as independent
+programs. All comparisons passed. This is differential coverage
+of the supported scalar loops.

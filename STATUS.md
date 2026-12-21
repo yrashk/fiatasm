@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R209 Exercise register reservations after scalar optimization](benchmarks/meaning/README.md#r209-exercise-register-reservations-after-scalar-optimization)
+(#150) checks 7,077,888 loop executions under three LLVM scalar optimization configurations and two Fiat option sets. All return values and buffers matched Clang.
+
 [R208 Repeat on the baseline x86 feature set](benchmarks/meaning/README.md#r208-repeat-on-the-baseline-x86-feature-set)
 (#150) measures the R207 changes on the unmodified R126 x86-64 module without BMI2. This isolates improvements available without the newer shift and extraction instructions.
 

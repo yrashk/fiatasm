@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-21. [R209 Exercise register reservations after scalar optimization](benchmarks/meaning/README.md#r209-exercise-register-reservations-after-scalar-optimization) (#150). Test the same generated program both before and after IR optimization. Sharing the optimized bitcode isolates instruction selection from the choice of scalar simplifications.
+
 - 2026-12-21. [R208 Repeat on the baseline x86 feature set](benchmarks/meaning/README.md#r208-repeat-on-the-baseline-x86-feature-set) (#150). Use the same options and compare identical feature sets. Separating the instruction availability gate from register allocation makes the result useful on older machines.
 
 - 2026-12-21. [R207 Sequence floating point and wide comparison lowering](benchmarks/meaning/README.md#r207-sequence-floating-point-and-wide-comparison-lowering) (#150). Use separate statements for IR builders with insertion side effects. Ordered inputs in the instruction semantics do not specify the order in which C++ evaluates constructor arguments.

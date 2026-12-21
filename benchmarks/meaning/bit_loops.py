@@ -151,8 +151,8 @@ def run(*args):
     return sp.check_output(args, timeout=90)
 
 
-def test(root, compiler, seeds, variants, extended=False):
-    counts = [[0, 0] for _ in variants]
+def test(root, compiler, seeds, variants, extended=False, optimize=None):
+    counts = [[0, 0, 0] for _ in variants]
     root.mkdir(parents=True, exist_ok=False)
     ll = root / "test.ll"
     bc = root / "test.bc"
@@ -169,8 +169,22 @@ def test(root, compiler, seeds, variants, extended=False):
         text = ['target triple = "x86_64-pc-linux-gnu"']
         text.extend(function(seed * COUNT + i, i, extended) for i in range(COUNT))
         text.append('attributes #0 = { "target-features"="+bmi2" }')
+        if optimize == "Os":
+            text[-1] = text[-1].replace("{ ", "{ optsize ")
         ll.write_text("\n".join(text) + "\n")
-        run("llvm-as", ll, "-o", bc)
+        if optimize:
+            run(
+                "opt",
+                "-O2" if optimize == "Os" else "-" + optimize,
+                "-disable-loop-unrolling",
+                "-vectorize-loops=false",
+                "-vectorize-slp=false",
+                ll,
+                "-o",
+                bc,
+            )
+        else:
+            run("llvm-as", ll, "-o", bc)
         run(
             "clang",
             "-O2",
@@ -195,7 +209,7 @@ def test(root, compiler, seeds, variants, extended=False):
             )
             if job.returncode:
                 raise ValueError((ll, seed, options, job.stderr))
-            for i, label in enumerate(("joined slots", "bit shifts")):
+            for i, label in enumerate(("joined slots", "bit shifts", "temporary ranges")):
                 if match := re.search(r"(\d+) " + label + r"\b", job.stderr):
                     stats[i] += int(match[1])
             got = execute()
@@ -209,7 +223,7 @@ def test(root, compiler, seeds, variants, extended=False):
                 raise ValueError(
                     (ll, seed, options, "kernel", kernel, "input", arg, "output word", word)
                 )
-    for options, (joined, shifts) in zip(variants, counts):
+    for options, (joined, shifts, ranges) in zip(variants, counts):
         print(
             options,
             COUNT * CASES * len(seeds),
@@ -218,6 +232,8 @@ def test(root, compiler, seeds, variants, extended=False):
             "joined slots",
             shifts,
             "bit shifts",
+            ranges,
+            "temporary ranges",
         )
 
 
@@ -237,6 +253,11 @@ if __name__ == "__main__":
         action="store_true",
         help="Include narrow unaligned memory, varied strides, immediate arithmetic and shifts",
     )
+    parser.add_argument(
+        "--optimize",
+        choices=["O1", "O2", "Os"],
+        help="Optimize each module once with opt before compiling with both backends",
+    )
     args = parser.parse_args()
     if args.trials < 1:
         parser.error("expected positive trial count")
@@ -247,4 +268,5 @@ if __name__ == "__main__":
         args.options
         or ["--bitstream", "--loop-spills --chain-blocks --split-guards --delay-reads --bitstream"],
         extended=args.extended,
+        optimize=args.optimize,
     )
