@@ -14258,3 +14258,73 @@ On PDF the 3.2% Zstd improvement with Index repeats the
 direction of R197. Its natural ratio of 0.9923 has an interval
 crossing one. Across all six inputs the Zstd gain is 0.54%.
 Both other codec means are within 0.1% of the control.
+
+## R231 Carry partial computations across unchanged recurrence arms
+
+Look for a loop header phi with two inputs. Require a unique
+preheader and a latch phi that forwards the header value on
+every incoming edge except one. Look for a 32 to 64 bit
+extension feeding a byte GEP on top of another byte GEP with
+an invariant base. Require ordinary branches and scalar
+addresses with a 64 bit index. The search uses the IR alone.
+It finds one opportunity in the 1.5.7 BMI2 module, in
+`longest_match`.
+
+Compute a view on entry and on the changing edge. On each
+unchanged arm, pass the prior view through the latch. This
+preserves the relation by induction over the backedge. Added
+address arithmetic uses plain GEP without no-wrap promises.
+No memory read moves. These are experimental rewrites without
+a whole-loop SMT proof.
+
+* Extend carries the extended integer alongside its narrow source.
+* Base carries the invariant base plus the extended offset.
+  The varying index remains local.
+* Replace carries only the extended value and reconstructs
+  the original integers with truncations.
+* Split starts with Base and gives the header load a private
+  address to allow a single indexed comparison.
+
+Use the R230 control, placement protocol and six inputs with
+seeds starting at 232. Verify all three codec streams and
+buffers before timing. Time only zlib, three round trips per
+batch, reusing the same linked executables for all inputs.
+Use 48 trials per placement. Each variant also passed the
+1,500 Zstd frame checks, which test collateral changes and
+do not exercise the zlib rewrite. The control has 855,246
+function bytes. Replace has the same total and the other
+three variants add 64 bytes each. Matched ratios compare
+against Control. Natural ratios compare against Clang.
+
+### Matched entry addresses
+
+| Input | Extend | Base | Replace | Split |
+| --- | ---: | ---: | ---: | ---: |
+| Source | 0.9821 [0.9719, 0.9928] | 1.0015 [0.9850, 1.0159] | 0.9816 [0.9727, 0.9968] | 1.0034 [0.9925, 1.0127] |
+| Code | 1.0007 [0.9857, 1.0120] | 1.0220 [1.0084, 1.0342] | 1.0019 [0.9864, 1.0126] | 0.9981 [0.9826, 1.0137] |
+| PDF | 1.0088 [0.9910, 1.0203] | 0.9938 [0.9776, 1.0046] | 1.0058 [0.9864, 1.0264] | 1.0044 [0.9875, 1.0195] |
+| Periodic | 1.0323 [1.0106, 1.0497] | 1.0241 [1.0061, 1.0444] | 1.0187 [0.9983, 1.0294] | 1.0115 [0.9974, 1.0316] |
+| DVI | 0.9821 [0.9714, 0.9969] | 1.0049 [0.9901, 1.0180] | 0.9879 [0.9753, 1.0080] | 0.9940 [0.9847, 1.0048] |
+| SQLite | 0.9926 [0.9821, 1.0075] | 1.0089 [0.9967, 1.0244] | 0.9832 [0.9761, 0.9980] | 1.0017 [0.9907, 1.0108] |
+| Geometric mean | 0.9996 | 1.0091 | 0.9964 | 1.0022 |
+
+### Natural placement against Clang
+
+| Input | Control | Extend | Base | Replace | Split |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Source | 1.0554 [1.0237, 1.0921] | 1.0451 [1.0008, 1.0674] | 1.0432 [1.0206, 1.0619] | 1.0291 [1.0008, 1.0675] | 1.0281 [1.0092, 1.0620] |
+| Code | 1.0814 [1.0533, 1.1114] | 1.0488 [1.0340, 1.0756] | 1.0546 [1.0397, 1.0951] | 1.0870 [1.0528, 1.1292] | 1.0555 [1.0288, 1.0670] |
+| PDF | 1.1132 [1.0794, 1.1632] | 1.1208 [1.0936, 1.1608] | 1.1154 [1.0745, 1.1566] | 1.1131 [1.0840, 1.1622] | 1.1180 [1.0779, 1.1769] |
+| Periodic | 0.9680 [0.9409, 0.9820] | 1.0166 [0.9836, 1.0457] | 0.9957 [0.9648, 1.0243] | 1.0061 [0.9802, 1.0466] | 1.0108 [0.9844, 1.0433] |
+| DVI | 1.0316 [1.0157, 1.0765] | 1.0378 [1.0066, 1.0658] | 1.0558 [1.0228, 1.0807] | 1.0653 [1.0376, 1.0736] | 1.0367 [1.0170, 1.0637] |
+| SQLite | 1.0201 [0.9966, 1.0440] | 0.9920 [0.9667, 1.0357] | 1.0228 [0.9927, 1.0446] | 1.0379 [1.0230, 1.0602] | 1.0410 [1.0074, 1.0774] |
+| Geometric mean | 1.0439 | 1.0428 | 1.0473 | 1.0558 | 1.0478 |
+
+Extend removes MOVSXD in the hot probe. Replace trades it
+for a word copy. Base removes a serial address dependency
+but retains a transfer from XMM and an address calculation
+used only on a less common successor. Split still computes
+that address as well as the one used by the comparison.
+The largest improvement in the matched means is 0.36% for
+Replace. At natural placement that same variant loses to
+Control on the geometric mean.

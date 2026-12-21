@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-21. [R231 Carry partial computations across unchanged recurrence arms](benchmarks/meaning/README.md#r231-carry-partial-computations-across-unchanged-recurrence-arms) (#150). Keep the recurrence transformation experimental. Placing the new computation on update edges leaves redundant address calculations on the common path. The next comparison tests the placement of those remaining computations.
+
 - 2026-12-21. [R230 Repeat memory updates on the current compiler](benchmarks/meaning/README.md#r230-repeat-memory-updates-on-the-current-compiler) (#150). Keep the indexed form as a candidate for the combined experiment. The workload sensitivity repeats and the simpler update alone does not save time across the six inputs. Leave production unchanged.
 
 - 2026-12-21. [R229 Attribute dynamic work to functions across three codecs](benchmarks/meaning/README.md#r229-attribute-dynamic-work-to-functions-across-three-codecs) (#150). Use executed instruction counts to bound the frequency of a change. Keep native time as the decision criterion. Stack addressing, copies and address generation overlap and their counts cannot be added as independent savings.
