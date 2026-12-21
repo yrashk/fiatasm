@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R216 Combine optional SIMD regions with bitstream selection](benchmarks/meaning/README.md#r216-combine-optional-simd-regions-with-bitstream-selection)
+(#150) tests the existing SIMD selectors together with R207. Function bodies shrink 9.3% on the original fixture. Both SQLite checks and 7,500 cross-level Zstd comparisons passed.
+
 [R215 Stress scan results and flag lifetimes in generated loops](benchmarks/meaning/README.md#r215-stress-scan-results-and-flag-lifetimes-in-generated-loops)
 (#150) checks 6,291,456 native loop executions across four compiler configurations. Generated tests exercise XOR flag reuse as well as AND and OR.
 

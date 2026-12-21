@@ -50,11 +50,13 @@ int main(void) {
     bc, obj, exe = root/"test.bc", root/"test.o", root/"test"
     (root/"driver.c").write_text(driver)
     sp.run(["llvm-as", "-o", bc], input=ir, text=True, check=True)
-    for mode in ("clang", "blocks", "control"):
+    for mode in ("clang", "blocks", "control", "both"):
         if mode == "clang":
             sp.run(["clang", "-O2", "-c", bc, "-o", obj], check=True)
         else:
             flags = ["--vector-blocks"] if mode == "blocks" else []
+            if mode == "both":
+                flags = ["--loop-spills", "--simd-regions", "--vector-blocks", "--bitstream"]
             log = sp.check_output(["build/llvm-object", *flags, "tools/llvm_covers.json", bc, obj],
                                   stderr=sp.STDOUT, text=True)
             if f" {63 if flags else 0} SIMD blocks," not in log:

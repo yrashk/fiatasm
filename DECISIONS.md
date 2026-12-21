@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-21. [R216 Combine optional SIMD regions with bitstream selection](benchmarks/meaning/README.md#r216-combine-optional-simd-regions-with-bitstream-selection) (#150). Permit the optional vector passes to run alongside the bitstream selector. Their matchers already check the operand shapes, features and memory ordering. Preserve existing single-option behavior and keep default selection unchanged.
+
 - 2026-12-21. [R215 Stress scan results and flag lifetimes in generated loops](benchmarks/meaning/README.md#r215-stress-scan-results-and-flag-lifetimes-in-generated-loops) (#150). Keep generated control flow in the differential suite. The application audit left one of the three logical producers untested, and changing an address consumer can alter whether the flags survive a load.
 
 - 2026-12-21. [R214 Reuse flag outputs in compound branches](benchmarks/meaning/README.md#r214-reuse-flag-outputs-in-compound-branches) (#150). Track the exact code position where the predicate is consumed. A branch on the first condition in a compound decision can still reuse flags even when the IR comparison is not adjacent to the terminator.

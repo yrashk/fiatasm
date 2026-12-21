@@ -6787,15 +6787,23 @@ int main(int argc, char **argv) try {
     ++argv;
     --argc;
   }
+  bool regions = argc > 1 && StringRef(argv[1]) == "--simd-regions";
+  if (regions) {
+    ++argv;
+    --argc;
+  }
+  bool blocks = argc > 1 && StringRef(argv[1]) == "--vector-blocks";
+  if (blocks) {
+    ++argv;
+    --argc;
+  }
   bool carry = argc > 1 && StringRef(argv[1]) == "--carry";
   bool cfg = argc > 1 && StringRef(argv[1]) == "--cfg-regions";
   StringRef bitOption = argc > 1 ? argv[1] : "";
   unsigned bits = bitOption == "--bit-shifts" ? 1 : bitOption == "--bit-fields" ? 2 :
                   bitOption == "--bit-priority" ? 3 : bitOption == "--bitstream" ? 4 : 0;
-  bool blocks = argc > 1 && StringRef(argv[1]) == "--vector-blocks";
   bool noScan = argc > 1 && StringRef(argv[1]) == "--no-scan";
   bool vectorOnly = argc > 1 && StringRef(argv[1]) == "--vector-only";
-  bool regions = argc > 1 && StringRef(argv[1]) == "--simd-regions";
   bool packedCopies = argc > 1 && StringRef(argv[1]) == "--packed-copies";
   bool noPacked = argc > 1 && StringRef(argv[1]) == "--no-packed";
   bool noObservers = argc > 1 && StringRef(argv[1]) == "--no-observers";
@@ -6855,12 +6863,13 @@ int main(int argc, char **argv) try {
     else if (option == "--joint=learned")
       joint = Emitter::Learned;
   }
-  if (bits || blocks || noScan || vectorOnly || regions || packedCopies || noPacked || bindInputs || entryHomes || wrapEntry || timedValues || blockValues || carry || cfg || noObservers || noGraphs || noFusion || ssaReps || noEmission || noCompat || noDemand || noMixed || noPartial || noRegional || leafOnly || noOutputs || noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
+  if (bits || noScan || vectorOnly || packedCopies || noPacked || bindInputs || entryHomes || wrapEntry || timedValues || blockValues || carry || cfg || noObservers || noGraphs || noFusion || ssaReps || noEmission || noCompat || noDemand || noMixed || noPartial || noRegional || leafOnly || noOutputs || noLayout || noMachine || i64Only || noOperands || noParameters || noGrammar || pageReads || source || candidates || learned || joint != Emitter::Default) {
+    require(!(regions || blocks) || bits, "expected bitstream option after SIMD options");
     ++argv;
     --argc;
   }
   require(argc >= 4 && argc % 2 == 0,
-          "usage: llvm-object [--loop-spills] [--chain-blocks] [--split-guards] [--private-fields|--delay-reads] [--bit-shifts|--bit-fields|--bit-priority|--bitstream|--no-scan|--vector-only|--vector-blocks|--timed-values|--block-values|--carry|--cfg-regions|--no-observers|--no-graphs|--no-fusion|--ssa-reps|--no-emission|--no-compat|--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
+          "usage: llvm-object [--loop-spills] [--chain-blocks] [--split-guards] [--private-fields|--delay-reads] [--simd-regions] [--vector-blocks] [--bit-shifts|--bit-fields|--bit-priority|--bitstream|--no-scan|--vector-only|--packed-copies|--no-packed|--timed-values|--block-values|--carry|--cfg-regions|--no-observers|--no-graphs|--no-fusion|--ssa-reps|--no-emission|--no-compat|--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
           "--schedule-candidates|--schedule-learned|"
           "--joint=forms|ties|both|learned|chains|loops|loop-ranges|paths|path-ranges|local-paths|priced|priced-ranges|budget|hot|hot-ranges|hot-spills|abi|entry|wrap|bind] "
           "tools/llvm_covers.json input.bc "

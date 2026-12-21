@@ -13511,3 +13511,48 @@ the branch. All 768 objects matched their uninstrumented builds
 and every recorded site passed the width and opcode checks.
 This samples generated cases. It cannot prove correctness for
 every path through an emitter.
+
+## R216 Combine optional SIMD regions with bitstream selection
+
+R201 measured combinations in a local experiment. Repeat the
+full combination on R207 by accepting the existing SIMD region
+and block options before a bitstream option. Keep their order
+fixed. Block selection still enables packed copies. The existing
+selector first attempts a block, then a region, then a packed copy,
+then an ordinary store. All four choices retain their existing
+feature and shape guards.
+
+```sh
+build/llvm-object --loop-spills --chain-blocks --split-guards --delay-reads \
+  --simd-regions --vector-blocks --bitstream tools/llvm_covers.json in.bc out.o
+```
+
+The R130 and R203 modules keep the same sets of function symbols.
+The first two size columns sum their body bytes.
+
+| Input | R207 | Combined | SIMD blocks | Regions | Packed copies | Temporary ranges |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| R130 | 942,383 | 855,190 | 2 | 6 | 1,029 | 174 |
+| Direct O2 | 942,425 | 855,246 | 2 | 6 | 1,029 | 175 |
+| Direct O1 | 769,186 | 766,207 | 0 | 0 | 677 | 106 |
+| Direct O3 | 1,004,142 | 916,475 | 2 | 6 | 1,031 | 187 |
+| Direct Os | 675,753 | 673,221 | 0 | 1 | 662 | 53 |
+
+The 1,280 SIMD region tests and 3,072 vector block cases matched
+Clang in the combined mode. The normal and placement compilers
+emitted identical objects for each input at natural layout.
+Check all three codecs on six inputs per build. Check all
+1,500 R195 frames per build and the two R70 SQLite programs.
+All comparisons passed. The variation between O2 and O1 shows
+why counting packed copies alone is a poor estimate of bytes
+saved. Compare compilation and native performance separately.
+
+The integrated LLVM object and quick checks passed. Compare
+R207 and R216 on R130's bitcode with no switches and then
+with each of the ten individual switches for regions, blocks,
+packed copies, disabling packing, disabling scans, vector-only
+selection and the four bitstream modes. All eleven ELF pairs
+matched exactly. The parser also rejected five incompatible
+or out-of-order combinations. Rebuilding the normal and
+placement tools reproduced all four Direct objects. The
+normal tool reproduced the combined R130 fixture.

@@ -552,8 +552,18 @@ other widths and other targets keep their previous lowering.
 
 `--vector-blocks` additionally tries SSE2 blocks and the experimental
 packed copies. `--vector-only` tries both vector changes with the scan
-disabled. Use one switch at a time. These modes leave R127's saturating
-subtraction regions off.
+disabled. To enable the saturating subtraction regions as well,
+use `--simd-regions` before `--vector-blocks`. Each of these two
+options is optional. A bitstream selector may follow them.
+For example, to try all three on x86-64, use
+
+```sh
+build/llvm-object --loop-spills --chain-blocks --split-guards --delay-reads \
+  --simd-regions --vector-blocks --bitstream tools/llvm_covers.json in.bc out.o
+```
+
+The function still needs `+bmi2` for BMI2 instructions. Keep
+`--vector-only` and `--no-scan` as separate experiments.
 
 A block contains two applications of the same integer operation to
 128-bit vectors. It can store two independent results, reuse the same

@@ -66,11 +66,13 @@ int main(void) {
 }
 """
     (root / "driver.c").write_text(driver)
-    for mode in ("clang", "control", "regions"):
+    for mode in ("clang", "control", "regions", "both"):
         if mode == "clang":
             sp.run(["clang", "-O2", "-c", bc, "-o", obj], check=True)
         else:
             flags = ["--simd-regions"] if mode == "regions" else []
+            if mode == "both":
+                flags = ["--loop-spills", "--simd-regions", "--vector-blocks", "--bitstream"]
             log = sp.run(["build/llvm-object", *flags, "tools/llvm_covers.json", bc, obj],
                          check=True, text=True, stderr=sp.PIPE).stderr
             if int(re.search(r"(\d+) SIMD regions", log)[1]) != (4 if flags else 0):
