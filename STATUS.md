@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R221 Isolate an old destination dependency in bit scans](benchmarks/meaning/README.md#r221-isolate-an-old-destination-dependency-in-bit-scans)
+(#150) checks the extra dependency introduced when scan projection changes register assignment. Matched relocatable objects differ only at the three bytes before each selected scan.
+
 [R220 Separate compression and decompression by level](benchmarks/meaning/README.md#r220-separate-compression-and-decompression-by-level)
 (#150) compares R216 and R130 on native Zstd compression and decompression with matched function entry addresses.
 

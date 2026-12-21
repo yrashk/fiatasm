@@ -13725,3 +13725,60 @@ than Clang at natural layout. Only the level 1 decompression
 interval excludes parity with Clang. These phase estimates
 have different cache behavior from alternating encode and
 decode. Use R217 for whole round trips.
+
+## R221 Isolate an old destination dependency in bit scans
+
+Inspect the R214 level 9 row search. Before Scan, the loop
+latch computes the new input in R8 and copies it to RCX.
+BSF reads RCX and writes R8, which held the same value.
+After Scan the latch still forwards R8 to RCX but the
+destination of BSF is R9. On the previous iteration R9 was
+loaded using the index derived from the previous scan.
+An out-of-order core that treats this destination as an
+input can serialize the scan, address calculation and load.
+
+Run `PYTHONPATH=tools python3 benchmarks/meaning/scan_dependency.py`.
+For distinct registers and nonzero input, Z3 checks that XOR
+or SUB with identical operands clears the destination, leaves
+the source intact and preserves the defined scan result.
+Flags are dead here. Each clear adds one unit of latency and
+one micro-op in the static model. This is a semantic check,
+not a prediction of processor dependency handling.
+
+Use the R214 Scan and Scan + Flags compilers. In ordinary
+64-bit zero-poison CTZ lowering with distinct physical source
+and destination, insert a three-byte XOR of the destination
+with itself or a three-byte NOP immediately before BSF.
+Check each complete natural ELF and repeat the check at all
+four placements during level 5. Exactly 447 sites
+differ in each, with all remaining bytes identical.
+
+All four builds pass R195 on the six inputs, 6,000 frame
+comparisons in total. Run 64 seeds from 757 with R215's
+flag_loops.py and eight extended seeds from 839 with
+bit_loops.py for each. All 884,736 executions matched Clang.
+Use the R214 native setup with 40 trials per placement at
+each tested level. Use seed 221 plus 1,000 times the level.
+Report paired time ratios on Source with 95% intervals.
+
+| Level | Build | XOR / NOP | XOR / R207 | NOP / R207 |
+| --- | --- | ---: | ---: | ---: |
+| 9 | Scan | 0.8988 [0.8922, 0.9131] | 0.9804 [0.9651, 1.0006] | 1.0869 [1.0713, 1.1040] |
+| 9 | Scan + Flags | 0.9085 [0.9018, 0.9193] | 0.9923 [0.9767, 1.0072] | 1.0886 [1.0711, 1.1060] |
+| 5 | Scan | 0.9800 [0.9633, 0.9940] | 1.0087 [0.9953, 1.0291] | 1.0352 [1.0003, 1.0495] |
+| 5 | Scan + Flags | 0.9603 [0.9435, 0.9790] | 0.9954 [0.9757, 1.0102] | 1.0399 [1.0147, 1.0570] |
+| 3 | Scan | 1.0101 [0.9792, 1.0501] | 1.0267 [0.9909, 1.0665] | 1.0087 [0.9789, 1.0264] |
+| 3 | Scan + Flags | 1.0080 [0.9702, 1.0421] | 1.0253 [0.9826, 1.0489] | 0.9958 [0.9793, 1.0248] |
+At level 9 the extra zeroing instruction saves 10.1% versus
+the equal-length NOP for Scan alone and 9.2% with Flags.
+The corresponding gains at level 5 are 2.0% and 4.0%.
+Neither comparison resolves an improvement at level 3. The
+results support an old destination dependency on this CPU.
+They do not isolate a single scan site, since all eligible
+sites were changed together.
+
+All six XOR intervals versus R207 include one. Avoid adding
+the extra instruction unconditionally, and keep the scan
+projection experimental. Future allocation work can test
+choosing a destination whose old value is ready with the
+source, or using the source itself on its final use.
