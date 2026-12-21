@@ -83,6 +83,12 @@ def select(w):
     if not prove(z3.Implies(z3.ULT(N, w),
                             low == z3.ZeroExt(64-w, ((1 << n)-1) & x))):
         raise ValueError("commuted field")
+    # LLVM's explicit BMI2 intrinsic truncates its index to a byte.
+    # At and beyond the operand width all source bits survive.
+    index = z3.Extract(w-1, 0, N) & 255
+    intrinsic = z3.If(z3.ULT(index, w), x & ((1 << index)-1), x)
+    if not prove(low == z3.ZeroExt(64-w, intrinsic)):
+        raise ValueError("explicit low field")
     # Find how many low count bits suffice, including for counts that
     # would be out of range in the original IR. This lets the producer
     # choose any equivalent high bits when only this count survives.

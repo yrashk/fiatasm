@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R202 Select explicit BMI2 low field intrinsics](benchmarks/meaning/README.md#r202-select-explicit-bmi2-low-field-intrinsics)
+(#150) supports LLVM's two x86 BZHI intrinsics using the register forms selected from Fiat meanings. It checks all eight count bits including counts beyond the lane width.
+
 [R201 Combine SIMD grouping and register allocation](benchmarks/meaning/README.md#r201-combine-simd-grouping-and-register-allocation)
 (#150) tests the interaction of the earlier SIMD options with the bitstream selector and R199 register choices. It measures whether fewer executed instructions translate into whole-codec gains.
 

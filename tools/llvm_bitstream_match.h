@@ -113,6 +113,19 @@ void bitRegions(Function &f) {
     // Fold masks before replacing the shifts that construct them.
     for (int phase = bitMode >= 2 ? 0 : 1; phase < 2; ++phase) {
       for (auto &i : make_early_inc_range(bb)) {
+        // A frontend built for BMI2 can emit BZHI directly. Keep the
+        // original instruction and reuse the proven low-field register form.
+        if (!phase) {
+          if (auto *call = dyn_cast<CallInst>(&i);
+              call && !call->hasOperandBundles() && !call->isMustTailCall() &&
+              call->getCallingConv() == CallingConv::C &&
+              (call->getIntrinsicID() == Intrinsic::x86_bmi_bzhi_32 ||
+               call->getIntrinsicID() == Intrinsic::x86_bmi_bzhi_64)) {
+            bitCalls[call] = 3;
+            ++bitMasks;
+            continue;
+          }
+        }
         if (!(phase ? i.isShift() : i.getOpcode() == Instruction::And) ||
             !(i.getType()->isIntegerTy(32) || i.getType()->isIntegerTy(64)))
           continue;

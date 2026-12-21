@@ -516,6 +516,13 @@ allocator may reuse a dying source after its final read. The log counts
 static operations. A bit home means a marked output and its two inputs
 have register assignments at that operation.
 
+Field selection also accepts `llvm.x86.bmi.bzhi.32` and
+`llvm.x86.bmi.bzhi.64` when Clang emits them directly. These
+intrinsics use the low eight count bits. Counts at or above
+the operand width retain the whole input. Use `--bit-fields`,
+`--bit-priority` or `--bitstream` with an explicit `+bmi2`.
+Compilation rejects these intrinsics without both gates.
+
 In `--bitstream` mode the generator also finds how many low count
 bits determine each result. A single-use integer operation feeding
 only that count can use a unary x64 form. A single-use zero extension

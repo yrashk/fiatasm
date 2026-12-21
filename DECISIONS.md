@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-21. [R202 Select explicit BMI2 low field intrinsics](benchmarks/meaning/README.md#r202-select-explicit-bmi2-low-field-intrinsics) (#150). Apply the feature and option gates to explicit intrinsic calls too. Enabling BMI2 during C compilation changes the IR, so the R130 feature-only fixture cannot establish support for that frontend output.
+
 - 2026-12-21. [R201 Combine SIMD grouping and register allocation](benchmarks/meaning/README.md#r201-combine-simd-grouping-and-register-allocation) (#150). Test the combinations independently. Expanding the use of vector registers changes the functions eligible for scalar scratch reservations, so savings from either optimization need not add.
 
 - 2026-12-21. [R200 Discover word operations that tolerate unnormalized inputs](benchmarks/meaning/README.md#r200-discover-word-operations-that-tolerate-unnormalized-inputs) (#150). A proof about the low 32 bits alone cannot justify a clean 64-bit register result. Separate those cases when measuring how often a truncation could disappear.

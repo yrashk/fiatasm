@@ -12896,3 +12896,39 @@ The clearest time improvement is on zlib. The size saving
 comes primarily from packed copies. Recheck this combination
 with the broader frontend support before exposing it as an
 option. The separate selectors remain useful for attribution.
+
+## R202 Select explicit BMI2 low field intrinsics
+
+Repeat the R126 build with Clang 23 and `-mbmi2` on every C
+compilation, keeping the other flags and link order fixed.
+At O2 this produces 25 calls to `llvm.x86.bmi.bzhi.64`. R130,
+R154, R193 and R199 all rejected the module. R130's separate
+feature annotation after linking had no such calls.
+
+Identify the 32-bit and 64-bit intrinsics by LLVM ID. Retain
+the call and mark it for the existing R130 register recipe
+when field selection and the target feature are enabled.
+Require the C calling convention, no operand bundles and no
+mandatory tail call. The SMT generator now checks the entire
+count domain. Use only the low byte of the index. Keep the
+source unchanged when that index reaches or exceeds the lane
+width and clear the upper word on every 32-bit result. The
+generated instruction table is unchanged.
+
+The focused test exercises 4,096 inputs at each width against
+an independent C reference, including high count bits. Check
+failure with an absent enabling option, a negative feature and
+conflicting feature declarations. The previous 4,096-input
+shift suite also passed. The original R130 fixture still emits
+the R199 object.
+
+For the directly targeted 38-file builds, O2 now selects 2,193
+variable shifts and 72 fields. O1 selects 1,811 shifts and 75
+fields. Each passed the R132 stream checks with source, SQLite,
+Code, PDF and DVI. Os still rejects an aggregate in zstdmt_compress
+and O3 a vector shape in zstd_compress. Keep these failures
+separate from intrinsic coverage.
+
+The LLVM 23 integrated builds reproduced both the R199 fixture
+and the direct O2 object. The generated table matched byte for
+byte. `make llvm-object-check` and `make check-quick` passed.

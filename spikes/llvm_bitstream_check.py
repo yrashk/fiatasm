@@ -159,6 +159,59 @@ def check(root):
     print("4096 bitstream inputs matched Clang in all modes with and without BMI2")
 
 
+def check_intrinsic(root):
+    """The explicit BMI2 intrinsic uses an eight-bit index, including out-of-range counts."""
+    bc, obj, exe = (root/s for s in ("intrinsic.bc", "intrinsic.o", "intrinsic"))
+    ir = '''target triple = "x86_64-pc-linux-gnu"
+declare i64 @llvm.x86.bmi.bzhi.64(i64, i64)
+declare i32 @llvm.x86.bmi.bzhi.32(i32, i32)
+define i64 @field64(i64 %x, i64 %n) #0 {
+    %y = call i64 @llvm.x86.bmi.bzhi.64(i64 %x, i64 %n)
+    ret i64 %y
+}
+define i64 @field32(i32 %x, i32 %n) #0 {
+    %y = call i32 @llvm.x86.bmi.bzhi.32(i32 %x, i32 %n)
+    %z = zext i32 %y to i64
+    ret i64 %z
+}
+attributes #0 = { "target-features"="+bmi2" }
+'''
+    source = root / "intrinsic.c"
+    source.write_text("""
+#include <stdint.h>
+extern uint64_t field64(uint64_t, uint64_t);
+extern uint64_t field32(uint32_t, uint32_t);
+int main(void) {
+    uint64_t x = 0;
+    for (unsigned i = 0; i < 4096; i++) {
+        x = x * UINT64_C(6364136223846793005) + 1;
+        unsigned n = i & 255;
+        uint64_t k = (i < 256 ? 0 : (~x & ~UINT64_C(255))) | n;
+        uint64_t want = n >= 64 ? x : (x & ((UINT64_C(1) << n) - 1));
+        if (field64(x, k) != want || field32(x, k) != (uint32_t)want)
+            return 1;
+    }
+    return 0;
+}
+""")
+    for features in ("-bmi2", "+bmi2,-bmi2", "+bmi2"):
+        sp.run(["llvm-as", "-o", bc], input=ir.replace("+bmi2", features), text=True, check=True)
+        for flags in ([], ["--bit-shifts"], ["--bit-fields"], ["--bit-priority"],
+                      ["--bitstream"], ["--loop-spills", "--bitstream"]):
+            job = sp.run(["build/llvm-object", *flags, "tools/llvm_covers.json", bc, obj],
+                         capture_output=True, text=True)
+            if features != "+bmi2" or not flags or "--bit-shifts" in flags:
+                if job.returncode == 0 or "unsupported intrinsic" not in job.stderr:
+                    raise ValueError((features, flags, job.stderr))
+                continue
+            if job.returncode or " 2 bit fields," not in job.stderr:
+                raise ValueError(job.stderr)
+            sp.run(["clang", "-O2", "-static", "-fuse-ld=lld", source, obj, "-o", exe], check=True)
+            sp.run(["qemu-x86_64", "-cpu", "max", exe], check=True, timeout=30)
+    print("4096 explicit BZHI inputs matched at both widths")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         check(Path(tmp))
+        check_intrinsic(Path(tmp))
