@@ -3527,6 +3527,8 @@ struct Emitter : Native {
       }
       if (!noEmission(*c))
         broadcast = nullptr;
+      if (directChoice(*c))
+        return emitChoice(*c);
       if (shortCopy(*c))
         return copyBytes(*c);
       if (registerIntrinsic(*c)) {
@@ -3980,6 +3982,11 @@ struct Emitter : Native {
           quotient = nullptr;
         }
         auto *call = dyn_cast<CallInst>(&i);
+        // RAX, RDI and RSI are outside the palette. Only the true
+        // pointer may need another scratch register at this point.
+        bool choice = call && directChoice(*call);
+        if (choice)
+          fixed.push_back({point, tmp});
         hasCalls |= isa<CallBase>(i) && !(bitMode && bitCalls.contains(&i));
         // Inline masks read allocated GPRs and define only their allocated
         // result. Their vector temporaries are reserved separately below.
@@ -3992,7 +3999,7 @@ struct Emitter : Native {
         }
         if (mask)
           vectorScratch |= maskXmmWrites;
-        bool barrier = call && !mask && !packed && !noEmission(*call) &&
+        bool barrier = call && !choice && !mask && !packed && !noEmission(*call) &&
                        !shortCopy(*call) && !registerIntrinsic(*call);
         // Unsigned saturating subtract expands into scalar GPR recipes.
         if (barrier && call->getIntrinsicID() != Intrinsic::usub_sat)
@@ -6933,7 +6940,7 @@ int main(int argc, char **argv) try {
         << " short jumps, " << e.recipes
         << " DAG recipes, " << e.patterns << " register patterns, " << e.fused
         << " fused branches, " << e.chained << " chain edges, "
-        << e.tempRanges << " temporary ranges, "
+        << e.asmChoices << " direct asm, " << e.tempRanges << " temporary ranges, "
         << e.joinedSpills << " joined slots, " << e.prefixHits << " prefix reads, "
         << e.addressUses << " weighted addresses, " << e.deadWrites << " dead stores, "
         << e.guards << " split guards, " << e.guardedReads << " guarded loads, "

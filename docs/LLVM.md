@@ -710,6 +710,16 @@ three-output CPUID forms support only extraction of the second output.
 Other templates fail compilation. LLVM noalias scope declarations carry
 metadata and emit no instructions.
 
+With `--loop-spills --bitstream` the supported x86-64 AT&T
+`cmp` and `cmova` template can read the two 32-bit inputs and
+the true pointer directly from their allocated registers. The
+false pointer initializes the tied output. The allocator leaves
+R10 free for a pointer reload and respects the declared flag
+clobbers. The `direct asm` counter reports these selections.
+The optimization requires the C calling convention and excludes
+operand bundles, mandatory tail calls and stack realignment.
+Other inline assembly keeps its existing allocation barrier.
+
 The [Zstandard benchmark](../benchmarks/meaning/README.md#r56-zstandard)
 checks upstream binaries. `make llvm-object-check` also links Clang
 callers against Fiat callees and vice versa.

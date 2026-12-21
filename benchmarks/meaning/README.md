@@ -12764,3 +12764,48 @@ The final columns are QEMU guest instruction counts for one R132
 source round trip. Streams and restored bytes matched Clang.
 No candidate reduced the total. Stop at the trace screen here.
 No runtime conclusion or compiler change follows from this test.
+
+## R199 Allocate the operands of an inline pointer choice
+
+Use the R192 Joint build. Preserve the exact existing AT&T
+template, argument widths, operand constraints and tied pointer
+input. Use direct register operands under the same pair of
+options as R193. Reserve R10 at the call site even when a
+pointer is spilled. Check that the output cannot overwrite
+either comparison input or the true pointer. R191 checks the
+underlying register and flag expressions. The implementation
+still recognizes a specific inline assembly contract.
+
+The 38 C input modules had 20 such calls. The resulting object
+matches R192 Joint. Check 16 cases covering repeated arguments,
+constants and equal pointers, each with 512 argument pairs and
+four combinations of the two switches. Reject align-stack and
+Intel dialect cases. The focused tests passed with LLVM 18 and
+23. Both R70 SQLite modules also matched their reference output.
+
+Add the pointer choice to the R184 random loop generator,
+including values that remain live across the selection. Run
+512 seeds starting at 4352. All 1,572,864 executions matched
+Clang with the two options and again with all five R190 options.
+Each run included 141,677 direct selections.
+
+Use R171 paired compiler timings with 192 repetitions, seed 199.
+Check every emitted object against the previously measured
+object for that variant.
+
+| Build | Median ms | Paired time / R130 |
+| --- | ---: | ---: |
+| R130 | 382.11 | 1 |
+| R154 | 391.64 | 1.0307 [1.0167, 1.0432] |
+| R193 | 397.73 | 1.0420 [1.0170, 1.0618] |
+| Joint | 394.33 | 1.0383 [1.0140, 1.0560] |
+
+All 772 objects including the warm-ups matched. Joint meets
+the 5% budget at the paired median. Its 95% interval still
+includes overhead above 5%. Retain the optimization under
+the existing switches, and repeat the compilation measurement
+with the broader input support.
+
+The integrated normal and placement compilers reproduced the
+Joint object. LLVM 23 passed `make llvm-object-check` and
+`make check-quick`.

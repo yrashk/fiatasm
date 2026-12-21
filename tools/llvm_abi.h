@@ -256,8 +256,48 @@ void incoming(Function &f) {
   }
 }
 
-// Recognize only exact templates and constraints. Inline assembly still
-// creates a caller-save barrier. Preserve RBX across the CPUID instruction.
+// One exact tied pointer selection. Both the fixed and flexible
+// encodings must recognize the same input widths and constraints.
+bool pointerChoice(const CallInst &c, const InlineAsm &ia) const {
+  StringRef op = ia.getAsmString(), spec = ia.getConstraintString();
+  auto arg = [&](unsigned i) { return c.getArgOperand(i); };
+  return op == "cmp $1, $2\ncmova $3, $0\n" &&
+      spec == "=r,r,r,r,0,~{dirflag},~{fpsr},~{flags}" && c.arg_size() == 4 &&
+      arg(0)->getType()->isIntegerTy(32) &&
+      arg(1)->getType()->isIntegerTy(32) && c.getType()->isPointerTy() &&
+      arg(2)->getType() == c.getType() && arg(3)->getType() == c.getType();
+}
+
+bool directChoice(const CallInst &c) const {
+  if (!loopSpills || bitMode != 4 || !c.isInlineAsm() || c.isMustTailCall() ||
+      c.hasOperandBundles() || c.getCallingConv() != CallingConv::C)
+    return false;
+  auto *ia = cast<InlineAsm>(c.getCalledOperand());
+  return !ia->isAlignStack() && ia->getDialect() == InlineAsm::AD_ATT &&
+         pointerChoice(c, *ia);
+}
+
+unsigned asmChoices = 0;
+void emitChoice(CallInst &c) {
+  int left = read(c.getArgOperand(0), args[0]);
+  int right = read(c.getArgOperand(1), args[1]);
+  int yes = read(c.getArgOperand(2), tmp);
+  int out = dest(&c, ret);
+  require(out != left && out != right && out != yes, "choice overlap");
+  get(c.getArgOperand(3), out);
+  rex(left, right, false);
+  byte(0x39);
+  mod(left, right);
+  rex(out, yes);
+  byte(15);
+  byte(0x47);
+  mod(out, yes);
+  home(&c, out, true);
+  ++asmChoices;
+}
+
+// Other inline assembly retains its caller-save barrier.
+// Preserve RBX across the CPUID instruction.
 void assembly(CallInst &c) {
   auto *ia = cast<InlineAsm>(c.getCalledOperand());
   StringRef op = ia->getAsmString(), spec = ia->getConstraintString();
@@ -286,11 +326,7 @@ void assembly(CallInst &c) {
   if (op.empty() && spec == "=r,0" && c.arg_size() == 1 &&
       c.getType() == arg(0)->getType() && c.getType()->isIntegerTy(32))
     return get(arg(0), ret);
-  if (x && op == "cmp $1, $2\ncmova $3, $0\n" &&
-      spec == "=r,r,r,r,0,~{dirflag},~{fpsr},~{flags}" && c.arg_size() == 4 &&
-      arg(0)->getType()->isIntegerTy(32) &&
-      arg(1)->getType()->isIntegerTy(32) && c.getType()->isPointerTy() &&
-      arg(2)->getType() == c.getType() && arg(3)->getType() == c.getType()) {
+  if (x && pointerChoice(c, *ia)) {
     get(arg(0), args[0]);
     get(arg(1), args[1]);
     get(arg(2), tmp);

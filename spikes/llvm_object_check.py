@@ -2753,6 +2753,48 @@ def loop_spill_check(cc, header, root):
     print(f"x86_64 {len(names)} loop spill tests matched Clang")
 
 
+def inline_choice_check(cc, header, root):
+    """Compare tied pointer outputs under pressure, including aliased inputs."""
+    asm = (r'asm "cmp $1, $2\0Acmova $3, $0\0A", '
+           '"=r,r,r,r,0,~{dirflag},~{fpsr},~{flags}"')
+    names, ir = [], [header]
+    for rhs in ("%r", "%l", "0", "-2147483648"):
+        for yes, no in (("%a", "%b"), ("%b", "%a"), ("%a", "%a"), ("%a", "null")):
+            name = f"plan{len(names)}"
+            names.append(name)
+            ir += [f"define i64 @{name}(i64 %x, i64 %y) {{",
+                   "%l = trunc i64 %x to i32", "%r = trunc i64 %y to i32",
+                   "%a = inttoptr i64 %x to ptr", "%b = inttoptr i64 %y to ptr"]
+            for i in range(15):
+                ir.append(f"%v{i} = add i64 %x, {i+1}")
+            ir += [f"%p = call ptr {asm}(i32 %l, i32 {rhs}, ptr {yes}, ptr {no})",
+                   "%w = ptrtoint ptr %p to i64", "%z = add i64 %w, %y"]
+            value = "%z"
+            for i in range(15):
+                ir.append(f"%s{i} = xor i64 %v{i}, {value}")
+                value = f"%s{i}"
+            ir += [f"ret i64 {value}", "}"]
+    bc = root / "choice.bc"
+    text = "\n".join(ir)
+    sp.run(["llvm-as", "-o", bc], input=text, text=True, check=True)
+    flags = ["--loop-spills", "--bitstream"]
+    for options in ([], flags[:1], flags[1:], flags):
+        log = sp.run(["build/llvm-object", *options, "tools/llvm_covers.json", bc,
+                      root / "machine.o"], stderr=sp.PIPE, text=True, check=True).stderr
+        count = len(names) if options == flags else 0
+        assert f", {count} direct asm," in log, log[:600]
+        check_literal_driver(cc, root, names, text)
+
+    # A superficially similar operation must not bypass the assembly contract.
+    for alt in ("asm alignstack", "asm inteldialect", "asm sideeffect alignstack"):
+        sp.run(["llvm-as", "-o", bc], input=text.replace("asm \"", alt+' "'),
+               text=True, check=True)
+        job = sp.run(["build/llvm-object", *flags, "tools/llvm_covers.json", bc,
+                      root / "unsupported.o"], capture_output=True, text=True)
+        assert job.returncode and "unsupported asm contract" in job.stderr, job.stderr
+    print(f"x86_64 {len(names)} inline pointer choices matched Clang")
+
+
 def check_literal_driver(cc, root, names, text):
     sp.run([*cc, "-O2", "-xir", "-c", "-", "-o", root / "oracle.o"],
            input=text.replace("@plan", "@refplan"), text=True, check=True)
@@ -4278,6 +4320,7 @@ def check(cpu, root):
         layout_check(cc, header, root)
         chain_check(cc, header, root)
         loop_spill_check(cc, header, root)
+        inline_choice_check(cc, header, root)
         machine_check(cc, header, root)
         representation_check(cc, header, root)
         parameter_check(cc, header, root)

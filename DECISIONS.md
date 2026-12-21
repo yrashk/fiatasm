@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-21. [R199 Allocate the operands of an inline pointer choice](benchmarks/meaning/README.md#r199-allocate-the-operands-of-an-inline-pointer-choice) (#150). A supported template with known uses, writes and flags can coexist with allocated values across the instruction. Keep a scratch register available for a reloaded input and preserve the barriers on other assembly.
+
 - 2026-12-21. [R198 Reconstruct address phis from invariant components](benchmarks/meaning/README.md#r198-reconstruct-address-phis-from-invariant-components) (#150). Check both sides of a proposed phi elimination. Carrying fewer distinct values can move an address calculation onto every iteration and change the register choices for other values.
 
 - 2026-12-21. [R197 Check indexed memory updates with flexible pointer selection](benchmarks/meaning/README.md#r197-check-indexed-memory-updates-with-flexible-pointer-selection) (#150). Test the interaction between indexed memory updates and allocation directly. Savings from a whole program instruction count can come from a small part of the input distribution.

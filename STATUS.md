@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R199 Allocate the operands of an inline pointer choice](benchmarks/meaning/README.md#r199-allocate-the-operands-of-an-inline-pointer-choice)
+(#150) uses the register choices of R191 in the existing x86 pointer selection template and tests ties, constants, aliases and unsupported assembly contracts.
+
 [R198 Reconstruct address phis from invariant components](benchmarks/meaning/README.md#r198-reconstruct-address-phis-from-invariant-components)
 (#150) checks relations between two incoming edges for 52 combinations of a projection and an operation. Rebuilding six addresses in loops increased the executed instruction count.
 
