@@ -14425,3 +14425,67 @@ for Control and 1.0286 for Both. The intervals for Source,
 DVI and SQLite favor Both at matched addresses. Periodic's
 point estimate moves the other way. Repeat the combined result
 before treating it as an integrated gain.
+
+## R234 Compare pointer and constant residency in RAX
+
+Apply the R232 observation to allocation. In an innermost
+loop of up to eight blocks with an ordinary preheader,
+screen for a free result register with the existing scalar
+loop predicate. Exclude competing reservations, assigned
+RAX definitions, FP functions and wide page probes. Load a
+candidate once on entry after the parallel copy. Leave the
+original spill slot valid for exits.
+
+Constant caches a multiplier that does not fit a signed
+32-bit immediate. Base caches an invariant address from a
+stack home. It also lets a bit-identical alias read the
+cached value in arithmetic. In the LZ4 loop this turns a
+stack subtraction into a register subtraction and removes
+the reload for the indexed read. PreferBase and PreferConstant
+use the indicated tie break where both are possible.
+
+| Policy | Static fills | Function bytes | Changed bodies |
+| --- | ---: | ---: | ---: |
+| Control | 0 | 855,246 | 0 |
+| Constant | 19 | 854,967 | 10 |
+| Base | 14 | 855,182 | 7 |
+| PreferBase | 27 | 854,967 | 11 |
+| PreferConstant | 27 | 854,967 | 12 |
+
+Repeat R231's isolated procedure on LZ4, 64 round trips per
+batch and 48 trials per placement. Seeds start at 235. Use
+R225's 1.5.7 module and all six inputs. The three codec
+stream checks and 7,500 Zstd frame comparisons passed. No
+general proof of the new scratch reservation is claimed.
+
+### Matched entry addresses
+
+| Input | Constant | Base | PreferBase | PreferConstant |
+| --- | ---: | ---: | ---: | ---: |
+| Source | 1.0022 [0.9890, 1.0147] | 1.0084 [0.9903, 1.0253] | 0.9964 [0.9793, 1.0214] | 1.0019 [0.9910, 1.0139] |
+| Code | 0.9893 [0.9725, 1.0121] | 0.9926 [0.9788, 1.0112] | 0.9934 [0.9808, 1.0214] | 0.9996 [0.9793, 1.0189] |
+| PDF | 0.9843 [0.9532, 1.0185] | 1.0102 [0.9760, 1.0477] | 0.9968 [0.9623, 1.0294] | 0.9702 [0.9452, 0.9970] |
+| Periodic | 1.0013 [0.9862, 1.0275] | 1.0151 [0.9856, 1.0394] | 1.0109 [0.9837, 1.0318] | 1.0046 [0.9857, 1.0291] |
+| DVI | 1.0085 [0.9933, 1.0266] | 1.0064 [0.9919, 1.0187] | 1.0126 [0.9989, 1.0291] | 1.0059 [0.9907, 1.0205] |
+| SQLite | 0.9999 [0.9887, 1.0126] | 1.0019 [0.9886, 1.0141] | 1.0058 [0.9934, 1.0204] | 0.9986 [0.9876, 1.0146] |
+| Geometric mean | 0.9975 | 1.0057 | 1.0026 | 0.9967 |
+
+### Natural placement against Clang
+
+| Input | Control | Constant | Base | PreferBase | PreferConstant |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Source | 1.1089 [1.0940, 1.1374] | 1.1009 [1.0804, 1.1247] | 1.1078 [1.0935, 1.1524] | 1.0953 [1.0715, 1.1326] | 1.1010 [1.0685, 1.1186] |
+| Code | 1.1515 [1.0834, 1.1847] | 1.1188 [1.1056, 1.1393] | 1.1486 [1.0872, 1.1661] | 1.1174 [1.0903, 1.1673] | 1.1500 [1.1195, 1.1878] |
+| PDF | 1.0120 [0.9568, 1.0635] | 0.9647 [0.9356, 1.0424] | 1.0507 [0.9784, 1.1042] | 1.0287 [0.9872, 1.0851] | 1.1234 [1.0549, 1.2060] |
+| Periodic | 1.0486 [1.0073, 1.1033] | 1.0633 [1.0147, 1.1039] | 1.0636 [1.0256, 1.1234] | 1.0728 [1.0241, 1.1245] | 1.0525 [0.9688, 1.1105] |
+| DVI | 1.1321 [1.0966, 1.1560] | 1.1117 [1.0752, 1.1387] | 1.1053 [1.0811, 1.1563] | 1.1056 [1.0760, 1.1230] | 1.0720 [1.0493, 1.1007] |
+| SQLite | 1.0826 [1.0626, 1.0976] | 1.1073 [1.0749, 1.1280] | 1.0935 [1.0692, 1.1111] | 1.0839 [1.0455, 1.1187] | 1.0793 [1.0640, 1.1124] |
+| Geometric mean | 1.0882 | 1.0764 | 1.0945 | 1.0836 | 1.0959 |
+
+Repeat the R229 LZ4 traces against Control. Constant removes
+337,952 executed instructions and 3,373,772 executed bytes.
+Base removes 331,592 instructions and 610,370 RSP operands.
+The two take 0.9975 and 1.0057 times Control respectively
+at matched addresses. PreferConstant gives the smallest
+matched mean, but at natural addresses its ratio to Clang
+exceeds Control's. None closes a meaningful part of the gap.

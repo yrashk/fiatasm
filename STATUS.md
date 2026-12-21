@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R234 Compare pointer and constant residency in RAX](benchmarks/meaning/README.md#r234-compare-pointer-and-constant-residency-in-rax)
+(#150) tests two competing uses for the spare accumulator in x64 loops. Removing materializations and reloads from the LZ4 path gave little improvement at matched function addresses.
+
 [R233 Delay residual addresses in loop-carried views](benchmarks/meaning/README.md#r233-delay-residual-addresses-in-loop-carried-views)
 (#150) moves both remaining address calculations off a frequent loop path. This reduces matched zlib time by 1.3% on the six-input mean.
 

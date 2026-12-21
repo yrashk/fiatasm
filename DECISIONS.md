@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-21. [R234 Compare pointer and constant residency in RAX](benchmarks/meaning/README.md#r234-compare-pointer-and-constant-residency-in-rax) (#150). Retain neither policy. A reduction in repeated instructions alone does not justify extending RAX lifetimes through backedges and fixed operands.
+
 - 2026-12-21. [R233 Delay residual addresses in loop-carried views](benchmarks/meaning/README.md#r233-delay-residual-addresses-in-loop-carried-views) (#150). Test moving address calculations to their first dominating use alongside the carried view. Either change alone leaves redundant work in the probe. Keep the combined candidate for further checking, including the cost of a larger function.
 
 - 2026-12-21. [R232 Check free scratch registers in the final code](benchmarks/meaning/README.md#r232-check-free-scratch-registers-in-the-final-code) (#150). Use machine traces only to estimate opportunity. An absent register in the emitted loop does not prove that rewriting the loop leaves it free. Check implicit operands, register aliases, parallel copies and every incoming path before using the scratch register.
