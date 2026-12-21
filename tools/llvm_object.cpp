@@ -3532,6 +3532,9 @@ struct Emitter : Native {
       if (registerIntrinsic(*c)) {
         out = dest(&i, ret);
         emitIntrinsic(*c, out);
+        // The selected word forms clear the upper half for all counts.
+        if (loopSpills && bitMode == 4 && w == 32 && bitCalls.contains(c))
+          return home(&i, out, true);
       } else
         call(*c);
     }
@@ -4935,6 +4938,8 @@ struct Emitter : Native {
     bool splitHomes = loopSpills && !loops.info.empty() && !spills.empty();
     if (splitHomes)
       reservePrefixes(spills, pos, depth, occupied, (all & ~preserved) | ((1u << used) - 1));
+    if (splitHomes)
+      assignTemps(spills, pos, depth);
     // A dispatch loop often forwards most of its state unchanged.
     // If the loop header spilled, keep its single-use latch phi in
     // the same home. Parallel copies then skip unchanged inputs.
@@ -5142,7 +5147,7 @@ struct Emitter : Native {
           best = v;
           top = cost;
         } while (j < inputs.size() && inputs[j].loop == loop);
-        if (best && spareResult(loop)) {
+        if (best && !hasTemps && spareResult(loop)) {
           fill[pre] = location(best);
           for (auto *bb : loop->blocks())
             resident[bb] = best;
@@ -6549,6 +6554,10 @@ struct Emitter : Native {
 #endif
     string s = symbol(&f);
     finish(s);
+    if (hasTemps) {
+      saved.resize(saved.size() - 3);
+      hasTemps = false;
+    }
   }
   // Prefetch has no lowering. Drop its private address computation before
   // planning folds and live ranges. A shared input becomes eligible only
@@ -6924,6 +6933,7 @@ int main(int argc, char **argv) try {
         << " short jumps, " << e.recipes
         << " DAG recipes, " << e.patterns << " register patterns, " << e.fused
         << " fused branches, " << e.chained << " chain edges, "
+        << e.tempRanges << " temporary ranges, "
         << e.joinedSpills << " joined slots, " << e.prefixHits << " prefix reads, "
         << e.addressUses << " weighted addresses, " << e.deadWrites << " dead stores, "
         << e.guards << " split guards, " << e.guardedReads << " guarded loads, "

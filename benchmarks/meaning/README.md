@@ -12559,3 +12559,45 @@ Clang are 0.8463, 0.9761 and 1.0917 respectively over these four
 inputs. Only the Fiat comparisons match function entry addresses.
 The zlib Code ratio has a 95% interval of [1.0019, 1.0255].
 The other three zlib intervals include one.
+
+## R193 Check final scratch register reservations
+
+Use the R181 marker build on the clean R190 compiler, with all
+eight combinations of the optional chain, guard and delay switches.
+Keep loop spills and bitstream mode enabled. Run the 38-module
+codec input plus the standard and stress SQLite modules. Compare
+all 24 relocatable objects to their uninstrumented versions.
+Decode from the start of each definition with Capstone, including
+implicit writes and subregisters. Reject a missing definition,
+a missing later read, an intervening clobber or control transfer,
+or a final instruction crossing a recorded boundary.
+
+The codec exposed 324 ranges per layout order without guard
+splitting or read delay, 329 with guard splitting, 338 with
+delayed reads and 343 with both. SQLite exposed two and thirteen
+ranges respectively in every configuration. All 2,788 ranges
+passed and all objects matched. This checks observed physical
+lifetimes and does not prove the allocator on arbitrary IR.
+
+For a separate execution check, use [bit_loops.py](bit_loops.py)
+with the complete R190 flag sequence. Generate 768 extended seeds
+starting at 2816 and 512 ordinary seeds starting at 3584. The
+3,932,160 native executions matched Clang, including all 512
+buffer bytes after each call. Both SQLite programs matched their
+reference outputs.
+
+### Integration
+
+Enable the R190 allocator and word result path under the existing
+x86-64 `--loop-spills --bitstream` combination. Keep width inference
+and experimental register policies out of the compiler. The normal
+and placement builds both emitted the exact R190 object for natural
+layout. The new 12, 16 and 22-value pressure loops force physical
+reservations. Compare their results against Clang, require a
+positive reservation count and check the other modes leave it at
+zero. The bitstream suite now exercises this option pair with the
+target feature present and absent.
+
+LLVM 18 and 23 passed the 27 spill cases and 4,096 bitstream inputs.
+The LLVM 23 integrated build also passed `make llvm-object-check`
+and `make check-quick`. See [the usage notes](../../docs/LLVM.md).

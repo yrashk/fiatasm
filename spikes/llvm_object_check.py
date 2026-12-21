@@ -2715,14 +2715,38 @@ def loop_spill_check(cc, header, root):
                        f"%sum{i} = add i64 %last{i}, {v}"]
                 v = f"%sum{i}"
             ir += [f"ret i64 {v}", "}"]
+    # Several short-lived integer values compete with loop-carried
+    # variables. Read the result across the next iteration as well.
+    for count in (12, 16, 22):
+        name = f"plan{len(names)}"
+        names.append(name)
+        ir += [f"define i64 @{name}(i64 %x, i64 %y) {{", "entry:"]
+        for i in range(count):
+            ir.append(f"%start{i} = xor i64 %x, {i+33}")
+        ir += ["br label %loop", "loop:", "%k = phi i64 [0, %entry], [%next, %loop]"]
+        for i in range(count):
+            ir.append(f"%p{i} = phi i64 [%start{i}, %entry], [%v{(i+3)%count}, %loop]")
+        for i in range(count):
+            ir += [f"%diff{i} = sub i64 %p{i}, %p{(i+1)%count}",
+                   f"%shift{i} = lshr i64 %diff{i}, {i+1}",
+                   f"%v{i} = xor i64 %shift{i}, %p{(i+7)%count}"]
+        ir += ["%next = add i64 %k, 1", "%again = icmp ult i64 %next, 11",
+               "br i1 %again, label %loop, label %end", "end:"]
+        value = "%y"
+        for i in range(count):
+            ir.append(f"%r{i} = add i64 %v{i}, {value}")
+            value = f"%r{i}"
+        ir += [f"ret i64 {value}", "}"]
     text = "\n".join(ir)
     bc = root / "spill.bc"
     sp.run(["llvm-as", "-o", bc], input=text, text=True, check=True)
-    for options in ([], ["--loop-spills"], ["--loop-spills", "--chain-blocks"]):
+    for options in ([], ["--loop-spills"], ["--loop-spills", "--chain-blocks"],
+                    ["--loop-spills", "--chain-blocks", "--bitstream"]):
         log = sp.run(["build/llvm-object", *options, "tools/llvm_covers.json", bc,
                       root / "machine.o"], stderr=sp.PIPE, text=True, check=True).stderr
         for counter in ("joined slots", "prefix reads", "weighted addresses"):
             assert bool(re.search(r"[1-9]\d* " + counter, log)) == bool(options), log[:500]
+        assert bool(re.search(r"[1-9]\d* temporary ranges", log)) == ("--bitstream" in options), log[:500]
         if "--chain-blocks" in options:
             assert re.search(r"[1-9]\d* chain edges", log)
         check_literal_driver(cc, root, names, text)

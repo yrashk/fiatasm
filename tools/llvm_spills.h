@@ -205,3 +205,133 @@ unsigned colorLoopSlots(ArrayRef<Range *> spills, ArrayRef<std::pair<int, Range 
   joinedSpills += joins;
   return count;
 }
+
+// Outside the ordinary allocation palette, x64 scalar instructions
+// can use RAX for a spilled result, RDI for an input or address base
+// and RSI for another operand. Track all three through the last read.
+// A missing recipe or an untracked scratch use ends a reservation.
+unsigned tempRanges = 0;
+bool hasTemps = false;
+enum TempRole : unsigned {
+  ResultRole = 1,
+  BaseRole = 2,
+  RightRole = 4,
+  EveryRole = 7
+};
+
+unsigned freeTemps(const Instruction &i, V candidate) {
+  if (i.isTerminator() || isa<PHINode>(i))
+    return 0;
+  auto *t = i.getType();
+  auto scalar = [](Type *t) { return t->isIntegerTy() || t->isPointerTy(); };
+  if (!t->isVoidTy() && !scalar(t))
+    return 0;
+  // Aliases have no emission. Folded addresses and truncations read
+  // their operands at the consumer, not here.
+  if (aliases.contains(&i))
+    return EveryRole;
+  if (fold(&i))
+    return isa<GetElementPtrInst, TruncInst>(i) ? EveryRole : 0;
+  auto assigned = [&](V v) {
+    if (auto root = aliases.lookup(v))
+      v = root;
+    return v == candidate || dest(v, -1) >= 0;
+  };
+  unsigned mask = assigned(&i) ? EveryRole : (BaseRole | RightRole);
+  if (isa<ZExtInst, TruncInst, SExtInst, IntToPtrInst, PtrToIntInst,
+          FreezeInst>(i))
+    return mask;
+
+  if (auto *g = dyn_cast<GetElementPtrInst>(&i)) {
+    if (!lateWrite(i))
+      return 0;
+    if (!assigned(g->getPointerOperand()))
+      mask &= ~BaseRole;
+    if (!g->hasAllConstantIndices() &&
+        (!plainScaled(*g) || !assigned(i.getOperand(1)) ||
+         !i.getOperand(1)->getType()->isIntegerTy(64)))
+      mask &= ~RightRole;
+    return mask;
+  }
+  if (isa<LoadInst, StoreInst>(i)) {
+    if (isa<StoreInst>(i)) {
+      V value = i.getOperand(0);
+      if (!scalar(value->getType()))
+        return 0;
+      if (auto *c = dyn_cast<TruncInst>(value); c && directStore(c))
+        value = c->getOperand(0);
+      mask = assigned(value) ? EveryRole : (BaseRole | ResultRole);
+    }
+    V ptr = i.getOperand(isa<StoreInst>(i));
+    if (!assigned(ptr))
+      mask &= ~BaseRole;
+    // addressMode can use RAX to reload or widen the index.
+    V index = foldedOffsets.lookup(ptr).index;
+    if (index && (!assigned(index) || !index->getType()->isIntegerTy(64) ||
+                  indices.contains(index)))
+      mask &= ~ResultRole;
+    return mask;
+  }
+  if (isa<BinaryOperator>(i)) {
+    if (i.isIntDivRem() || (!t->isIntegerTy(32) && !t->isIntegerTy(64)))
+      return 0;
+    if (auto *prev = i.getPrevNode(); prev && loadRule(prev))
+      return 0;
+    if (i.isShift()) {
+      if (!isa<ConstantInt>(i.getOperand(1)))
+        return 0;
+      if (!assigned(i.getOperand(0)) || i.getOpcode() == Instruction::AShr)
+        mask &= ~BaseRole;
+      return mask;
+    }
+    if (binary[i.getOpcode()].primitive >= 6)
+      return 0;
+  } else if (!bitCalls.contains(&i))
+    return 0;
+  if (!assigned(i.getOperand(0)))
+    mask &= ~BaseRole;
+  if (!assigned(i.getOperand(1)))
+    mask &= ~RightRole;
+  return mask;
+}
+
+void assignTemps(std::vector<Range *> &spills, const DenseMap<V, int> &pos,
+                 ArrayRef<int> depth) {
+  if (spills.empty() || joint != Default || blockValues || usesFP ||
+      bitMode != 4)
+    return;
+  std::vector<unsigned char> busy(depth.size());
+  for (auto *iv : spills) {
+    if (iv->live.size() != 1 || iv->pinned || early.contains(iv->val) ||
+        prefixes.contains(iv->val))
+      continue;
+    auto *def = dyn_cast<Instruction>(iv->val);
+    if (!def || isa<PHINode>(def) || def->use_empty())
+      continue;
+    auto [begin, end] = iv->live.front();
+    // Include the read position even for a definition with a late write.
+    int first = pos.lookup(def);
+    if (!depth[begin] || end <= first || end - first > 80 ||
+        end >= pos.lookup(def->getParent()->getTerminator()))
+      continue;
+    unsigned choices = EveryRole;
+    for (auto *i = def; i && choices && pos.lookup(i) <= end;
+         i = i->getNextNode())
+      choices &= freeTemps(*i, def) & ~busy[pos.lookup(i)];
+    if (!choices)
+      continue;
+    // Append indices only after normal coloring. The original palette,
+    // callee-save set and every later free-register mask stay unchanged.
+    if (!hasTemps) {
+      hasTemps = true;
+      saved.insert(saved.end(), {ret, args[0], args[1]});
+    }
+    unsigned index = std::countr_zero(choices);
+    slot[def] = -1 - int(saved.size() - 3 + index);
+    for (int j = first; j <= end; ++j)
+      busy[j] |= 1u << index;
+    ++tempRanges;
+  }
+  if (hasTemps)
+    std::erase_if(spills, [&](Range *iv) { return slot.contains(iv->val); });
+}

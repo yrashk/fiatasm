@@ -392,6 +392,22 @@ Only scheduled uses after emission of the definition see the register.
 Calls, phi edges and later uses still read the canonical home.
 The `prefix reads` counter counts operand substitutions.
 
+When combined with `--bitstream`, the allocator also considers
+RAX, RDI and RSI for a spilled scalar defined and consumed within
+one loop block. It allows a distance of up to 80 positions from the first read
+of the definition through the final use. A temporary is eligible
+only if every intervening operation leaves that scratch role free.
+For example, a folded memory index may need RAX for reloading or
+extension. An unknown use, a call without a recognized register
+form or an overlapping reservation excludes the register.
+The value stays in its chosen register for the entire interval.
+The `temporary ranges` counter counts these allocations.
+
+This mode also uses the proven zero upper half of BMI2 word
+results directly. The existing target-feature check still applies
+to BMI2 instructions. The scalar register reservations themselves
+do not require BMI2.
+
 ## Chain loop blocks
 
 Use `--chain-blocks` to try a different emission order for

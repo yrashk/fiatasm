@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R193 Check final scratch register reservations](benchmarks/meaning/README.md#r193-check-final-scratch-register-reservations)
+(#150) integrates the R190 allocation and tests it alongside chain ordering, guard splitting and delayed reads. It records 2,788 physical ranges in 24 object comparisons.
+
 [R192 Combine register choices with temporary ranges](benchmarks/meaning/README.md#r192-combine-register-choices-with-temporary-ranges)
 (#150) tests the interaction of register-only pointer selection, temporary register reservations and bitstream word results on four inputs.
 

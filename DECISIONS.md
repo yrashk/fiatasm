@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-21. [R193 Check final scratch register reservations](benchmarks/meaning/README.md#r193-check-final-scratch-register-reservations) (#150). A scratch register needs protection from the first read of the defining instruction through the last consumer. Late writes can otherwise overlap a reload at the same instruction.
+
 - 2026-12-21. [R192 Combine register choices with temporary ranges](benchmarks/meaning/README.md#r192-combine-register-choices-with-temporary-ranges) (#150). Use direct paired comparisons with the combined allocator. Savings from a change to a match finder and savings in the encoder can vary independently with input composition.
 
 - 2026-12-21. [R191 Identify the exact outputs of an inline register choice](benchmarks/meaning/README.md#r191-identify-the-exact-outputs-of-an-inline-register-choice) (#150). Only relax a barrier when the exact assembly contract has known effects. Keep a reservation for every fixed scratch register even when the value does not survive the template.

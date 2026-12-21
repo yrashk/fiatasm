@@ -131,22 +131,24 @@ def check(root):
     expected = None
     for features in ("-bmi2", "+bmi2"):
         sp.run(["llvm-as", "-o", bc], input=module(features), text=True, check=True)
-        for mode in ("clang", "default", "bit-shifts", "bit-fields", "bit-priority", "bitstream"):
+        for mode in ("clang", "default", "bit-shifts", "bit-fields", "bit-priority", "bitstream", "spills"):
             if mode == "clang":
                 sp.run(["clang", "-O2", "-c", bc, "-o", obj], check=True)
             else:
                 flags = [] if mode == "default" else ["--"+mode]
+                if mode == "spills":
+                    flags = ["--loop-spills", "--bitstream"]
                 log = sp.check_output(["build/llvm-object", *flags, "tools/llvm_covers.json", bc, obj],
                                       stderr=sp.STDOUT, text=True)
                 enabled = features == "+bmi2" and bool(flags)
                 fields = enabled and mode != "bit-shifts"
                 unary = int(re.search(r"(\d+) unary counts", log)[1])
-                if unary != (3 if enabled and mode == "bitstream" else 0):
+                if unary != (3 if enabled and mode in ("bitstream", "spills") else 0):
                     raise ValueError((features, mode, unary))
                 hits = [int(re.search(r"(\d+) bit "+key, log)[1])
                         for key in ("shifts", "fields", "tables", "pairs")]
                 if (bool(hits[0]) != enabled or hits[1:3] != ([5,2] if fields else [0,0]) or
-                        bool(hits[3]) != (fields and mode in ("bitstream", "bit-priority"))):
+                        bool(hits[3]) != (fields and mode in ("bitstream", "bit-priority", "spills"))):
                     raise ValueError(hits)
             sp.run(["clang", "-O2", "-static", "-fuse-ld=lld", source, obj, "-o", exe], check=True)
             data = sp.check_output(["qemu-x86_64", "-cpu", "max", exe])
