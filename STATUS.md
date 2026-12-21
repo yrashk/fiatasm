@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R215 Stress scan results and flag lifetimes in generated loops](benchmarks/meaning/README.md#r215-stress-scan-results-and-flag-lifetimes-in-generated-loops)
+(#150) checks 6,291,456 native loop executions across four compiler configurations. Generated tests exercise XOR flag reuse as well as AND and OR.
+
 [R214 Reuse flag outputs in compound branches](benchmarks/meaning/README.md#r214-reuse-flag-outputs-in-compound-branches)
 (#150) extends the R213 experiment to logical tests in branch chains and to addressing with folded indices. The combined level 9 trace runs 8.9% fewer instructions than R207.
 

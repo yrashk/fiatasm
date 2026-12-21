@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-21. [R215 Stress scan results and flag lifetimes in generated loops](benchmarks/meaning/README.md#r215-stress-scan-results-and-flag-lifetimes-in-generated-loops) (#150). Keep generated control flow in the differential suite. The application audit left one of the three logical producers untested, and changing an address consumer can alter whether the flags survive a load.
+
 - 2026-12-21. [R214 Reuse flag outputs in compound branches](benchmarks/meaning/README.md#r214-reuse-flag-outputs-in-compound-branches) (#150). Track the exact code position where the predicate is consumed. A branch on the first condition in a compound decision can still reuse flags even when the IR comparison is not adjacent to the terminator.
 
 - 2026-12-21. [R213 Project scan results and carry live condition flags](benchmarks/meaning/README.md#r213-project-scan-results-and-carry-live-condition-flags) (#150). A scan result can already satisfy a narrower representation. Track the actual last emission before reusing flags. Keeping a loop header aligned can insert work on a fallthrough backedge.

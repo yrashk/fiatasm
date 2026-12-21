@@ -13474,3 +13474,40 @@ alone saves 1.75% at this level and is inconclusive at the other
 two. Fall alone has no clear benefit. Keep all experimental.
 Before assigning the Scan loss to removing a move, check the
 physical destination chosen after the two live ranges merge.
+
+## R215 Stress scan results and flag lifetimes in generated loops
+
+Use [flag_loops.py](flag_loops.py) with the R209 driver.
+Generate 24 functions per module. Each carries a recurrence
+through a conditional store and a compound loop exit. Force
+one bit before counting trailing zeros. Truncate to 8, 16 or
+32 bits. Use a 32- or 64-bit logical operation, a bounded
+index and a 32-bit load. Some paths subtract one between
+the load and the conditional test. Compare the return value
+and all 512 buffer bytes on 128 cases per function with Clang
+23 on the same IR, with further IR passes disabled.
+
+The initial experiment always wrote through the indexed
+pointer. With seeds 215 through 470, each flag-enabled mode
+reported 6,144 sites. Alternate stores to the base and indexed
+pointer to permit more index folding. The checked-in version
+uses this second shape.
+
+```sh
+python3 benchmarks/meaning/flag_loops.py build/flag-loops --seed 471 --trials 256
+```
+
+Use a fresh directory for each compiler. Run both sets with
+R207, Flags, Scan + Flags and All. The three experimental
+builds use R214's local changes. Each of the eight runs
+matched 786,432 cases. Both scan-enabled modes reported
+6,144 scan aliases per run. No loop padding was skipped.
+
+Repeat R214's object and instruction audit on the 256
+modules from the second set. Each of the three builds emitted the same distribution
+of 6,497 sites. There were 2,427 AND, 2,018 OR and 2,052 XOR
+producers. In 353 cases instructions separated the producer and
+the branch. All 768 objects matched their uninstrumented builds
+and every recorded site passed the width and opcode checks.
+This samples generated cases. It cannot prove correctness for
+every path through an emitter.
