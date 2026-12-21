@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-21. [R214 Reuse flag outputs in compound branches](benchmarks/meaning/README.md#r214-reuse-flag-outputs-in-compound-branches) (#150). Track the exact code position where the predicate is consumed. A branch on the first condition in a compound decision can still reuse flags even when the IR comparison is not adjacent to the terminator.
+
 - 2026-12-21. [R213 Project scan results and carry live condition flags](benchmarks/meaning/README.md#r213-project-scan-results-and-carry-live-condition-flags) (#150). A scan result can already satisfy a narrower representation. Track the actual last emission before reusing flags. Keeping a loop header aligned can insert work on a fallthrough backedge.
 
 - 2026-12-21. [R212 Trace the change in compression strategy](benchmarks/meaning/README.md#r212-trace-the-change-in-compression-strategy) (#150). Profile the executed path at each level separately before changing selection. A decoder improvement at level 3 may have little influence when compression dominates.

@@ -13422,3 +13422,55 @@ Despite the static count, Flags saves just 31 executed
 instructions at level 9. The hottest comparisons run across
 a folded scaled address and inside a compound branch. Test
 the actual distance to the point of emission in those cases.
+
+## R214 Reuse flag outputs in compound branches
+
+Retain R213 Scan and Fall. Extend Flags to resolve an index
+through its folded source. Require assigned base and index
+registers to cross a 32-bit load. Allow a single-use comparison
+when its conditional branch is emitted with the same flag state,
+including the first test of a compound decision. Track the
+position after each selected producer. Reset at basic block
+boundaries.
+
+The R130 module now has 208 sites. For three builds with extended
+Flags, record the physical extent of each producer and the branch
+offset after layout. Compare each marked object with an ordinary
+build. Disassemble the interval and check that the final logic
+operation matches the expected width and opcode, followed only
+by register transfers, loads or LEAs and the equality branch.
+Use the R130 module, the four R203 modules, both R70 SQLite
+modules and the three R210 Feature modules. All 30 objects
+matched. Of 4,590 sites, 4,377 used AND and 213 used OR.
+There were 756 with intervening instructions. XOR had no
+coverage in this sample. This audit checks observed instructions
+and does not establish general scheduling correctness.
+
+| Build | Level 3 instructions | Level 5 | Level 9 |
+| --- | ---: | ---: | ---: |
+| R207 | 15,343,589 | 35,204,775 | 73,634,233 |
+| Flags | 15,343,559 | 34,908,013 | 70,375,386 |
+| Scan + Flags | 15,343,560 | 34,379,049 | 68,224,376 |
+| All | 15,236,485 | 33,757,247 | 67,067,281 |
+
+Use the R195 level checks on six variants and all six inputs.
+All 9,000 frames and restored byte arrays matched Clang.
+For timing use the R196 source experiment with twelve Zstd
+round trips per measured batch and one each of LZ4 and zlib.
+Report only Zstd here. Use 48 trials per placement and seeds
+9214, 5214 and 3214. Normalize to R207.
+
+| Build | Function bytes | Level 9 | Level 5 | Level 3 |
+| --- | ---: | ---: | ---: | ---: |
+| Fall | 939,119 | 0.9891 [0.9704, 1.0034] | 1.0099 [0.9981, 1.0217] | 1.0110 [0.9929, 1.0218] |
+| Scan | 942,208 | 1.0970 [1.0730, 1.1165] | 1.0337 [1.0218, 1.0472] | 1.0200 [1.0018, 1.0354] |
+| Flags | 941,982 | 0.9825 [0.9674, 0.9982] | 0.9938 [0.9785, 1.0096] | 1.0033 [0.9842, 1.0202] |
+| Scan + Flags | 941,871 | 1.0823 [1.0620, 1.1029] | 1.0371 [1.0237, 1.0501] | 1.0152 [0.9981, 1.0305] |
+| All | 938,373 | 1.0627 [1.0517, 1.0825] | 1.0349 [1.0221, 1.0472] | 0.9978 [0.9873, 1.0120] |
+
+At level 9, the combined trace saves 8.9% of the instructions
+but takes 6.3% longer. Scan alone takes 9.7% longer. Flags
+alone saves 1.75% at this level and is inconclusive at the other
+two. Fall alone has no clear benefit. Keep all experimental.
+Before assigning the Scan loss to removing a move, check the
+physical destination chosen after the two live ranges merge.

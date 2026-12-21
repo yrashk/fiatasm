@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R214 Reuse flag outputs in compound branches](benchmarks/meaning/README.md#r214-reuse-flag-outputs-in-compound-branches)
+(#150) extends the R213 experiment to logical tests in branch chains and to addressing with folded indices. The combined level 9 trace runs 8.9% fewer instructions than R207.
+
 [R213 Project scan results and carry live condition flags](benchmarks/meaning/README.md#r213-project-scan-results-and-carry-live-condition-flags)
 (#150) checks scalar scan width and logic outputs from Fiat meanings, then tests their interaction with loop padding on the R212 inputs.
 
