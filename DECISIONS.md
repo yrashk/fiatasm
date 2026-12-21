@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-21. [R220 Separate compression and decompression by level](benchmarks/meaning/README.md#r220-separate-compression-and-decompression-by-level) (#150). Use separate phase measurements to check which half of a round trip benefits from the selector. The ratio of phase times cannot simply be averaged to estimate whole-codec improvement.
+
 - 2026-12-21. [R219 Repeat compilation with the integrated executable](benchmarks/meaning/README.md#r219-repeat-compilation-with-the-integrated-executable) (#150). Measure the production binary separately. A large enough sample of reversed pairs can resolve whether a small compiler slowdown lies within the 5% budget.
 
 - 2026-12-21. [R218 Compare the combined selector to Clang across releases](benchmarks/meaning/README.md#r218-compare-the-combined-selector-to-clang-across-releases) (#150). Measure the remaining gap independently from the R130 improvement. A directly targeted build changes intrinsic availability, and the compiler can only be compared on inputs it supports.

@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R220 Separate compression and decompression by level](benchmarks/meaning/README.md#r220-separate-compression-and-decompression-by-level)
+(#150) compares R216 and R130 on native Zstd compression and decompression with matched function entry addresses.
+
 [R219 Repeat compilation with the integrated executable](benchmarks/meaning/README.md#r219-repeat-compilation-with-the-integrated-executable)
 (#150) checks the integrated R216 tool against the R130 compiler in a two-way paired run, including object emission.
 

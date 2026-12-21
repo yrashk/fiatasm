@@ -13699,3 +13699,29 @@ executions. All return values and buffers matched.
 | O1 | 9,465 | 13,751 | 462 |
 | O2 | 9,393 | 13,746 | 479 |
 | O2 with optsize | 9,393 | 13,746 | 479 |
+
+## R220 Separate compression and decompression by level
+
+Use the R217 compiler options, R130 module and Source payload.
+Measure each phase separately using the R214 repeat counts.
+Time 12 Zstd calls per batch, 40 reversed-order trials per
+placement, seed 220 plus 1,000 times the compression level.
+Compare the natural objects byte for byte with the reference
+objects in R219. Verify output and linked entry addresses
+before timing. Compute paired intervals over the four matched
+placements. Use natural layout only for Clang comparisons.
+
+| Level | Encode / R130 | Decode / R130 | Encode / Clang | Decode / Clang |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 0.9171 [0.8959, 0.9367] | 0.7084 [0.6955, 0.7320] | 1.0691 [0.9937, 1.0980] | 0.9454 [0.9115, 0.9673] |
+| 3 | 0.8879 [0.8730, 0.9093] | 0.7171 [0.6966, 0.7388] | 1.0777 [1.0326, 1.1214] | 0.9386 [0.9029, 1.0263] |
+| 5 | 0.8974 [0.8854, 0.9101] | 0.7155 [0.6925, 0.7379] | 1.1697 [1.1314, 1.1912] | 0.9636 [0.9482, 1.0380] |
+| 9 | 0.8583 [0.8313, 0.8754] | 0.7374 [0.7083, 0.7549] | 1.2712 [1.2105, 1.3416] | 0.9393 [0.7764, 1.0801] |
+
+Relative to R130, decompression takes 26.3% to 29.2% less
+time across these frames. Compression saves 8.3% to 14.2%.
+On this input compression at level 9 still costs 27.1% more
+than Clang at natural layout. Only the level 1 decompression
+interval excludes parity with Clang. These phase estimates
+have different cache behavior from alternating encode and
+decode. Use R217 for whole round trips.
