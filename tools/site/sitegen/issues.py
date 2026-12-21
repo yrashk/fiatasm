@@ -40,6 +40,61 @@ def _gh_pages(path: str) -> list[dict]:
         page += 1
 
 
+PR_STATS_QUERY = '''
+query($owner: String!, $name: String!, $cursor: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(first: 100, after: $cursor, orderBy: {field: CREATED_AT, direction: DESC}) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        number
+        additions
+        deletions
+        changedFiles
+        commits { totalCount }
+      }
+    }
+  }
+}
+'''
+
+
+def _gh_pr_stats() -> dict[int, dict]:
+    owner, name = REPO.split('/', 1)
+    cursor: str | None = None
+    out: dict[int, dict] = {}
+    while True:
+        cmd = [
+            'gh', 'api', 'graphql',
+            '-f', f'query={PR_STATS_QUERY}',
+            '-f', f'owner={owner}',
+            '-f', f'name={name}',
+        ]
+        if cursor is not None:
+            cmd.extend(['-f', f'cursor={cursor}'])
+        p = subprocess.run(cmd, capture_output=True, text=True)
+        if p.returncode != 0:
+            raise RuntimeError((p.stderr or p.stdout).strip()[:300])
+        payload = json.loads(p.stdout)
+        if payload.get('errors'):
+            err = payload['errors'][0]
+            msg = err.get('message', err) if isinstance(err, dict) else err
+            raise RuntimeError(str(msg)[:300])
+        prs = ((payload.get('data') or {}).get('repository') or {}).get('pullRequests') or {}
+        for node in prs.get('nodes') or []:
+            if not node or node.get('number') is None:
+                continue
+            out[int(node['number'])] = {
+                'additions': int(node.get('additions') or 0),
+                'deletions': int(node.get('deletions') or 0),
+                'files': int(node.get('changedFiles') or 0),
+                'commits': int((node.get('commits') or {}).get('totalCount') or 0),
+            }
+        page_info = prs.get('pageInfo') or {}
+        if not page_info.get('hasNextPage') or not page_info.get('endCursor'):
+            return out
+        cursor = page_info['endCursor']
+
+
 def _status_of(it: dict) -> str:
     labels = it.get('labels', [])
     if it.get('pr'):
@@ -78,7 +133,7 @@ def build_graph_data(raw: dict) -> dict:
         ctexts = comment_text.get(num, [])
         total_chars = len(body) + sum(len(t) for t in ctexts)
 
-        nodes.append({
+        node = {
             'n': num,
             'title': it.get('title', ''),
             'pr': bool(it.get('pr')),
@@ -87,7 +142,12 @@ def build_graph_data(raw: dict) -> dict:
             'kind': kind,
             'created': it.get('created_at', ''),
             'text': total_chars,
-        })
+        }
+        if node['pr'] and ('additions' in it or 'deletions' in it or 'commits' in it or 'files' in it):
+            node['lines'] = [int(it.get('additions') or 0), int(it.get('deletions') or 0)]
+            node['commits'] = int(it.get('commits') or 0)
+            node['files'] = int(it.get('files') or 0)
+        nodes.append(node)
 
         closed_targets = {int(m.group(1)) for m in CLOSE_RE.finditer(body)}
         for t in closed_targets:
@@ -117,18 +177,29 @@ def fetch_github_items(repo: Path, do_fetch: bool) -> dict:
         try:
             raw_items = _gh_pages(f'repos/{REPO}/issues?state=all')
             raw_comments = _gh_pages(f'repos/{REPO}/issues/comments?sort=created&direction=asc')
-            items = [{
-                'number': i['number'],
-                'title': i.get('title', ''),
-                'state': i.get('state', 'open'),
-                'created_at': i.get('created_at', ''),
-                'updated_at': i.get('updated_at', ''),
-                'html_url': i.get('html_url', ''),
-                'body': i.get('body') or '',
-                'labels': [lb['name'] for lb in i.get('labels', [])],
-                'pr': 'pull_request' in i,
-                'merged_at': (i.get('pull_request') or {}).get('merged_at'),
-            } for i in raw_items]
+            try:
+                pr_stats = _gh_pr_stats()
+            except Exception as exc:
+                print(f'site: warning: failed to fetch PR diff stats ({exc}); continuing without PR sizes', flush=True)
+                pr_stats = {}
+            items = []
+            for i in raw_items:
+                is_pr = 'pull_request' in i
+                entry = {
+                    'number': i['number'],
+                    'title': i.get('title', ''),
+                    'state': i.get('state', 'open'),
+                    'created_at': i.get('created_at', ''),
+                    'updated_at': i.get('updated_at', ''),
+                    'html_url': i.get('html_url', ''),
+                    'body': i.get('body') or '',
+                    'labels': [lb['name'] for lb in i.get('labels', [])],
+                    'pr': is_pr,
+                    'merged_at': (i.get('pull_request') or {}).get('merged_at'),
+                }
+                if is_pr and i['number'] in pr_stats:
+                    entry.update(pr_stats[i['number']])
+                items.append(entry)
             comments = [{
                 'issue': int(c['issue_url'].rsplit('/', 1)[1]),
                 'body': c.get('body') or '',
@@ -243,7 +314,7 @@ def build_issues_page(gh_data: dict, out_dir: Path) -> Page:
     body = f'''
 <p class="kicker">0x07 // ISSUES &amp; PRS GRAPH</p>
 <h1>Issues &amp; Pull Requests</h1>
-<p class="lead">Follow which pull requests close issues, how issues link to their sub-issues, and which items mention one another. Circles are issues. Squares are pull requests.</p>
+<p class="lead">Follow which pull requests close issues, how issues link to their sub-issues, and which items mention one another. Circles are issues. Squares are pull requests, sized by diff, commits and files.</p>
 
 <div class="metrics-grid">
   <div class="metric-card"><div class="metric-val">{len(open_issues)}</div><div class="metric-label">Open issues</div><div class="metric-sub">active backlog</div></div>
@@ -273,6 +344,7 @@ def build_issues_page(gh_data: dict, out_dir: Path) -> Page:
     <option value="kind">Color: kind</option>
   </select>
   <select id="gs" aria-label="Size by">
+    <option value="size">Size: size</option>
     <option value="links">Size: links</option>
     <option value="content">Size: content</option>
   </select>

@@ -129,9 +129,27 @@
       $('gcount').textContent = `${vis.size} / ${nodes.length}`;
     }
 
+    const linkR = (n) => Math.min(18, 4 + Math.sqrt(n.deg) * 2.2 + (n.kind === 'epic' ? 3 : 0));
+    const prR = (n) => {
+      const lines = n.lines ? (n.lines[0] + n.lines[1]) : 0;
+      const commits = n.commits || 0;
+      const files = n.files || 0;
+      if (!lines && !commits && !files) return 0;
+      const score =
+        Math.log10(1 + lines) * 0.45 +
+        Math.log10(1 + commits) * 0.75 +
+        Math.log10(1 + files) * 0.40;
+      return Math.min(28, Math.max(4, 3.5 + Math.pow(score, 1.8)));
+    };
     const r = (n) => {
-      if ($('gs').value === 'links') return Math.min(18, 4 + Math.sqrt(n.deg) * 2.2 + (n.kind === 'epic' ? 3 : 0));
-      const sz = n.pr && n.lines ? (n.lines[0] + n.lines[1]) : (n.text || 200) / 15;
+      const mode = $('gs').value;
+      if (mode === 'links') return linkR(n);
+      if (mode === 'size') return n.pr ? Math.max(linkR(n), prR(n)) : linkR(n);
+      if (n.pr) {
+        const pr = prR(n);
+        if (pr) return pr;
+      }
+      const sz = (n.text || 200) / 15;
       return Math.min(18, Math.max(4, 3.5 + 0.65 * Math.sqrt(sz / 10)));
     };
 
@@ -199,7 +217,7 @@
           ctx.lineWidth = 2 / k;
           ctx.stroke();
         }
-        if (k >= 0.85 || n === focus || qHit || n.kind === 'epic') {
+        if (k >= 0.85 || n === focus || qHit || n.kind === 'epic' || rad >= 13) {
           ctx.fillStyle = pal.ink;
           ctx.font = `${Math.max(9, 10.5 / k)}px monospace`;
           ctx.fillText(`#${n.n}`, n.x + rad + 3 / k, n.y + 3 / k);
@@ -221,6 +239,16 @@
       return best;
     }
 
+    const fmtInt = (v) => Number(v || 0).toLocaleString('en-US');
+    const prStatsText = (n) => {
+      if (!n.pr || (!n.lines && !n.commits && !n.files)) return '';
+      const parts = [];
+      if (n.lines) parts.push(`+${fmtInt(n.lines[0])} / -${fmtInt(n.lines[1])}`);
+      if (n.commits) parts.push(`${fmtInt(n.commits)} commit${n.commits === 1 ? '' : 's'}`);
+      if (n.files) parts.push(`${fmtInt(n.files)} file${n.files === 1 ? '' : 's'}`);
+      return parts.join(' \u00b7 ');
+    };
+
     function renderPin(n) {
       if (!n) { pinBox.hidden = true; return; }
       const rels = rel.get(n);
@@ -237,6 +265,7 @@
         `<span class="badge badge-gold">${esc(n.status)}</span>`,
         ...(n.areas || []).map((a) => `<span class="badge">area:${esc(a)}</span>`),
       ].join(' ');
+      const stats = prStatsText(n);
 
       pinBox.innerHTML = `
         <div class="graph-pin-head">
@@ -249,6 +278,7 @@
         </div>
         <div class="mono" style="font-size:11px;color:var(--ink-muted)">
           Created: ${esc((n.created || '').slice(0, 10))} &middot; Links: ${n.deg}
+          ${stats ? `<div style="margin-top:4px">${esc(stats)}</div>` : ''}
         </div>
         ${groupsHtml || '<p class="mono" style="font-size:11.5px;color:var(--ink-dim);margin-top:12px">No cross-references recorded.</p>'}
       `;
@@ -280,7 +310,10 @@
         tip.hidden = false;
         tip.style.left = Math.min(b.width - 280, Math.max(8, e.clientX - b.left + 14)) + 'px';
         tip.style.top = Math.min(b.height - 80, Math.max(8, e.clientY - b.top + 14)) + 'px';
-        tip.innerHTML = `<strong>#${hit.n} ${esc(hit.title)}</strong><div class="graph-tip-meta">${hit.pr ? 'PR' : 'Issue'} &middot; ${esc(hit.status)} &middot; ${hit.deg} links</div>`;
+        const stats = prStatsText(hit);
+        const meta = [hit.pr ? 'PR' : 'Issue', hit.status, `${hit.deg} link${hit.deg === 1 ? '' : 's'}`];
+        if (stats) meta.push(stats);
+        tip.innerHTML = `<strong>#${hit.n} ${esc(hit.title)}</strong><div class="graph-tip-meta">${esc(meta.join(' \u00b7 '))}</div>`;
       } else {
         tip.hidden = true;
       }
@@ -313,6 +346,13 @@
       const el = $(id);
       if (el) el.addEventListener(el.tagName === 'INPUT' && el.type === 'search' ? 'input' : 'change', refresh);
     });
+    const gsEl = $('gs');
+    if (gsEl) {
+      gsEl.addEventListener('change', () => {
+        sim.force('collide', d3.forceCollide((n) => r(n) + 3));
+        sim.alpha(0.35).restart();
+      });
+    }
 
     const resetBtn = $('greset');
     if (resetBtn) resetBtn.addEventListener('click', () => { k = 1.0; tx = 0; ty = 0; pin = null; renderPin(null); draw(); });
