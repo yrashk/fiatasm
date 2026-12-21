@@ -14208,3 +14208,53 @@ account for 53% of the Zstd difference. These fractions describe
 dynamic work. They do not predict the speedup from deleting an
 instruction. For example, the decompressor executes fewer RSP
 operands than Clang while executing more total instructions.
+
+## R230 Repeat memory updates on the current compiler
+
+Use the R225 BMI2 module for 1.5.7. Rebuild the R151 and R189
+experiments on R227. The control reproduces R223 byte for byte.
+Match an ordinary load, a supported unary operation expressed
+with a constant, then a store at the same pointer. Require
+adjacent instructions, single-use intermediates, 32 or 64 bit
+values and address space zero. Apply only in loops. Use the
+[R151 checks](memory_updates.py) and the existing unary table.
+For Index, let the fused update consume a two-use GEP with a
+folded index. Both treatments select 69 updates. The ordinary
+version changes 18 function bodies for 854,695 bytes, Index
+changes 17 for 854,539 bytes, against 855,246 in the control.
+
+Compare each of the three objects on 1,500 Zstd frames. All
+matched Clang and the stream checks passed at every placement.
+Use 48 trials per placement. Seeds begin at 231 and advance
+by 2,000. The first three columns divide each treatment by
+the control at matched addresses. The last compares Zstd
+with naturally placed Clang. Use the R228 paired intervals.
+
+### Update
+
+| Input | Zstd | LZ4 | zlib | Zstd vs natural Clang |
+| --- | ---: | ---: | ---: | ---: |
+| Source | 0.9944 [0.9836, 1.0056] | 1.0016 [0.9860, 1.0207] | 1.0088 [0.9852, 1.0351] | 1.0357 [1.0110, 1.0559] |
+| Code | 0.9997 [0.9820, 1.0132] | 0.9979 [0.9771, 1.0150] | 1.0119 [0.9822, 1.0291] | 1.0874 [1.0728, 1.1107] |
+| PDF | 1.0205 [0.9844, 1.0445] | 1.0036 [0.9707, 1.0395] | 0.9827 [0.9508, 1.0105] | 1.0746 [1.0012, 1.1390] |
+| Periodic | 1.0123 [0.9785, 1.0526] | 1.0042 [0.9658, 1.0453] | 0.9938 [0.9685, 1.0266] | 1.0658 [1.0294, 1.1782] |
+| DVI | 1.0024 [0.9936, 1.0155] | 0.9963 [0.9851, 1.0142] | 1.0035 [0.9846, 1.0213] | 1.0785 [1.0574, 1.0914] |
+| SQLite | 1.0016 [0.9920, 1.0143] | 1.0006 [0.9890, 1.0137] | 0.9941 [0.9800, 1.0078] | 1.0857 [1.0630, 1.0934] |
+| Geometric mean | 1.0051 | 1.0007 | 0.9991 | 1.0711 |
+
+### Index
+
+| Input | Zstd | LZ4 | zlib | Zstd vs natural Clang |
+| --- | ---: | ---: | ---: | ---: |
+| Source | 0.9972 [0.9789, 1.0131] | 1.0030 [0.9787, 1.0252] | 1.0160 [0.9905, 1.0355] | 1.0741 [1.0509, 1.0932] |
+| Code | 0.9893 [0.9709, 1.0101] | 0.9939 [0.9682, 1.0136] | 1.0033 [0.9827, 1.0247] | 1.0920 [1.0794, 1.1303] |
+| PDF | 0.9681 [0.9370, 0.9929] | 0.9890 [0.9593, 1.0102] | 0.9779 [0.9458, 1.0159] | 0.9923 [0.9515, 1.0285] |
+| Periodic | 1.0331 [0.9951, 1.0659] | 1.0001 [0.9740, 1.0208] | 1.0142 [0.9927, 1.0358] | 1.1333 [1.0920, 1.1803] |
+| DVI | 0.9940 [0.9811, 1.0045] | 1.0172 [0.9991, 1.0277] | 0.9906 [0.9707, 1.0074] | 1.0655 [1.0500, 1.0887] |
+| SQLite | 0.9873 [0.9792, 1.0013] | 1.0017 [0.9877, 1.0137] | 1.0004 [0.9797, 1.0117] | 1.0654 [1.0499, 1.0913] |
+| Geometric mean | 0.9946 | 1.0008 | 1.0003 | 1.0696 |
+
+On PDF the 3.2% Zstd improvement with Index repeats the
+direction of R197. Its natural ratio of 0.9923 has an interval
+crossing one. Across all six inputs the Zstd gain is 0.54%.
+Both other codec means are within 0.1% of the control.

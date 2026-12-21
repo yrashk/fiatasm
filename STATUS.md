@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R230 Repeat memory updates on the current compiler](benchmarks/meaning/README.md#r230-repeat-memory-updates-on-the-current-compiler)
+(#150) compares two ways of emitting the R151 memory forms. Folding the two-use address reduces Zstd time on PDF, with little change in the other codecs.
+
 [R229 Attribute dynamic work to functions across three codecs](benchmarks/meaning/README.md#r229-attribute-dynamic-work-to-functions-across-three-codecs)
 (#150) adds a streaming QEMU comparison for two codec objects. It counts executed x64 instructions by symbol, verifies round trips and requires equal compressed bytes.
 
