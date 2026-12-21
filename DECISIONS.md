@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-21. [R201 Combine SIMD grouping and register allocation](benchmarks/meaning/README.md#r201-combine-simd-grouping-and-register-allocation) (#150). Test the combinations independently. Expanding the use of vector registers changes the functions eligible for scalar scratch reservations, so savings from either optimization need not add.
+
 - 2026-12-21. [R200 Discover word operations that tolerate unnormalized inputs](benchmarks/meaning/README.md#r200-discover-word-operations-that-tolerate-unnormalized-inputs) (#150). A proof about the low 32 bits alone cannot justify a clean 64-bit register result. Separate those cases when measuring how often a truncation could disappear.
 
 - 2026-12-21. [R199 Allocate the operands of an inline pointer choice](benchmarks/meaning/README.md#r199-allocate-the-operands-of-an-inline-pointer-choice) (#150). A supported template with known uses, writes and flags can coexist with allocated values across the instruction. Keep a scratch register available for a reloaded input and preserve the barriers on other assembly.

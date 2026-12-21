@@ -12848,3 +12848,51 @@ The only interval excluding parity is Five on the periodic
 input. Five saves 1,105 function bytes overall. Neither policy
 establishes a repeatable improvement across the other inputs.
 Retain the solver experiment without changing selection.
+
+## R201 Combine SIMD grouping and register allocation
+
+Keep R199 fixed and enable the existing SIMD regions, vector
+blocks and packed copies separately and in combination in an
+experimental build. The regular option parser still selects
+one experiment at a time. Check all eight combinations on
+the R132 source trace. Regions found six sites and left all
+four guest totals unchanged when toggled.
+
+| Other choices | Temporary ranges | SIMD blocks | Packed copies | Executed instructions |
+| --- | ---: | ---: | ---: | ---: |
+| None | 343 | 0 | 0 | 15,343,542 |
+| Blocks | 339 | 2 | 0 | 15,260,996 |
+| Copies | 178 | 0 | 1,029 | 15,195,071 |
+| Blocks and copies | 174 | 2 | 1,029 | 15,112,525 |
+
+Blocks reduced ZSTD_splitBlock from 299,508 instructions to
+216,962. The combined policy removed 231,017 instructions
+across the codec. All eight variants matched Clang on the
+source round trip.
+
+Measure time relative to R199, with 40 trials per placement
+and seeds 1201, 201 and 2201. Brackets are paired 95% intervals.
+
+| Build | Function bytes | Source | Periodic | Code |
+| --- | ---: | ---: | ---: | ---: |
+| R199 | 942,886 | 1 | 1 | 1 |
+| Regions | 940,969 | 1.0032 [0.9894, 1.0152] | 0.9830 [0.9596, 1.0027] | 0.9904 [0.9837, 0.9972] |
+| Blocks | 942,534 | 0.9964 [0.9813, 1.0104] | 0.9838 [0.9598, 1.0078] | 0.9961 [0.9806, 1.0073] |
+| Copies | 857,612 | 0.9902 [0.9829, 1.0042] | 1.0008 [0.9708, 1.0293] | 0.9981 [0.9856, 1.0095] |
+| All | 855,340 | 0.9912 [0.9756, 1.0061] | 0.9821 [0.9589, 1.0090] | 0.9866 [0.9744, 0.9988] |
+
+All saves 87,546 function bytes, or 9.3%. Its Zstd time is
+0.9866 relative to R199 by geometric mean, with only Code's
+interval excluding parity. Relative to R130 it takes 0.8587,
+0.7937 and 0.8570 on source, periodic and Code respectively.
+
+| All / R199 | LZ4 | zlib |
+| --- | ---: | ---: |
+| Source | 0.9941 [0.9791, 1.0100] | 0.9666 [0.9504, 0.9859] |
+| Periodic | 1.0098 [0.9825, 1.0343] | 0.9348 [0.9027, 0.9545] |
+| Code | 0.9926 [0.9702, 1.0115] | 0.9806 [0.9665, 0.9920] |
+
+The clearest time improvement is on zlib. The size saving
+comes primarily from packed copies. Recheck this combination
+with the broader frontend support before exposing it as an
+option. The separate selectors remain useful for attribution.

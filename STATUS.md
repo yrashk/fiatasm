@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R201 Combine SIMD grouping and register allocation](benchmarks/meaning/README.md#r201-combine-simd-grouping-and-register-allocation)
+(#150) tests the interaction of the earlier SIMD options with the bitstream selector and R199 register choices. It measures whether fewer executed instructions translate into whole-codec gains.
+
 [R200 Discover word operations that tolerate unnormalized inputs](benchmarks/meaning/README.md#r200-discover-word-operations-that-tolerate-unnormalized-inputs)
 (#150) projects LLVM and x86 meanings to find consumers that can accept a low word without an explicit preceding truncation. It distinguishes complete register results from low-word results.
 
