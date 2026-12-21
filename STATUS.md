@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R197 Check indexed memory updates with flexible pointer selection](benchmarks/meaning/README.md#r197-check-indexed-memory-updates-with-flexible-pointer-selection)
+(#150) repeats the R189 memory experiment on the R192 allocator. It compares native timings with guest counts and checks 3,000 additional compressed streams.
+
 [R196 Compare compression strategies at fixed input](benchmarks/meaning/README.md#r196-compare-compression-strategies-at-fixed-input)
 (#150) adds a Zstd level option to the codec driver and measures the R192 changes on four compression levels of the same source sample.
 

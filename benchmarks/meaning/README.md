@@ -12690,3 +12690,39 @@ the improvement over R130 at the higher levels is already
 present in R154. At level 9, Joint / R154 is 0.9949
 [0.9784, 1.0056]. The higher compression settings remain a
 useful test of work outside the level 3 hot paths.
+
+## R197 Check indexed memory updates with flexible pointer selection
+
+Add R189 Index to R190 and R192 Joint independently. Use the
+same R151 update forms and address guards in both cases. The
+R195 level checks passed on all six inputs for both builds.
+
+| PDF variant | Guest instructions | Parallel histogram | Histogram stack operands |
+| --- | ---: | ---: | ---: |
+| R154 | 7,056,963 | 1,751,379 | 85,028 |
+| R190 | 6,979,799 | 1,751,094 | 84,644 |
+| Joint | 6,262,248 | 1,751,094 | 84,644 |
+| R190 + Index | 6,068,435 | 899,778 | 9,654 |
+| Joint + Index | 5,350,884 | 899,778 | 9,654 |
+
+Use the R132 protocol with 40 trials per placement. Compare Zstd
+round trip times to Joint with placement-preserving paired 95%
+intervals. Seeds are 1197, 2197, 3197 and 197.
+
+| Build | Function bytes | PDF | DVI | Source | Periodic |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| R154 | 950,090 | 1.0841 [1.0506, 1.1133] | 1.0230 [1.0121, 1.0418] | 1.0178 [1.0061, 1.0367] | 1.0452 [1.0236, 1.0689] |
+| R190 | 943,148 | 1.0815 [1.0565, 1.1069] | 1.0122 [0.9980, 1.0250] | 1.0193 [1.0080, 1.0355] | 1.0268 [1.0128, 1.0490] |
+| Joint | 942,886 | 1 | 1 | 1 | 1 |
+| R190 + Index | 942,425 | 1.0629 [1.0363, 1.0910] | 1.0077 [0.9942, 1.0223] | 1.0099 [0.9999, 1.0275] | 1.0466 [1.0234, 1.0813] |
+| Joint + Index | 942,163 | 0.9621 [0.9240, 0.9892] | 0.9965 [0.9808, 1.0165] | 0.9840 [0.9727, 1.0013] | 0.9981 [0.9699, 1.0177] |
+
+Index eliminated 911,364 guest instructions on PDF with Joint.
+The corresponding reduction in native time is 3.8%. The direct
+intervals for DVI, source and periodic include one. Relative
+to R130, Joint + Index takes 0.8568, 0.8649, 0.8542 and 0.7916
+respectively. At natural placement the PDF comparison with
+Clang is 1.0200 [0.9907, 1.0940]. These observations support
+the histogram case, with little evidence for a broader gain
+from the extra address analysis. Retain Joint on its own for
+the compiler check.
