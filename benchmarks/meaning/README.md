@@ -12631,3 +12631,27 @@ The last two additions each increased execution by 26,459
 instructions. At level 3, many alignment sites are in unexecuted
 compression strategies. Check whether different compression
 levels change that result before considering any default change.
+
+## R195 Cross check compression levels and block boundaries
+
+[codec_levels.py](codec_levels.py) builds one static driver per
+object and runs every comparison on a single process per input
+and object. Use the matched Clang object as the reference. Levels
+are −5, −1, 0 and 1 through 22. Sizes in bytes are 0, 1, 32, 127,
+4,096, 65,535, 131,071, 131,072, 131,073 and 262,144. Check every
+compression result, decompressed length and restored buffer.
+Require identical frame bytes at each level and size.
+
+```sh
+python3 benchmarks/meaning/codec_levels.py "$zstd/lib" \
+  clang.o r130.o r154.o r190.o joint.o alignment.o \
+  --input source --input code --input pdf --input sqlite --input dvi --input periodic
+```
+
+Use R132 periodic and source data, the R152 SQLite excerpt and
+the R166 Code, PDF and DVI samples. Test R130 and R154, R190's
+conservative reservations plus Word, that version with R191
+flexible operands and the R194 alignment extension of the latter.
+All 1,500 frames per candidate matched the reference. This checks
+the same bitcode at additional run-time parameter settings. It
+does not establish safety for arbitrary programs or other targets.

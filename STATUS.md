@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R195 Cross check compression levels and block boundaries](benchmarks/meaning/README.md#r195-cross-check-compression-levels-and-block-boundaries)
+(#150) adds a native Zstd differential driver covering 25 levels and ten sizes per input. Five Fiat variants agree with Clang on 7,500 compressed streams and decompressions.
+
 [R194 Measure register barriers for inline alignment](benchmarks/meaning/README.md#r194-measure-register-barriers-for-inline-alignment)
 (#150) checks which other accepted inline assembly templates have no GPR writes and whether treating them as transparent to allocation reduces executed work.
 
