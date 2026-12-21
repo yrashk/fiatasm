@@ -12726,3 +12726,41 @@ Clang is 1.0200 [0.9907, 1.0940]. These observations support
 the histogram case, with little evidence for a broader gain
 from the extra address analysis. Retain Joint on its own for
 the compiler check.
+
+## R198 Reconstruct address phis from invariant components
+
+Use `PYTHONPATH=tools python3 benchmarks/meaning/phi_recipes.py`.
+Read the two-input phi meaning from lib/llvm.fi. Check its path
+coverage, unique predecessor choice and trap on an unrecognized
+incoming edge. Collect six total binary operators in both argument
+orders. Also take an address expression with independent symbolic
+stride and offset in place of the two layout literals. Try each
+of the 13 outer forms with identity, truncation, zero extension
+or sign extension of the varying input. Require UNSAT for a
+difference on either valid phi edge. All 52 relations held for
+these Fiat bitvector meanings. This does not model LLVM poison
+or establish where it is legal to move the instructions.
+
+For the compiler experiment, find a pointer phi with two incoming
+single-index GEPs in address space zero. Require equal element
+types and the same loop-invariant base, and a matching index phi
+with corresponding preheader and latch inputs. Strip optional
+zero extensions before testing index identity and widen the new
+index again when necessary. Try rebuilding the pointer at the
+header or deferring until a dominating user. Independently, try
+moving variable GEPs to a dominating user in a different block
+of the same loop. Exclude phi uses and cap fanout below 16.
+
+| Variant | Rebuilt | Moved | Source on R154 | Source on R190 plus R191 Both |
+| --- | ---: | ---: | ---: | ---: |
+| Control | 0 | 0 | 16,357,356 | 15,343,542 |
+| Reconstruct | 6 | 0 | 16,460,710 | 15,351,254 |
+| Allow deferred reconstruction | 6 | 0 | 16,460,710 | 15,351,254 |
+| Move invariant-base addresses | 0 | 88 | 16,357,356 | 15,343,542 |
+| Move and reconstruct | 6 | 88 | 16,460,710 | 15,351,254 |
+| Also move varying-base addresses | 6 | 173 | 16,460,710 | 15,351,254 |
+
+The final columns are QEMU guest instruction counts for one R132
+source round trip. Streams and restored bytes matched Clang.
+No candidate reduced the total. Stop at the trace screen here.
+No runtime conclusion or compiler change follows from this test.

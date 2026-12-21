@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-21. [R198 Reconstruct address phis from invariant components](benchmarks/meaning/README.md#r198-reconstruct-address-phis-from-invariant-components) (#150). Check both sides of a proposed phi elimination. Carrying fewer distinct values can move an address calculation onto every iteration and change the register choices for other values.
+
 - 2026-12-21. [R197 Check indexed memory updates with flexible pointer selection](benchmarks/meaning/README.md#r197-check-indexed-memory-updates-with-flexible-pointer-selection) (#150). Test the interaction between indexed memory updates and allocation directly. Savings from a whole program instruction count can come from a small part of the input distribution.
 
 - 2026-12-21. [R196 Compare compression strategies at fixed input](benchmarks/meaning/README.md#r196-compare-compression-strategies-at-fixed-input) (#150). Change the compression level in the driver alone. The linked backend objects stay identical. Each level can shift work between different match finders, entropy coding and decoding.
