@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R191 Identify the exact outputs of an inline register choice](benchmarks/meaning/README.md#r191-identify-the-exact-outputs-of-an-inline-register-choice)
+(#150) separates the effects of call barriers and fixed register assignment for one supported inline assembly operation. Removing both cuts 437,557 executed instructions on source.
+
 [R190 Measure temporary registers and word writes together](benchmarks/meaning/README.md#r190-measure-temporary-registers-and-word-writes-together)
 (#150) compares a clean combined build to both earlier compilers on six inputs and checks the resulting objects against the measurement builds.
 

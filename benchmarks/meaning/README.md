@@ -12440,3 +12440,75 @@ not multiply exactly. Retain both as regression checks. The
 natural-placement comparison still puts Fiat 11.95% behind
 Clang across the six inputs. Schedule a separate measurement
 with Clang's entries also fixed.
+
+## R191 Identify the exact outputs of an inline register choice
+
+### Register and flag effects
+
+The component already accepts the following x86-64 template and
+constraint string. Its first two inputs are i32. The last two are
+pointers with the same type as the return value. The final input
+is tied to the output.
+
+```text
+cmp $1, $2
+cmova $3, $0
+=r,r,r,r,0,~{dirflag},~{fpsr},~{flags}
+```
+
+Use `PYTHONPATH=tools python3 benchmarks/meaning/inline_select.py`.
+Probe both instructions on all ordered pairs of non-RSP register
+numbers. All 450 encodings match, allowing a redundant bare REX
+on CMP. Partition the three inputs read after initializing the
+output by equality, keeping them distinct from the output itself.
+Five alias classes cover 41,160 assignments. Check that CMP only
+writes flags and compose the Fiat meanings. For each class Z3
+proves the pointer result agrees with an unsigned comparison of
+the two low words. Each instruction has cost one and one micro-op.
+This assumes that materializing the tied operand respects the
+chosen register constraints. It does not verify arbitrary asm.
+
+### Allocation experiment
+
+Use R154 as control. Reserve replaces the full call barrier with
+an R10 reservation while retaining fixed operands. RAX, RDI and
+RSI are already outside the ordinary allocation palette. Direct
+reads allocated sources and writes the assigned destination but
+keeps the barrier. Both combines these changes. Late additionally
+allows a frame address to be formed with LEA after CMP, freeing
+R10 on eight of the twenty sites. The experiment retains the
+function-wide `hasCalls` flag.
+
+| Policy | Source guest instructions | Match finder stack operands |
+| --- | ---: | ---: |
+| R154 | 16,357,356 | 1,950,832 |
+| Reserve | 16,043,147 | 1,500,911 |
+| Direct | 16,295,682 | 1,950,832 |
+| Both | 15,919,799 | 1,500,911 |
+| Late | 15,919,799 | 1,500,911 |
+
+Use the extended R184 generator with pointer choices inserted
+among the arithmetic and memory operations. Include stack
+addresses, shared payloads, identical operands and constants at
+the unsigned sign boundary. Each policy matched 786,432 executions
+against Clang on seeds 4096 through 4351. The flexible forms
+covered 70,786 sites, including 42,540 delayed LEAs with Late.
+
+Use 48 R132 trials per placement with seeds 191, 1191 and 2191.
+Report matched Zstd time divided by R154 and 95% intervals.
+
+| Policy | Function bytes | Periodic | Source | PDF |
+| --- | ---: | ---: | ---: | ---: |
+| R154 | 950,090 | 1 | 1 | 1 |
+| Reserve | 949,988 | 0.9567 [0.9356, 0.9761] | 1.0056 [0.9892, 1.0168] | 0.9268 [0.9113, 0.9617] |
+| Direct | 950,026 | 0.9949 [0.9697, 1.0176] | 1.0084 [0.9982, 1.0151] | 1.0229 [0.9962, 1.0432] |
+| Both | 949,796 | 0.9598 [0.9395, 0.9840] | 0.9993 [0.9896, 1.0100] | 0.9339 [0.9072, 0.9540] |
+| Late | 949,796 | 0.9746 [0.9468, 0.9888] | 0.9951 [0.9884, 1.0082] | 0.9233 [0.9077, 0.9408] |
+
+Reducing the reservation helped on periodic data and PDF. The
+intervals on source included parity for all four variants.
+Direct by itself reduced the instruction count but gave no clear
+runtime gain. Both and Late had the same source counts and size.
+Use Both for the combined experiment to avoid depending on the
+flag behavior of frame address materialization. Retain Late as
+a comparison.
