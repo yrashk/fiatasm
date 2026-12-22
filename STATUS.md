@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R272 Measure the compiler effect of keeping prefetch hints](benchmarks/meaning/README.md#r272-measure-the-compiler-effect-of-keeping-prefetch-hints)
+(#150) finds no clear Zstd gain from keeping the data prefetch instructions. All 24 matched intervals include one.
+
 [R271 Combine condition bytes after allocation](benchmarks/meaning/README.md#r271-combine-condition-bytes-after-allocation)
 (#150) finds that capturing both condition bytes still slows Zstd. Testing the pointer first takes 2.01% longer across all sites and testing the data first takes 2.51% longer.
 

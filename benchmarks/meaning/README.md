@@ -16650,3 +16650,55 @@ Reversing the comparison order leaves the aggregate work
 counts unchanged. Both orders take longer on the geometric
 mean for every group. Neither justifies adding these machine
 forms for guard fusion.
+
+## R272 Measure the compiler effect of keeping prefetch hints
+
+The x64 compiler discards LLVM prefetch hints. Test the
+effect of keeping data hints with locality three in address
+space zero. Where the address is a single-use constant GEP
+in the same block, fold a signed 32-bit displacement.
+Operands keeps the base live but emits no prefetch. FoldT0
+issues PREFETCHT0 at those 227 sites. FoldNTA substitutes
+the non-temporal hint at the same sites. AllT0 also retains
+hints without a folded displacement for 921 in total.
+
+These scratch encodings test the benefit before adding
+forms to the ISA. The operand experiment includes changes
+to register assignment and layout. Compare 7,500 frames,
+check all streams and time six Zstd inputs as in R269,
+seeds starting at 273. Dynamic changes are against Control.
+
+| Variant | Instructions | Stack operands | Copies | LEAs | Jumps | Executed bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Operands | +168,349 | 0 | +184,782 | 0 | 0 | +504,378 |
+| FoldT0 | +170,067 | 0 | +184,782 | 0 | 0 | +982,636 |
+| FoldNTA | +170,067 | 0 | +184,782 | 0 | 0 | +982,636 |
+| AllT0 | +170,067 | 0 | +184,782 | 0 | 0 | +982,636 |
+
+### Matched entry addresses
+
+| Input | Operands | FoldT0 | FoldNTA | AllT0 |
+| --- | ---: | ---: | ---: | ---: |
+| Source | 0.9928 [0.9806, 1.0077] | 0.9925 [0.9772, 1.0058] | 0.9887 [0.9753, 1.0081] | 0.9866 [0.9728, 1.0057] |
+| Code | 1.0064 [0.9898, 1.0259] | 1.0091 [0.9976, 1.0172] | 1.0010 [0.9876, 1.0133] | 1.0057 [0.9889, 1.0171] |
+| PDF | 0.9995 [0.9748, 1.0206] | 0.9916 [0.9635, 1.0237] | 1.0103 [0.9846, 1.0365] | 0.9953 [0.9693, 1.0244] |
+| Periodic | 1.0111 [0.9898, 1.0335] | 1.0008 [0.9832, 1.0143] | 1.0084 [0.9896, 1.0267] | 1.0091 [0.9814, 1.0223] |
+| DVI | 0.9973 [0.9857, 1.0082] | 0.9980 [0.9853, 1.0130] | 0.9889 [0.9782, 1.0012] | 1.0014 [0.9910, 1.0132] |
+| SQLite | 0.9958 [0.9828, 1.0112] | 1.0064 [0.9950, 1.0169] | 0.9887 [0.9776, 1.0001] | 1.0002 [0.9850, 1.0154] |
+| Geometric mean | 1.0005 | 0.9997 | 0.9976 | 0.9997 |
+
+### Natural placement against Clang
+
+| Input | Control | Operands | FoldT0 | FoldNTA | AllT0 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Source | 1.0799 [1.0436, 1.1087] | 1.0659 [1.0162, 1.1008] | 1.0704 [1.0497, 1.0817] | 1.0645 [1.0388, 1.0820] | 1.0612 [1.0000, 1.1087] |
+| Code | 1.0890 [1.0480, 1.1204] | 1.0744 [1.0433, 1.0888] | 1.0710 [1.0464, 1.0932] | 1.1123 [1.0703, 1.1470] | 1.0933 [1.0684, 1.1188] |
+| PDF | 1.0944 [1.0545, 1.1210] | 1.1209 [1.0608, 1.1924] | 1.1193 [1.0631, 1.1681] | 1.0837 [1.0552, 1.1726] | 1.0697 [1.0376, 1.1257] |
+| Periodic | 1.1131 [1.0357, 1.1597] | 1.1391 [1.0469, 1.1911] | 1.1142 [1.0594, 1.1670] | 1.1057 [1.0725, 1.1355] | 1.1039 [1.0471, 1.1564] |
+| DVI | 1.0615 [1.0379, 1.0782] | 1.0854 [1.0660, 1.0946] | 1.0700 [1.0456, 1.0997] | 1.0741 [1.0538, 1.1004] | 1.0678 [1.0534, 1.0875] |
+| SQLite | 1.0638 [1.0430, 1.1030] | 1.0569 [1.0376, 1.0730] | 1.0627 [1.0381, 1.0811] | 1.0535 [1.0334, 1.0824] | 1.0717 [1.0321, 1.1053] |
+| Geometric mean | 1.0835 | 1.0900 | 1.0844 | 1.0821 | 1.0778 |
+
+The dynamic counts cover only these 256 KiB samples. The
+extra sites in AllT0 do not change those counts. This does
+not establish how prefetch would behave on larger inputs.

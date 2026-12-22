@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R272 Measure the compiler effect of keeping prefetch hints](benchmarks/meaning/README.md#r272-measure-the-compiler-effect-of-keeping-prefetch-hints) (#150). Keep discarding prefetch hints for now. Honoring all 921 high-locality hints saves 0.03% at matched addresses. Revisit on working sets large enough to test sustained memory latency.
+
 - 2026-12-22. [R271 Combine condition bytes after allocation](benchmarks/meaning/README.md#r271-combine-condition-bytes-after-allocation) (#150). Leave the existing branches in place. Reducing taken and untaken jumps together by 102,614 adds 1,705,484 executed instructions and 375,064 stack operands.
 
 - 2026-12-22. [R270 Combine paired pointer and data equalities before allocation](benchmarks/meaning/README.md#r270-combine-paired-pointer-and-data-equalities-before-allocation) (#150). Keep the separate branches. Neither combined form pays for the extra operations. Test a direct machine implementation with the original allocation next.
