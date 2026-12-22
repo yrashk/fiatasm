@@ -15048,3 +15048,52 @@ copies. Swap leaves these totals unchanged. EarlySwap adds
 905 instructions. All 24 individual matched intervals contain
 one. The two runs of identical code differ by 0.07 percentage
 points on the matched mean.
+
+## R244 Schedule table reads and bit merges together
+
+Use the R239 control before R242. Before bitstream lowering,
+look in loop blocks with at least two variable logical right
+shifts. Delay moves a simple table read to its sole signed
+extension within the block. Stop at writes, potentially
+throwing operations, non-simple loads and calls other than
+the BMI low-field intrinsic. Merge moves a 64-bit OR just
+after its last local non-phi input. Both runs Delay then Merge.
+Seven loads and five merges move in the same two functions
+as R243. Run the R231 protocol on Zstd with 64 trials per
+placement, starting seed 245. Every stream comparison passed.
+The four objects passed 6,000 frame checks.
+
+| Schedule | Function bytes | Executed instructions | Stack operand delta | Copy delta |
+| --- | ---: | ---: | ---: | ---: |
+| Control | 855,310 | 79,623,406 | 0 | 0 |
+| Delay | 855,337 | 79,505,191 | -119,112 | +121,315 |
+| Merge | 855,332 | 79,744,710 | +481,252 | +869 |
+| Both | 855,258 | 79,625,156 | -361,264 | +482,996 |
+
+### Matched entry addresses
+
+| Input | Delay | Merge | Both |
+| --- | ---: | ---: | ---: |
+| Source | 0.9912 [0.9861, 1.0003] | 0.9989 [0.9904, 1.0079] | 0.9926 [0.9858, 1.0032] |
+| Code | 1.0026 [0.9939, 1.0082] | 0.9975 [0.9925, 1.0056] | 0.9979 [0.9930, 1.0028] |
+| PDF | 0.9971 [0.9844, 1.0065] | 1.0042 [0.9928, 1.0110] | 0.9981 [0.9897, 1.0066] |
+| Periodic | 1.0002 [0.9907, 1.0075] | 0.9938 [0.9846, 1.0031] | 0.9976 [0.9903, 1.0048] |
+| DVI | 1.0011 [0.9954, 1.0086] | 1.0031 [0.9969, 1.0122] | 1.0048 [0.9967, 1.0148] |
+| SQLite | 0.9918 [0.9773, 1.0024] | 1.0013 [0.9888, 1.0114] | 0.9907 [0.9806, 1.0016] |
+| Geometric mean | 0.9973 | 0.9998 | 0.9969 |
+
+### Natural placement against Clang
+
+| Input | Control | Delay | Merge | Both |
+| --- | ---: | ---: | ---: | ---: |
+| Source | 1.0431 [1.0190, 1.0744] | 1.0580 [1.0363, 1.0799] | 1.0679 [1.0358, 1.0815] | 1.0565 [1.0297, 1.0877] |
+| Code | 1.0919 [1.0784, 1.1056] | 1.0972 [1.0792, 1.1177] | 1.0917 [1.0813, 1.0968] | 1.0954 [1.0860, 1.1102] |
+| PDF | 1.0976 [1.0815, 1.1151] | 1.1214 [1.1001, 1.1422] | 1.0898 [1.0582, 1.1102] | 1.1098 [1.0727, 1.1392] |
+| Periodic | 1.0957 [1.0741, 1.1095] | 1.0964 [1.0868, 1.1017] | 1.0970 [1.0857, 1.1092] | 1.0931 [1.0752, 1.1188] |
+| DVI | 1.0858 [1.0790, 1.1014] | 1.0749 [1.0526, 1.0857] | 1.0684 [1.0505, 1.0852] | 1.0829 [1.0720, 1.0962] |
+| SQLite | 1.0774 [1.0485, 1.1166] | 1.0746 [1.0540, 1.0878] | 1.0594 [1.0339, 1.0792] | 1.0507 [1.0349, 1.0628] |
+| Geometric mean | 1.0818 | 1.0869 | 1.0789 | 1.0812 |
+
+The matched mean for Both changes by just 0.31%. The natural
+mean against Clang differs by 0.06 percentage points. These
+local changes do not explain the R238 time gap.

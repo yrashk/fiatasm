@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R244 Schedule table reads and bit merges together](benchmarks/meaning/README.md#r244-schedule-table-reads-and-bit-merges-together) (#150). Do not enable either local schedule. Moving the merges alone increases stack traffic. Combining the schedules reduces it, but all eighteen matched intervals include one.
+
 - 2026-12-22. [R243 Change the order of equally scaled address inputs](benchmarks/meaning/README.md#r243-change-the-order-of-equally-scaled-address-inputs) (#150). Leave index reassociation out of the emitter. The load still waits for the late shift. A smaller instruction count does not establish a shorter dependency chain.
 
 - 2026-12-22. [R242 Skip unused register-only CPU queries](benchmarks/meaning/README.md#r242-skip-unused-register-only-cpu-queries) (#150). Omit only validated queries with no side effects or users. Keep serializing barriers and calls lacking the required memory or exception guarantees. The benefit depends on virtualization and how frequently callers create a context.

@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R244 Schedule table reads and bit merges together](benchmarks/meaning/README.md#r244-schedule-table-reads-and-bit-merges-together)
+(#150) tests delaying table reads and moving bit merges forward. The combined schedule cuts 361,264 stack operands but adds 482,996 register copies.
+
 [R243 Change the order of equally scaled address inputs](benchmarks/meaning/README.md#r243-change-the-order-of-equally-scaled-address-inputs)
 (#150) removes 241,296 executed instructions by adding indices before scaling. Matched Zstd time stays within 0.2% of control for every policy on the six-input mean.
 
