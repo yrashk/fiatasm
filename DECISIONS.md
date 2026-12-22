@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R290 Measure interactions between address selection and reuse](benchmarks/meaning/README.md#r290-measure-interactions-between-address-selection-and-reuse) (#150). Separate indexed updates from reuse in the integration trial. The largest instruction reduction did not predict the fastest combination across codecs. Keep the independent byte and address experiments out of that comparison to isolate their contributions.
+
 - 2026-12-22. [R289 Test guard specialization with shared loop exits](benchmarks/meaning/README.md#r289-test-guard-specialization-with-shared-loop-exits) (#150). Keep the shared loop. Splitting exits alone introduced 477,087 extra copies. Skipping a test in the clone recovered some copies but added stack accesses in the loop versioning experiment.
 
 - 2026-12-22. [R288 Rank ready instructions by peak live values and dependency stalls](benchmarks/meaning/README.md#r288-rank-ready-instructions-by-peak-live-values-and-dependency-stalls) (#150). Reject this scheduling rule. Excluding live-ins and counting IR values before instruction folding gives an unreliable register pressure estimate. Even the smallest increase is 502,046 stack operands.

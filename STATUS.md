@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R290 Measure interactions between address selection and reuse](benchmarks/meaning/README.md#r290-measure-interactions-between-address-selection-and-reuse)
+(#150) Five combinations lowered matched Zstd time by 0.50% to 0.97%. The indexed updates helped PDF and sometimes hurt periodic data.
+
 [R289 Test guard specialization with shared loop exits](benchmarks/meaning/README.md#r289-test-guard-specialization-with-shared-loop-exits)
 (#150) Moving an invariant branch out of twelve Zstd loops increased executed stack traffic. The fastest duplicated layout took 1.0106 times the control runtime.
 
