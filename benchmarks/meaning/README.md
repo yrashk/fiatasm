@@ -16309,3 +16309,63 @@ The median of the six control build medians was 389.3 ms.
 The best Zstd ratio at natural placement comes from Both.
 Read alone gives the best matched Zstd mean. None of the
 three matched LZ4 means differs from one by more than 0.6%.
+
+## R266 Split guarded memory choices into control flow
+
+Start from R261 on 1.6.0. Recognize a R199 pointer choice,
+a simple read from its result and a branch requiring both
+data equality and identity with the original address. The
+other address must be a static stack allocation large enough
+for the read. Restrict the inline operation to the existing
+register contract with no side effects, no memory and no
+unwind. This is a timing experiment under the defined input
+and ordinary memory assumptions of the codec run.
+
+When the original address wins, compare through it directly.
+When the alternative wins, test whether the addresses are
+equal before rejecting. Equal pointers must still reach the
+read. Keep any independent comparison load before the split.
+Repair incoming phi edges and verify the IR. TwoReads changes
+the four cases where the comparison has another simple read.
+OneRead changes the four cases where the other value already
+exists. Both changes all eight in `ZSTD_compressBlock_doubleFast`.
+
+Compare 6,000 Zstd frames and streams for all three codecs.
+Time Zstd on the six R225 inputs, 80 trials per placement
+and seeds starting at 267. Dynamic counts cover one round trip
+on each input.
+
+| Policy | Instructions | Stack operand delta | Branch delta | Executed byte delta |
+| --- | ---: | ---: | ---: | ---: |
+| Control | 78,688,829 | 0 | 0 | 0 |
+| TwoReads | 78,199,340 | +135,436 | +446,732 | −349,366 |
+| OneRead | 78,140,341 | −308,084 | +364,039 | −672,764 |
+| Both | 77,078,625 | −480,603 | +589,111 | −3,261,650 |
+
+### Matched entry addresses
+
+| Input | TwoReads | OneRead | Both |
+| --- | ---: | ---: | ---: |
+| Source | 1.0404 [1.0293, 1.0495] | 1.0048 [0.9957, 1.0174] | 1.0410 [1.0304, 1.0558] |
+| Code | 1.1064 [1.0922, 1.1213] | 1.1252 [1.1122, 1.1415] | 1.2089 [1.1943, 1.2267] |
+| PDF | 1.4693 [1.4377, 1.4903] | 1.4852 [1.4619, 1.5167] | 1.8559 [1.8186, 1.8905] |
+| Periodic | 1.0005 [0.9749, 1.0174] | 1.0066 [0.9765, 1.0216] | 0.9985 [0.9787, 1.0156] |
+| DVI | 1.0998 [1.0857, 1.1076] | 1.0656 [1.0557, 1.0768] | 1.1385 [1.1304, 1.1464] |
+| SQLite | 1.0331 [1.0242, 1.0446] | 1.0021 [0.9958, 1.0088] | 1.0225 [1.0151, 1.0327] |
+| Geometric mean | 1.1151 | 1.1034 | 1.1811 |
+
+### Natural placement against Clang
+
+| Input | Control | TwoReads | OneRead | Both |
+| --- | ---: | ---: | ---: | ---: |
+| Source | 1.0657 [1.0501, 1.0855] | 1.0991 [1.0561, 1.1213] | 1.0678 [1.0439, 1.0903] | 1.1064 [1.0699, 1.1189] |
+| Code | 1.0932 [1.0581, 1.1389] | 1.2063 [1.1871, 1.2444] | 1.2371 [1.2080, 1.2743] | 1.3374 [1.3134, 1.3950] |
+| PDF | 1.0869 [1.0659, 1.1194] | 1.5474 [1.5095, 1.6026] | 1.5869 [1.5349, 1.6189] | 1.9668 [1.8936, 2.0331] |
+| Periodic | 1.1296 [1.0932, 1.1802] | 1.1308 [1.0967, 1.1752] | 1.1095 [1.0901, 1.1356] | 1.1102 [1.0595, 1.1814] |
+| DVI | 1.0639 [1.0489, 1.0839] | 1.1854 [1.1682, 1.2093] | 1.1509 [1.1329, 1.1679] | 1.2408 [1.2157, 1.2528] |
+| SQLite | 1.0706 [1.0492, 1.0801] | 1.1082 [1.0875, 1.1288] | 1.0628 [1.0540, 1.0782] | 1.0889 [1.0772, 1.1041] |
+| Geometric mean | 1.0847 | 1.2041 | 1.1904 | 1.2784 |
+
+All three versions slow down Code, PDF and DVI with paired
+95% intervals above one. Periodic shows little change. Both
+also loses on Source and SQLite.

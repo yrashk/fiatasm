@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R266 Split guarded memory choices into control flow](benchmarks/meaning/README.md#r266-split-guarded-memory-choices-into-control-flow)
+(#150) finds an 18.11% Zstd slowdown despite removing 1.61 million instructions. PDF takes 1.86 times as long when both guarded reads use branches.
+
 [R265 Reverse a multiply to fold a read beside a large literal](benchmarks/meaning/README.md#r265-reverse-a-multiply-to-fold-a-read-beside-a-large-literal)
 (#150) tests 443 multiply inputs from memory and 11 from spill slots. Folding both removes 210,417 executed LZ4 instructions without improving matched LZ4 time.
 
