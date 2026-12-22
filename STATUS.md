@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R273 Rebuild addresses from live indices at pointer choices](benchmarks/meaning/README.md#r273-rebuild-addresses-from-live-indices-at-pointer-choices)
+(#150) tests removing four address phis and sinking eight address computations. The best Zstd mean saves 0.09% at matched addresses.
+
 [R272 Measure the compiler effect of keeping prefetch hints](benchmarks/meaning/README.md#r272-measure-the-compiler-effect-of-keeping-prefetch-hints)
 (#150) finds no clear Zstd gain from keeping the data prefetch instructions. All 24 matched intervals include one.
 

@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R273 Rebuild addresses from live indices at pointer choices](benchmarks/meaning/README.md#r273-rebuild-addresses-from-live-indices-at-pointer-choices) (#150). Keep the original address lifetimes. Rebuilding both classes at block entry adds 561,975 stack operands despite eliminating 71,819 LEAs.
+
 - 2026-12-22. [R272 Measure the compiler effect of keeping prefetch hints](benchmarks/meaning/README.md#r272-measure-the-compiler-effect-of-keeping-prefetch-hints) (#150). Keep discarding prefetch hints for now. Honoring all 921 high-locality hints saves 0.03% at matched addresses. Revisit on working sets large enough to test sustained memory latency.
 
 - 2026-12-22. [R271 Combine condition bytes after allocation](benchmarks/meaning/README.md#r271-combine-condition-bytes-after-allocation) (#150). Leave the existing branches in place. Reducing taken and untaken jumps together by 102,614 adds 1,705,484 executed instructions and 375,064 stack operands.

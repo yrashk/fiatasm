@@ -16702,3 +16702,61 @@ seeds starting at 273. Dynamic changes are against Control.
 The dynamic counts cover only these 256 KiB samples. The
 extra sites in AllT0 do not change those counts. This does
 not establish how prefetch would behave on larger inputs.
+
+## R273 Rebuild addresses from live indices at pointer choices
+
+Find two phis whose inputs pair a 32-bit index with an
+address formed from a common invariant base plus the
+zero-extended index. Require a pointer choice using both
+values that dominates every use of the address. Drop the
+pointer phi and reconstruct the address at the choice (Phi).
+Move a remaining calculation on an exit path into the
+successor when it dominates all remaining uses. In Local,
+sink a similar address computed in the header from a local
+read to the later choice. Both combines the two. Head
+places each new calculation at the start of the consumer
+block instead of immediately before the choice.
+
+Four Phi cases occur in `ZSTD_compressBlock_doubleFast`.
+Local finds four more there and four in
+`ZSTD_compressBlock_fast_dictMatchState`. Verify the IR
+and check 10,500 frames plus the stream comparisons.
+Use R269's Zstd timing protocol and seeds starting at 274.
+Dynamic changes below cover six round trips.
+
+| Variant | Instructions | Stack operands | Copies | LEAs | Jumps | Executed bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Phi | +175,349 | -118,634 | -153,477 | -16,436 | 0 | +237,996 |
+| Local | -110,766 | -55,383 | 0 | -55,383 | 0 | -498,447 |
+| Both | +283,947 | +264,711 | -153,477 | -71,819 | 0 | -263,417 |
+| HeadPhi | +175,349 | -118,634 | -153,477 | -16,436 | 0 | +237,996 |
+| HeadLocal | -110,766 | -55,383 | 0 | -55,383 | 0 | -498,447 |
+| HeadBoth | +322,897 | +561,975 | -372,841 | -71,819 | 0 | +447,961 |
+
+### Matched entry addresses
+
+| Input | Phi | Local | Both | HeadPhi | HeadLocal | HeadBoth |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Source | 1.0120 [1.0020, 1.0262] | 1.0067 [0.9934, 1.0185] | 1.0169 [1.0050, 1.0280] | 1.0091 [0.9935, 1.0184] | 1.0040 [0.9913, 1.0141] | 1.0173 [1.0046, 1.0327] |
+| Code | 1.0126 [1.0013, 1.0234] | 1.0046 [0.9952, 1.0155] | 1.0003 [0.9879, 1.0149] | 0.9984 [0.9891, 1.0114] | 0.9971 [0.9868, 1.0091] | 1.0059 [0.9951, 1.0174] |
+| PDF | 1.0006 [0.9820, 1.0159] | 1.0035 [0.9757, 1.0275] | 1.0004 [0.9832, 1.0216] | 0.9930 [0.9701, 1.0103] | 0.9904 [0.9727, 1.0213] | 1.0066 [0.9905, 1.0200] |
+| Periodic | 0.9999 [0.9843, 1.0133] | 0.9997 [0.9862, 1.0217] | 0.9881 [0.9759, 1.0026] | 1.0163 [0.9982, 1.0330] | 1.0162 [1.0040, 1.0290] | 0.9944 [0.9775, 1.0121] |
+| DVI | 1.0001 [0.9931, 1.0139] | 0.9972 [0.9858, 1.0035] | 1.0058 [0.9950, 1.0191] | 1.0046 [0.9953, 1.0124] | 0.9933 [0.9809, 1.0046] | 0.9977 [0.9848, 1.0090] |
+| SQLite | 1.0043 [0.9934, 1.0161] | 0.9965 [0.9865, 1.0097] | 1.0112 [1.0009, 1.0203] | 1.0061 [0.9968, 1.0158] | 0.9938 [0.9823, 1.0044] | 1.0137 [1.0021, 1.0264] |
+| Geometric mean | 1.0049 | 1.0014 | 1.0037 | 1.0046 | 0.9991 | 1.0059 |
+
+### Natural placement against Clang
+
+| Input | Control | Phi | Local | Both | HeadPhi | HeadLocal | HeadBoth |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Source | 1.0700 [1.0550, 1.0969] | 1.0928 [1.0692, 1.1075] | 1.0763 [1.0451, 1.0941] | 1.0811 [1.0590, 1.1201] | 1.0974 [1.0803, 1.1210] | 1.0824 [1.0596, 1.1144] | 1.0860 [1.0671, 1.1021] |
+| Code | 1.1019 [1.0605, 1.1429] | 1.0817 [1.0633, 1.1039] | 1.0840 [1.0712, 1.0941] | 1.0859 [1.0612, 1.1036] | 1.0832 [1.0574, 1.1150] | 1.0510 [1.0356, 1.0947] | 1.0947 [1.0739, 1.1070] |
+| PDF | 1.0510 [1.0023, 1.0997] | 1.0640 [1.0079, 1.1016] | 1.0722 [1.0189, 1.1193] | 1.0305 [1.0039, 1.0638] | 1.0613 [1.0246, 1.0844] | 1.0759 [1.0063, 1.1235] | 1.0275 [0.9833, 1.1080] |
+| Periodic | 1.1364 [1.0825, 1.1807] | 1.0721 [1.0454, 1.1150] | 1.0909 [1.0684, 1.1254] | 1.0997 [1.0609, 1.1594] | 1.1452 [1.0948, 1.1735] | 1.1178 [1.0672, 1.1514] | 1.0856 [1.0551, 1.1251] |
+| DVI | 1.0846 [1.0538, 1.1112] | 1.0958 [1.0656, 1.1135] | 1.0872 [1.0551, 1.1271] | 1.0912 [1.0691, 1.1053] | 1.0899 [1.0674, 1.1320] | 1.0845 [1.0543, 1.1197] | 1.0801 [1.0732, 1.1327] |
+| SQLite | 1.0792 [1.0597, 1.1267] | 1.0970 [1.0643, 1.1157] | 1.0866 [1.0515, 1.1103] | 1.0961 [1.0648, 1.1327] | 1.0900 [1.0628, 1.1258] | 1.0774 [1.0528, 1.0955] | 1.0921 [1.0519, 1.1260] |
+| Geometric mean | 1.0869 | 1.0838 | 1.0829 | 1.0805 | 1.0942 | 1.0813 | 1.0774 |
+
+Phi and Local each save stack operands alone. Together they
+increase pressure enough to reverse the sign. HeadBoth has
+the best natural mean and the worst matched mean.
