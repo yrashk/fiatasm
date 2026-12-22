@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R286 Schedule complete read-only regions by output and operand order](benchmarks/meaning/README.md#r286-schedule-complete-read-only-regions-by-output-and-operand-order)
+(#150) tests twelve orders in 39 regions. Each raises matched Zstd time, by 0.46% to 2.70%. Forward saves 543,688 stack operands at the cost of 605,895 extra copies.
+
 [R285 Preserve a frame slot across disjoint signed reads](benchmarks/meaning/README.md#r285-preserve-a-frame-slot-across-disjoint-signed-reads)
 (#150) removes 240,870 stack operands and 1,926,752 executed instruction bytes from Zstd. The matched mean is 0.9999 times Control.
 
