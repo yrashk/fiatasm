@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R291 Discover low word arithmetic across destructive operands](benchmarks/meaning/README.md#r291-discover-low-word-arithmetic-across-destructive-operands)
+(#150) Z3 found six x64 binary operations whose complete register results match projected LLVM arithmetic. The new 32-bit IMUL rule passed tied and distinct operand tests.
+
 [R290 Measure interactions between address selection and reuse](benchmarks/meaning/README.md#r290-measure-interactions-between-address-selection-and-reuse)
 (#150) Five combinations lowered matched Zstd time by 0.50% to 0.97%. The indexed updates helped PDF and sometimes hurt periodic data.
 

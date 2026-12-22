@@ -311,7 +311,15 @@ A64_PAIRS = [
     ('fcvtzs x22, d23', 'fcvtzs x22, d23'),
 ]
 
+# Check both ModRM fields, both REX extension bits and all aliases.
+words = "eax ecx edx ebx esp ebp esi edi".split() + [f"r{i}d" for i in range(8, 16)]
+for dst in words:
+    for src in words:
+        stmt = f"imul {dst}, {src}"
+        X64_PAIRS.append((stmt, stmt))
+
 X64_BAD = [
+    "imul rax, ecx", "imul eax, rcx", "imul r9d, cx",
     'add [rdx + 1], ax',
     'add [eax + 1], dl',
     'add [rcx + rdx], dl',

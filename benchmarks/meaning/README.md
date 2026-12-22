@@ -17838,3 +17838,97 @@ The median of the six control build medians was 404.5 ms.
 | SQLite | 0.9927 [0.9791, 1.0058] | 1.0027 [0.9933, 1.0118] | 1.0044 [0.9944, 1.0121] | 1.0030 [0.9913, 1.0153] | 0.9930 [0.9846, 1.0010] |
 
 FieldsIndex led on zlib and LZ4. Its executed LZ4 counts did not change. Treat its timing lead as provisional given the small margins and the number of comparisons.
+
+## R291 Discover low word arithmetic across destructive operands
+
+A 64-bit difference often has only one use, a truncation
+to i32. Try a word result in the same allocated location.
+Require the truncation immediately after its producer,
+one use of the producer and no folded load. Keep the IR
+types. The truncation becomes an alias for the result
+when the instruction already clears its upper half.
+
+Run the [binary projection search](projected_binary.py)
+with PYTHONPATH=tools. Compare a total LLVM binary operation
+followed by truncation and zero extension with the complete
+destination effect of each supported register-register
+word operation. Verify tied and distinct operands with Z3.
+Flags must be dead. Find ADD, SUB, AND, OR, XOR and IMUL.
+These are value proofs. They do not prove the compiler's
+allocation or the safety of arbitrary memory folding.
+
+Add the missing x64 word IMUL meaning and encoding. Use
+a signed full product to check CF and OF. Its low word
+zero extends into the destination. The other arithmetic
+flags are undefined. llvm-mca 23 for Skylake gives three
+cycles and one micro-op. A conditional REX experiment
+left 64 undecoded prefix bytes in the differential test.
+Use a uniform REX prefix like the other word ALU rules.
+All 256 register pairs now decode. GNU disassembly agrees
+on 398 cases after normalization. Reject 27 invalid forms
+and round trip 1,704 bytes without fallback. Check 48
+cases each of the distinct and tied properties under QEMU,
+the meaning engine and Z3.
+
+Sub changes 459 results. All adds one sum and two products.
+Loop restricts All to 262 results in loops. Count repeats
+R280 count projection. Both combines All and Count.
+Enabling signed 32-bit literals has no additional effect
+on this module. Check 16,500 Zstd frames and 17,952 LZ4
+blocks on eleven builds. Time six of them as in R290,
+starting at seed 292. The first three time ratios compare
+with R261 Control. The final ratio compares with Clang at
+natural addresses.
+
+| Policy | LZ4 instructions | LZ4 stack | zlib instructions | zlib stack | Zstd instructions | Zstd stack |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Sub | -590,970 | 0 | -114,680 | 0 | +273,812 | +549,494 |
+| All | -590,970 | 0 | -114,680 | 0 | +273,812 | +549,494 |
+| Loop | -590,958 | 0 | -114,650 | 0 | +273,824 | +549,494 |
+| Count | -33,177 | 0 | 0 | 0 | -33 | 0 |
+| Both | -665,670 | 0 | -114,680 | 0 | +273,779 | +549,494 |
+
+| Variant | Build ms | Zstd | LZ4 | zlib | Natural Zstd / Clang |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Sub | 426.5 | 1.0047 | 1.0034 | 0.9975 | 1.0881 |
+| All | 422.1 | 1.0011 | 1.0042 | 0.9950 | 1.1007 |
+| Loop | 427.9 | 0.9994 | 1.0028 | 0.9915 | 1.0916 |
+| Count | 417.7 | 0.9915 | 0.9961 | 0.9919 | 1.0887 |
+| Both | 419.9 | 0.9946 | 0.9986 | 0.9917 | 1.0837 |
+
+The median of the six control build medians was 413.2 ms.
+
+### Zstd
+
+| Input | Sub | All | Loop | Count | Both |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Source | 1.0056 [0.9953, 1.0107] | 1.0040 [0.9943, 1.0093] | 1.0038 [0.9922, 1.0103] | 0.9999 [0.9869, 1.0088] | 1.0041 [0.9943, 1.0155] |
+| Code | 1.0069 [0.9954, 1.0149] | 1.0099 [0.9984, 1.0201] | 1.0028 [0.9928, 1.0131] | 1.0024 [0.9920, 1.0108] | 0.9971 [0.9876, 1.0084] |
+| PDF | 1.0071 [0.9808, 1.0323] | 0.9902 [0.9620, 1.0170] | 0.9949 [0.9638, 1.0240] | 0.9884 [0.9508, 1.0117] | 0.9829 [0.9558, 1.0284] |
+| Periodic | 0.9933 [0.9667, 1.0229] | 0.9893 [0.9507, 1.0149] | 0.9862 [0.9544, 1.0179] | 0.9679 [0.9488, 0.9980] | 0.9700 [0.9420, 0.9879] |
+| DVI | 1.0064 [0.9975, 1.0169] | 1.0102 [0.9995, 1.0186] | 1.0059 [0.9960, 1.0153] | 0.9965 [0.9879, 1.0046] | 1.0111 [1.0002, 1.0218] |
+| SQLite | 1.0090 [0.9925, 1.0209] | 1.0034 [0.9937, 1.0142] | 1.0030 [0.9930, 1.0191] | 0.9944 [0.9815, 1.0141] | 1.0029 [0.9939, 1.0131] |
+
+### LZ4
+
+| Input | Sub | All | Loop | Count | Both |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Source | 1.0061 [0.9966, 1.0174] | 0.9993 [0.9883, 1.0107] | 1.0075 [0.9961, 1.0133] | 1.0012 [0.9882, 1.0107] | 0.9973 [0.9865, 1.0068] |
+| Code | 0.9981 [0.9846, 1.0106] | 0.9923 [0.9819, 1.0053] | 0.9935 [0.9801, 1.0073] | 1.0006 [0.9837, 1.0157] | 0.9879 [0.9730, 1.0001] |
+| PDF | 1.0064 [0.9686, 1.0456] | 1.0132 [0.9667, 1.0550] | 1.0216 [0.9813, 1.0642] | 0.9701 [0.9194, 1.0213] | 1.0066 [0.9638, 1.0633] |
+| Periodic | 1.0291 [1.0114, 1.0528] | 1.0233 [0.9954, 1.0544] | 1.0104 [0.9836, 1.0400] | 1.0191 [0.9917, 1.0552] | 1.0272 [1.0115, 1.0550] |
+| DVI | 0.9989 [0.9878, 1.0099] | 1.0060 [0.9934, 1.0160] | 0.9891 [0.9821, 1.0043] | 0.9989 [0.9856, 1.0094] | 0.9843 [0.9727, 1.0025] |
+| SQLite | 0.9826 [0.9635, 1.0053] | 0.9917 [0.9789, 1.0066] | 0.9949 [0.9790, 1.0083] | 0.9871 [0.9656, 1.0051] | 0.9889 [0.9737, 1.0099] |
+
+### zlib
+
+| Input | Sub | All | Loop | Count | Both |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Source | 0.9986 [0.9895, 1.0078] | 1.0047 [0.9921, 1.0175] | 1.0004 [0.9905, 1.0137] | 1.0038 [0.9948, 1.0129] | 1.0052 [0.9951, 1.0203] |
+| Code | 0.9918 [0.9788, 1.0026] | 0.9999 [0.9803, 1.0117] | 0.9954 [0.9850, 1.0048] | 0.9949 [0.9812, 1.0089] | 0.9923 [0.9772, 1.0069] |
+| PDF | 1.0105 [0.9904, 1.0281] | 0.9919 [0.9702, 1.0155] | 1.0013 [0.9787, 1.0181] | 0.9903 [0.9670, 1.0270] | 0.9890 [0.9717, 1.0178] |
+| Periodic | 0.9831 [0.9648, 1.0035] | 0.9805 [0.9587, 1.0088] | 0.9760 [0.9415, 1.0130] | 0.9765 [0.9426, 1.0104] | 0.9946 [0.9607, 1.0298] |
+| DVI | 1.0020 [0.9882, 1.0103] | 1.0039 [0.9928, 1.0154] | 0.9969 [0.9855, 1.0131] | 1.0015 [0.9918, 1.0092] | 0.9871 [0.9765, 1.0004] |
+| SQLite | 0.9993 [0.9880, 1.0129] | 0.9890 [0.9699, 1.0080] | 0.9790 [0.9578, 0.9983] | 0.9850 [0.9689, 1.0065] | 0.9823 [0.9700, 1.0059] |
+
+The five implementations agreed on 198 query answers across 37 cases.

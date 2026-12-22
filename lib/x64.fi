@@ -1367,6 +1367,31 @@ means
     pf = (cpop(r & 255) & 1) == 0
 end
 
+@from "Intel SDM vol 2A, IMUL: 0F AF /r (32-bit). Cost from llvm-mca 23, Skylake."
+@property imul_low32
+@given rdi, rsi
+@when imul edi, esi
+@ensure rdi == (old(rdi) * old(rsi)) & 0xffffffff
+@ensure rsi == old(rsi)
+@property imul_low32_alias
+@given rax
+@when imul eax, eax
+@ensure rax == (old(rax) * old(rax)) & 0xffffffff
+@cost 3
+rule imul d:reg32, s:reg32
+    emit 1, 0x40|((d>>3)<<2)|(s>>3), 0x0F, 0xAF, 0xC0|((d&7)<<3)|(s&7)
+end
+means
+    product = sext(32, d) * sext(32, s)
+    cf = product != sext(32, product)
+    of = product != sext(32, product)
+    sf = undefined
+    zf = undefined
+    af = undefined
+    pf = undefined
+    d = product
+end
+
 @from "Intel SDM vol 2A, IMUL: REX.W 0F AF /r"
 @property imul_words
 @given rdi, rsi

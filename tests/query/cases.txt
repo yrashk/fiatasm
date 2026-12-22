@@ -266,11 +266,11 @@ stmt 0x4002c4 +3 mov r1 , r2
           rule opt.gk.ensure@147a92d3 arm 0
             stmt 0x4002c7 +0 ghost opt_bb_seq [ 0 ] = opt_bb_seq [ 0 ] + 1
             stmt 0x4002c7 +0 ghost opt_bb_cur = opt_bb_seq [ 0 ]
-        stmt 0x4002c7 +0 let ~1434.0.0.2.0.sver = opt_rv [ r2 ]
+        stmt 0x4002c7 +0 let ~1435.0.0.2.0.sver = opt_rv [ r2 ]
         stmt 0x4002c7 +0 ghost opt_rv [ r1 ] = opt_rv [ r1 ] + 1
         stmt 0x4002c7 +0 ghost opt_cp_gen [ r1 ] = opt_bb_cur
         stmt 0x4002c7 +0 ghost opt_cp_src [ r1 ] = r2
-        stmt 0x4002c7 +0 ghost opt_cp_sver [ r1 ] = ~1434.0.0.2.0.sver
+        stmt 0x4002c7 +0 ghost opt_cp_sver [ r1 ] = ~1435.0.0.2.0.sver
         stmt 0x4002c7 +0 ghost opt_k_gen [ r1 ] = 0
 
 === line-overlay-shape
@@ -389,7 +389,7 @@ query means movsd@c2fe7aff
 ---
 fiat-query 1
 means movsd@c2fe7aff
-means movsd@c2fe7aff lib/x64.fi:2327
+means movsd@c2fe7aff lib/x64.fi:2352
   set d (load 8 (+ b o))
   set (index xmmh (idx d)) 0
 
@@ -444,7 +444,7 @@ fiat-query 1
 notes @clobbers
 rule x.imm@f061c66d lib/x64.fi:226
   note @clobbers r11
-rule div@a06e404e lib/x64.fi:1443
+rule div@a06e404e lib/x64.fi:1468
   note @clobbers rax , rdx
 
 === encode-x64-word-read
@@ -540,3 +540,25 @@ stmt 0x0 +4 add [ r8 + 0 ] , sil
             stmt 0x3 +0 x.sib r8
               rule x.sib@38393ef2 arm 0
             stmt 0x3 +1 emit 1 , 0
+
+=== encode-x64-imul-low-word
+program lib/x64.fi
+query encode imul r9d, edx
+---
+fiat-query 1
+encode imul r9d, edx
+bytes 44 0f af ca
+stmt 0x0 +4 imul r9d , edx
+  rule imul@50f1eb0e arm 0
+    stmt 0x0 +4 emit 1 , 64 | ( ( r9d >> 3 ) << 2 ) | ( edx >> 3 ) , 15 , 175 , 192 | ( ( r9d & 7 ) << 3 ) | ( edx & 7 )
+
+=== encode-x64-imul-low-alias
+program lib/x64.fi
+query encode imul eax, eax
+---
+fiat-query 1
+encode imul eax, eax
+bytes 40 0f af c0
+stmt 0x0 +4 imul eax , eax
+  rule imul@50f1eb0e arm 0
+    stmt 0x0 +4 emit 1 , 64 | ( ( eax >> 3 ) << 2 ) | ( eax >> 3 ) , 15 , 175 , 192 | ( ( eax & 7 ) << 3 ) | ( eax & 7 )
