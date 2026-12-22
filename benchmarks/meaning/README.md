@@ -14896,3 +14896,53 @@ For sensitivity, omitting x-ray gives matched means of 0.9778,
 in the primary result. The natural comparisons still leave a
 7.5% gap for Header. The intervals quantify timing uncertainty
 per input and do not estimate performance on unseen programs.
+
+## R241 Reserve a register on a short loop cycle
+
+Find a direct header to latch edge inside a larger loop.
+Restrict the RAX availability test to those two blocks. Keep
+the invariant's spill home valid. Load RAX after the parallel
+copies on each incoming edge from outside this pair, including
+reentry from other loop blocks. One cycle in longest_match
+passes, with six refill edges. The latch uses `and r14d,eax`
+instead of reading the mask from the stack.
+
+Use the R231 zlib procedure with seeds starting at 242 and
+64 trials per placement. Control predates R239. View is the
+R239 object. Cache adds just the short-cycle policy and Combined
+adds both. All streams and 6,000 Zstd frame checks agreed.
+
+### Matched entry addresses
+
+| Input | View | Cache | Combined |
+| --- | ---: | ---: | ---: |
+| Source | 0.9777 [0.9670, 0.9861] | 0.9946 [0.9828, 1.0090] | 0.9676 [0.9571, 0.9760] |
+| Code | 0.9747 [0.9688, 0.9872] | 0.9961 [0.9884, 1.0030] | 0.9647 [0.9585, 0.9700] |
+| PDF | 0.9922 [0.9811, 0.9989] | 1.0005 [0.9896, 1.0098] | 0.9926 [0.9841, 1.0037] |
+| Periodic | 1.0103 [1.0001, 1.0289] | 1.0114 [0.9910, 1.0298] | 1.0154 [1.0041, 1.0314] |
+| DVI | 0.9763 [0.9658, 0.9873] | 0.9807 [0.9745, 0.9925] | 0.9704 [0.9648, 0.9796] |
+| SQLite | 0.9714 [0.9598, 0.9834] | 0.9927 [0.9845, 1.0058] | 0.9693 [0.9592, 0.9836] |
+| Geometric mean | 0.9837 | 0.9960 | 0.9798 |
+
+### Natural placement against Clang
+
+| Input | Control | View | Cache | Combined |
+| --- | ---: | ---: | ---: | ---: |
+| Source | 1.0265 [1.0114, 1.0543] | 1.0190 [0.9952, 1.0530] | 1.0166 [1.0073, 1.0374] | 1.0114 [0.9992, 1.0347] |
+| Code | 1.0597 [1.0445, 1.0737] | 1.0458 [1.0247, 1.0572] | 1.0441 [1.0286, 1.0607] | 1.0182 [1.0068, 1.0476] |
+| PDF | 1.1393 [1.0960, 1.1519] | 1.1369 [1.0898, 1.1724] | 1.1126 [1.0955, 1.1405] | 1.1185 [1.0905, 1.1280] |
+| Periodic | 0.9529 [0.9383, 0.9783] | 0.9906 [0.9637, 1.0042] | 0.9853 [0.9651, 1.0249] | 0.9701 [0.9335, 1.0039] |
+| DVI | 1.0471 [1.0281, 1.0703] | 1.0319 [1.0128, 1.0441] | 1.0512 [1.0255, 1.0758] | 1.0231 [1.0017, 1.0555] |
+| SQLite | 1.0456 [1.0316, 1.0804] | 1.0322 [0.9995, 1.0752] | 1.0376 [1.0102, 1.0554] | 1.0074 [0.9878, 1.0264] |
+| Geometric mean | 1.0438 | 1.0418 | 1.0405 | 1.0238 |
+
+Direct pairing of Combined against View gives 0.9941 (ratios
+of paired medians need not compose). Only Code has an interval
+entirely below one, 0.9851 [0.9750, 0.9943].
+
+For Cache alone, codec_work.py counts 360,820,989 instructions
+against 350,453,055. The stack operand count drops by 7,126,460
+while jumps rise by 789,421. The latch now falls through two
+NOP instructions instead of one. Executed bytes rise by
+38,985,452. Combined also adds 10,367,934 instructions compared
+with View. Keep the smaller carried-address change alone.

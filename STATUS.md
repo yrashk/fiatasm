@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R241 Reserve a register on a short loop cycle](benchmarks/meaning/README.md#r241-reserve-a-register-on-a-short-loop-cycle)
+(#150) tests holding an invariant in RAX across a header and latch. Removing 7.13 million stack operands costs 10.37 million additional instructions in the measured zlib workload.
+
 [R240 Repeat the loop layout comparison across Silesia](benchmarks/meaning/README.md#r240-repeat-the-loop-layout-comparison-across-silesia)
 (#150) finds 2.7% lower LZ4 time with Header and 3.1% with Side across 12 fresh Silesia inputs.
 
