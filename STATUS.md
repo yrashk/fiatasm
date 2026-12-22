@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R263 Profile the paired compiler on the newer release](benchmarks/meaning/README.md#r263-profile-the-paired-compiler-on-the-newer-release)
+(#150) uses 495,767 native samples to locate the remaining gaps on the 1.6.0 module. Double-fast compression accounts for an estimated 3.25 percentage points and sequence encoding for 2.14.
+
 [R262 Test four ways to branch on a live counter](benchmarks/meaning/README.md#r262-test-four-ways-to-branch-on-a-live-counter)
 (#150) compares DEC and SUB on either side of another exit test. The best matched zlib mean is 0.9996 times Control.
 

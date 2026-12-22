@@ -16121,3 +16121,54 @@ trials per placement starting at seed 263.
 DecLast helps Periodic but loses on Source and Code. Its
 natural ratio to Clang also rises from 1.0305 to 1.0424.
 None of the four changes warrants a new production rule.
+
+## R263 Profile the paired compiler on the newer release
+
+Repeat R238 with the 646-function 1.6.0 module and R258
+pairing enabled. Match addresses, check all streams, and run
+[codec_samples.py](codec_samples.py) with `--ms 7000 --seed 263`
+and the six R238 inputs in their original order. Use
+[codec_shares.py](codec_shares.py) with R261's 1.6.0 timing
+directory and `--order 1 5 3 0 4 2`. This maps the profile
+inputs to the independent timing runs.
+
+Average shares across placements and requested timer periods.
+Scale each Fiat share by the corresponding ratio to Clang
+before averaging over inputs. These additive estimates use
+arithmetic means. They differ from R261's geometric means.
+The table shows the largest absolute differences in percentage
+points of Clang time.
+
+| Codec | Function | Clang | Fiat | Difference |
+| --- | --- | ---: | ---: | ---: |
+| lz4 | `all` | 100.00 | 104.25 | 4.25 |
+| lz4 | `LZ4_compress_fast_extState` | 83.27 | 87.04 | +3.76 |
+| lz4 | `LZ4_decompress_safe` | 14.75 | 15.25 | +0.50 |
+| zlib | `all` | 100.00 | 104.78 | 4.78 |
+| zlib | `longest_match` | 62.72 | 65.83 | +3.12 |
+| zlib | `inflate_fast` | 7.00 | 8.56 | +1.55 |
+| zlib | `adler32_z` | 2.06 | 1.30 | -0.76 |
+| zlib | `compress_block` | 4.85 | 5.51 | +0.66 |
+| zlib | `deflate_slow` | 19.24 | 18.92 | -0.32 |
+| zstd | `all` | 100.00 | 108.66 | 8.66 |
+| zstd | `ZSTD_compressBlock_doubleFast` | 56.90 | 60.15 | +3.25 |
+| zstd | `ZSTD_encodeSequences` | 9.33 | 11.46 | +2.14 |
+| zstd | `HIST_count_parallel_wksp` | 6.39 | 7.11 | +0.73 |
+| zstd | `ZSTD_decompressSequences` | 16.28 | 17.00 | +0.72 |
+| zstd | `HUF_decompress4X1_usingDTable_internal` | 0.79 | 1.36 | +0.57 |
+| zstd | `ZSTD_splitBlock` | 0.71 | 1.23 | +0.53 |
+| zstd | `HIST_count_simple` | 0.28 | 0.64 | +0.37 |
+
+In the Fiat double-fast loop a frequently sampled region
+contains a conditional move, a load through the result and
+a comparison. Its second probe compares a word with a
+truncated value stored on the stack. A sample near a load
+does not measure that load's latency in isolation. Use
+these observations to choose experiments and the independent
+elapsed timings to decide whether to keep them.
+
+The full local check completed with ALL GREEN on the R258
+code, including the five ports. The earlier run stopped
+during AArch64 meaning checks. The isolated planted-error
+test and the complete retry passed. The RV64 oracle used
+QEMU 8.2.2.
