@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R240 Repeat the loop layout comparison across Silesia](benchmarks/meaning/README.md#r240-repeat-the-loop-layout-comparison-across-silesia) (#150). Carry Header forward for integration testing. It preserves the existing alignment rule, improves nine input point estimates by at least 1%, and depends less on the unusually large x-ray result than Side does.
+
 - 2026-12-22. [R239 Carry an invariant base plus changing offset through loop joins](benchmarks/meaning/README.md#r239-carry-an-invariant-base-plus-changing-offset-through-loop-joins) (#150). Keep the R233 combination under the existing optional modes. Two trials favor it on average. Periodic regresses and the new state costs a register. Check for the same tradeoff on fresh inputs.
 
 - 2026-12-22. [R238 Sample native time at matching function addresses](benchmarks/meaning/README.md#r238-sample-native-time-at-matching-function-addresses) (#150). Use independent CPU sampling to prioritize structural changes. Keep elapsed comparisons separate from instrumentation. Sample locations after serializing instructions in particular should not be interpreted as individual instruction costs.

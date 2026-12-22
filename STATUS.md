@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R240 Repeat the loop layout comparison across Silesia](benchmarks/meaning/README.md#r240-repeat-the-loop-layout-comparison-across-silesia)
+(#150) finds 2.7% lower LZ4 time with Header and 3.1% with Side across 12 fresh Silesia inputs.
+
 [R239 Carry an invariant base plus changing offset through loop joins](benchmarks/meaning/README.md#r239-carry-an-invariant-base-plus-changing-offset-through-loop-joins)
 (#150) reduces matched zlib time by 1.5% in a repeat trial. The x64 loop emitter now carries the address when both loop spills and bitstream selection are enabled.
 
