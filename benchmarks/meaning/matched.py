@@ -132,10 +132,11 @@ def build(root, bc, include, tool, options, driver="benchmarks/meaning/codec.c",
     print("entry points verified")
 
 
-def measure(root, data, seed, trials, log, previous=False):
+def measure(root, data, seed, trials, log, previous=False, phases=False):
     payload = data.read_bytes()
     if len(payload) != 262144:
         raise ValueError("expected 256 KiB")
+    extra = ["--phases"] if phases else []
     versions = (0, 1, 2) if previous else (0, 1)
     bins = {(p, j): root / f"app-{p}-{j}" for p in PHASES for j in versions}
     if len({run(exe, input=payload) for exe in bins.values()}) != 1:
@@ -156,10 +157,10 @@ def measure(root, data, seed, trials, log, previous=False):
                 order = [(p, group[::-1]) for p, group in reversed(order)]
             for p, group in order:
                 row = {
-                    k: list(map(float, run(bins[p, k], "1", input=payload).split()))
+                    k: list(map(float, run(bins[p, k], "1", *extra, input=payload).split()))
                     for k in group
                 }
-                if any(len(times) != 3 or min(times) <= 0 for times in row.values()):
+                if any(len(times) != (6 if phases else 3) or min(times) <= 0 for times in row.values()):
                     raise ValueError(row)
                 print("sample", i, p, row, file=dst, flush=True)
     report(log, 1, 0, True)
@@ -183,6 +184,7 @@ if __name__ == "__main__":
     )
     parser.add_argument("--previous", help="also place a second Fiat compiler at the same entries")
     parser.add_argument("--previous-options", type=shlex.split)
+    parser.add_argument("--phases", action="store_true", help="time encode and decode separately")
     parser.add_argument("--input", action="append", type=Path, default=[])
     parser.add_argument("--trials", type=int, default=48)
     parser.add_argument("--seed", type=int, default=204)
@@ -196,4 +198,4 @@ if __name__ == "__main__":
     for j, path in enumerate(args.input):
         print("input", path)
         measure(args.directory, path, args.seed + j, args.trials, args.directory / f"times-{j}",
-                previous=previous is not None)
+                previous=previous is not None, phases=args.phases)

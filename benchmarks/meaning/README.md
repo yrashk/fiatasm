@@ -18245,3 +18245,26 @@ The median of the six control build medians was 433.9 ms.
 | SQLite | 0.9906 [0.9652, 1.0495] | 0.9296 [0.8786, 0.9863] | 0.9810 [0.9145, 1.0334] | 0.9716 [0.9234, 1.0332] | 0.9714 [0.8843, 1.0046] |
 
 The largest footprint change came from removing SIMD. It added 87,361 function bytes across 69 changed bodies. Removing delayed reads changed only three bodies.
+
+## R299 Separate decoder effects from ordinary link placement
+
+Repeat the R296 direction test using the R295 executables
+for 1.6.0. Keep all 646 entry addresses equal across R223,
+R292 and sectioned Clang at each of four offsets. Run
+matched.py with --phases and --previous on the same 18
+inputs in R296 order, seed 299 and 24 trials per placement.
+
+Report geometric means of per-input ratios. Count inputs
+where R292 was faster than R223, then their paired 95%
+intervals wholly below or above one. These counts are
+exploratory, without adjustment for multiple comparisons.
+
+| Direction | R223 / Clang | R292 / Clang | R292 / R223 | Faster | Clear faster / slower |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| lz4-encode | 1.1354 | 1.0279 | 0.9076 | 17 | 13 / 0 |
+| lz4-decode | 1.0683 | 1.0603 | 0.9939 | 10 | 1 / 0 |
+| zlib-encode | 1.0673 | 1.0378 | 0.9664 | 18 | 9 / 0 |
+| zlib-decode | 1.1411 | 1.1361 | 0.9948 | 13 | 0 / 0 |
+| zstd-encode | 1.0890 | 1.0725 | 0.9834 | 16 | 3 / 0 |
+| zstd-decode | 1.0880 | 1.0893 | 1.0007 | 7 | 0 / 0 |
+The largest relative gap is in zlib decode. Its contribution to total runtime also depends on the absolute time spent there.

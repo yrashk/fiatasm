@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R299 Separate decoder effects from ordinary link placement](benchmarks/meaning/README.md#r299-separate-decoder-effects-from-ordinary-link-placement)
+(#150) LZ4 encoding improved 9.24% at equal function addresses. Its apparent 8.23% decoder regression on one static link did not repeat. Zlib decode still took 1.1361 times Clang.
+
 [R298 Measure the marginal runtime of five option groups](benchmarks/meaning/README.md#r298-measure-the-marginal-runtime-of-five-option-groups)
 (#150) Disabling loop spill handling slowed Zstd by 8.16%. Disabling chaining and pairing together slowed LZ4 by 4.15% but sped up zlib by 1.67%.
 
