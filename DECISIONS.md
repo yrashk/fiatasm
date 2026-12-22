@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R275 Measure byte memory updates within one block](benchmarks/meaning/README.md#r275-measure-byte-memory-updates-within-one-block) (#150). Model the missing byte forms and retain Low for a combined test. Its SQLite input improves but five of the six intervals include one.
+
 - 2026-12-22. [R274 Check LZ4 block boundaries and trial byte updates](benchmarks/meaning/README.md#r274-check-lz4-block-boundaries-and-trial-byte-updates) (#150). Keep the block checks. Try updates within a basic block next. No policy improves the matched mean by even 0.4%, and the wider constant stores increase executed bytes.
 
 - 2026-12-22. [R273 Rebuild addresses from live indices at pointer choices](benchmarks/meaning/README.md#r273-rebuild-addresses-from-live-indices-at-pointer-choices) (#150). Keep the original address lifetimes. Rebuilding both classes at block entry adds 561,975 stack operands despite eliminating 71,819 LEAs.

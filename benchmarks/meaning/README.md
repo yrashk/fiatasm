@@ -16835,3 +16835,59 @@ Update does not change the executed instruction counts on
 these six inputs. Byte and Short have identical counts, as
 do Constants and All. Differences between their timings can
 include placement effects within functions and run noise.
+
+## R275 Measure byte memory updates within one block
+
+R274 found 30 cross-block updates and none executed on
+the six inputs. Search within one block for a simple byte
+read, an optional truncation, an addition and a simple
+write to the original address. Require the load and sum
+to have one use each. The register addend must come from
+that private truncation.
+
+Immediate combines eight cases with a literal addend.
+Register combines five with a truncated value. Both does
+both. Low also allows the memory operation to read the
+low byte of the original register directly. Stores adds
+R274 Byte and Edges includes R274 Update as well.
+
+Use the R274 tests with seeds starting at 276. The counts
+below are deltas over six LZ4 round trips.
+
+| Variant | Instructions | Stack operands | Copies | LEAs | Jumps | Executed bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Immediate | -22,522 | 0 | 0 | 0 | 0 | -78,827 |
+| Register | -119,738 | 0 | -86,561 | 0 | +11,861 | -210,923 |
+| Both | -142,260 | 0 | -86,561 | 0 | +11,861 | -289,750 |
+| Low | -368,766 | 0 | -173,122 | 0 | 0 | -1,328,689 |
+| Stores | -469,120 | 0 | -173,122 | 0 | 0 | -1,789,238 |
+| Edges | -469,120 | 0 | -173,122 | 0 | 0 | -1,789,238 |
+
+### Matched entry addresses
+
+| Input | Immediate | Register | Both | Low | Stores | Edges |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Source | 1.0071 [0.9983, 1.0161] | 0.9954 [0.9886, 1.0023] | 1.0011 [0.9931, 1.0109] | 0.9989 [0.9923, 1.0080] | 0.9987 [0.9893, 1.0064] | 0.9933 [0.9871, 1.0031] |
+| Code | 1.0000 [0.9933, 1.0074] | 0.9946 [0.9846, 1.0049] | 1.0002 [0.9919, 1.0064] | 0.9972 [0.9895, 1.0033] | 0.9913 [0.9838, 0.9998] | 0.9985 [0.9887, 1.0060] |
+| PDF | 0.9967 [0.9789, 1.0243] | 1.0151 [1.0004, 1.0275] | 1.0073 [0.9835, 1.0259] | 0.9913 [0.9713, 1.0103] | 1.0016 [0.9773, 1.0186] | 0.9933 [0.9785, 1.0118] |
+| Periodic | 1.0043 [0.9945, 1.0174] | 1.0108 [1.0030, 1.0215] | 1.0145 [1.0058, 1.0295] | 0.9989 [0.9873, 1.0121] | 0.9984 [0.9873, 1.0075] | 0.9990 [0.9904, 1.0131] |
+| DVI | 1.0094 [1.0012, 1.0161] | 0.9983 [0.9906, 1.0074] | 1.0033 [0.9932, 1.0116] | 0.9982 [0.9906, 1.0082] | 0.9901 [0.9823, 1.0012] | 0.9964 [0.9875, 1.0053] |
+| SQLite | 0.9963 [0.9863, 1.0061] | 0.9888 [0.9835, 0.9999] | 0.9938 [0.9862, 1.0034] | 0.9892 [0.9809, 0.9966] | 0.9940 [0.9885, 1.0038] | 0.9897 [0.9806, 0.9973] |
+| Geometric mean | 1.0023 | 1.0005 | 1.0033 | 0.9956 | 0.9957 | 0.9950 |
+
+### Natural placement against Clang
+
+| Input | Control | Immediate | Register | Both | Low | Stores | Edges |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Source | 1.0856 [1.0698, 1.1022] | 1.0758 [1.0591, 1.0996] | 1.0880 [1.0560, 1.1034] | 1.0893 [1.0787, 1.1138] | 1.0709 [1.0545, 1.0887] | 1.0673 [1.0438, 1.0927] | 1.0632 [1.0507, 1.0764] |
+| Code | 1.0880 [1.0737, 1.1015] | 1.0910 [1.0705, 1.1132] | 1.0913 [1.0722, 1.1093] | 1.0814 [1.0559, 1.0924] | 1.0835 [1.0659, 1.1080] | 1.0722 [1.0583, 1.0852] | 1.0746 [1.0518, 1.0951] |
+| PDF | 0.8489 [0.7957, 0.8778] | 0.8078 [0.7848, 0.8401] | 0.7968 [0.7545, 0.8272] | 0.8264 [0.7895, 0.8583] | 0.8109 [0.7938, 0.8441] | 0.8177 [0.7793, 0.8447] | 0.8154 [0.7788, 0.8505] |
+| Periodic | 1.0928 [1.0802, 1.1226] | 1.0980 [1.0724, 1.1096] | 1.0953 [1.0628, 1.1061] | 1.1083 [1.0840, 1.1326] | 1.0762 [1.0565, 1.0931] | 1.0700 [1.0561, 1.1014] | 1.0928 [1.0622, 1.1118] |
+| DVI | 1.0702 [1.0487, 1.0824] | 1.0840 [1.0598, 1.1050] | 1.0573 [1.0443, 1.0821] | 1.0731 [1.0433, 1.0883] | 1.0671 [1.0460, 1.0786] | 1.0549 [1.0411, 1.0706] | 1.0793 [1.0561, 1.0957] |
+| SQLite | 1.0647 [1.0498, 1.0768] | 1.0716 [1.0451, 1.1024] | 1.0595 [1.0404, 1.0770] | 1.0726 [1.0503, 1.0957] | 1.0565 [1.0466, 1.0753] | 1.0512 [1.0341, 1.0744] | 1.0827 [1.0540, 1.1050] |
+| Geometric mean | 1.0377 | 1.0322 | 1.0252 | 1.0368 | 1.0223 | 1.0176 | 1.0294 |
+
+All 11,424 R274 block comparisons and 10,500 Zstd frames
+agree with Clang. Stores saves more instructions than Low,
+but their matched means differ by 0.01 percentage points.
+Edges changes none of the six dynamic totals relative to Stores.

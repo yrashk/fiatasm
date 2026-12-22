@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R275 Measure byte memory updates within one block](benchmarks/meaning/README.md#r275-measure-byte-memory-updates-within-one-block)
+(#150) cuts 368,766 LZ4 instructions by using the low byte of an existing register. The matched mean falls by 0.44%.
+
 [R274 Check LZ4 block boundaries and trial byte updates](benchmarks/meaning/README.md#r274-check-lz4-block-boundaries-and-trial-byte-updates)
 (#150) adds 272 LZ4 comparisons per object per input, including constrained destinations and continuation blocks. The timed input takes none of the 30 cross-block updates.
 
