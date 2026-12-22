@@ -18011,3 +18011,50 @@ The median of the six control build medians was 396.9 ms.
 | SQLite | 1.0034 [0.9924, 1.0104] | 0.9969 [0.9907, 1.0091] | 0.9995 [0.9906, 1.0093] |
 
 Regenerate tools/fm/function_dag.h after the R291 instruction inventory change. All 75,136 DAG comparisons and make llvm-object-check passed. The carry test now reads the three carry counters by name so count views stay independent.
+
+## R293 Compare integrated code with Clang at matching function addresses
+
+Repeat R261 with R292. Add `--loop-updates` immediately
+after `--pair-cycles`. Use the same Clang 23 optimized
+BMI2 bitcode for each pair. Run [matched.py](matched.py)
+for 64 trials per placement with seeds 293 and 1,293.
+Verify the 641 and 646 entry addresses at each of the four
+placements, compare streams and report native x86-64 time
+divided by Clang time with paired 95% bootstrap intervals.
+
+After timing, run [compile_pairs.py](compile_pairs.py)
+for 32 interleaved trials per module. Compare each object
+against the expected bytes. R258 is the compiler used
+in R261. The backend times include process launch, reading
+the optimized module and writing the ELF object. They
+exclude the source frontend, offline search and linking.
+The Clang flags include `-O2 -ffunction-sections -Xclang
+-disable-llvm-passes -c`. Sizes sum function bodies.
+
+
+| Release | Input | LZ4 | zlib | Zstd |
+| --- | --- | ---: | ---: | ---: |
+| 1.5.7 | Periodic | 1.0545 [1.0429, 1.0662] | 0.9848 [0.9744, 0.9967] | 1.0837 [1.0717, 1.0966] |
+| 1.5.7 | Source | 1.0717 [1.0656, 1.0807] | 1.0749 [1.0667, 1.0813] | 1.0828 [1.0765, 1.0891] |
+| 1.5.7 | SQLite | 1.0731 [1.0643, 1.0804] | 1.0539 [1.0436, 1.0653] | 1.0644 [1.0507, 1.0752] |
+| 1.5.7 | PDF | 0.9009 [0.8882, 0.9204] | 1.1134 [1.1008, 1.1240] | 1.0341 [1.0180, 1.0472] |
+| 1.5.7 | DVI | 1.0789 [1.0722, 1.0857] | 1.0463 [1.0400, 1.0531] | 1.0613 [1.0521, 1.0654] |
+| 1.5.7 | Code | 1.0848 [1.0755, 1.0934] | 1.0603 [1.0520, 1.0686] | 1.0842 [1.0776, 1.0910] |
+| 1.5.7 | Geometric mean | 1.0418 | 1.0549 | 1.0683 |
+| 1.6.0 | Periodic | 1.0489 [1.0350, 1.0590] | 0.9957 [0.9789, 1.0061] | 1.1191 [1.1020, 1.1337] |
+| 1.6.0 | Source | 1.0734 [1.0654, 1.0836] | 1.0378 [1.0308, 1.0510] | 1.0691 [1.0605, 1.0779] |
+| 1.6.0 | SQLite | 1.0740 [1.0619, 1.0832] | 1.0405 [1.0315, 1.0501] | 1.0691 [1.0599, 1.0738] |
+| 1.6.0 | PDF | 0.8913 [0.8790, 0.9055] | 1.1056 [1.0974, 1.1164] | 1.0466 [1.0366, 1.0576] |
+| 1.6.0 | DVI | 1.0699 [1.0604, 1.0790] | 1.0490 [1.0400, 1.0588] | 1.0762 [1.0702, 1.0856] |
+| 1.6.0 | Code | 1.0814 [1.0733, 1.0950] | 1.0469 [1.0386, 1.0589] | 1.0925 [1.0823, 1.1005] |
+| 1.6.0 | Geometric mean | 1.0375 | 1.0454 | 1.0785 |
+
+The equal-weight geometric mean across 36 ratios is 1.0543.
+
+### Bitcode to ELF
+
+| Release | R292 ms | R258 ms | Clang ms | R258 / R292 | Clang / R292 | Fiat bytes | Clang bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1.5.7 | 375.6 | 363.1 | 4744.7 | 0.9774 [0.9715, 0.9896] | 12.6660 [12.4059, 12.7394] | 855,970 | 614,234 |
+| 1.6.0 | 372.0 | 363.4 | 4709.7 | 0.9742 [0.9686, 0.9865] | 12.7299 [12.5591, 12.8453] | 858,813 | 616,302 |
+Zstd still shows the largest gap on both releases. Repeated LZ4 and zlib measurements use the same sources in two different linked programs.

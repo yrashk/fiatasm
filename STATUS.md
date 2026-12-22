@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R293 Compare integrated code with Clang at matching function addresses](benchmarks/meaning/README.md#r293-compare-integrated-code-with-clang-at-matching-function-addresses)
+(#150) Across two releases, three codecs and six inputs the R292 runtime ratio was 1.0543 against Clang. Bitcode to ELF was 12.67 to 12.73 times faster. Function bodies occupied about 39% more bytes.
+
 [R292 Select loop memory updates and share narrow count results](benchmarks/meaning/README.md#r292-select-loop-memory-updates-and-share-narrow-count-results)
 (#150) The x64 backend can select indexed unary memory updates with --loop-updates. It retains disjoint frame facts through signed loads and reuses guarded count results under --bitstream. The combined build took 0.9936, 0.9899 and 1.0013 times control runtime for Zstd, LZ4 and zlib.
 
