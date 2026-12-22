@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R262 Test four ways to branch on a live counter](benchmarks/meaning/README.md#r262-test-four-ways-to-branch-on-a-live-counter)
+(#150) compares DEC and SUB on either side of another exit test. The best matched zlib mean is 0.9996 times Control.
+
 [R261 Compare the paired loop compiler with Clang on both releases](benchmarks/meaning/README.md#r261-compare-the-paired-loop-compiler-with-clang-on-both-releases)
 (#150) measures 1.057 times Clang execution across the two releases with pairing enabled. Bitcode to ELF compilation runs 12.83 to 13.11 times as fast as Clang.
 

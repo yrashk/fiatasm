@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R262 Test four ways to branch on a live counter](benchmarks/meaning/README.md#r262-test-four-ways-to-branch-on-a-live-counter) (#150). Keep the ordinary update. The earlier counter result survives a new comparison with the carried address and identical total function sizes. An instruction saved in the latch does not guarantee a faster loop.
+
 - 2026-12-22. [R261 Compare the paired loop compiler with Clang on both releases](benchmarks/meaning/README.md#r261-compare-the-paired-loop-compiler-with-clang-on-both-releases) (#150). Keep the release measurements separate from the paired transformation trials. The remaining Zstd gap is larger than the LZ4 gap on both releases. Profile the newer release next.
 
 - 2026-12-22. [R260 Schedule the inputs of related variable shifts](benchmarks/meaning/README.md#r260-schedule-the-inputs-of-related-variable-shifts) (#150). Keep the current order. Lifting an entire count graph brings its inputs closer together but leaves partial results live across other graphs.

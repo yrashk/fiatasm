@@ -16070,3 +16070,54 @@ offline discovery. Ratios use paired times.
 
 Summed function bytes are 856,964 versus 614,234 and
 859,727 versus 616,302. Both size ratios remain about 1.40.
+
+## R262 Test four ways to branch on a live counter
+
+Start at R258 with pairing off. Look for a latch that adds
+minus one to a header phi. The result feeds the phi and an
+adjacent zero comparison. A conditional select combines this
+test with another comparison before the branch. Require one
+physical register for the input and output with no use as a
+scratch register. Only `longest_match` qualifies.
+
+Control uses LEA, another comparison and branch, then TEST
+and a second branch. Try the unary DEC form and immediate
+SUB, consuming ZF directly. First tests the counter first.
+Last retains the comparison order, updating the counter
+after the independent branch when that branch exits without
+using the result. This is a local timing experiment. The
+existing unary forms assume dead flags and would need a
+separate live-flag proof before use here.
+
+All five objects have 855,230 function bytes. The alignment
+padding absorbs the shorter sequence. Compare all streams
+and 7,500 Zstd frames, then run the six zlib inputs with 64
+trials per placement starting at seed 263.
+
+### Matched entry addresses
+
+| Input | DecFirst | DecLast | SubFirst | SubLast |
+| --- | ---: | ---: | ---: | ---: |
+| Source | 1.0039 [0.9892, 1.0187] | 1.0197 [1.0042, 1.0305] | 1.0171 [1.0011, 1.0276] | 1.0131 [1.0007, 1.0268] |
+| Code | 1.0100 [1.0001, 1.0224] | 1.0104 [1.0002, 1.0234] | 1.0178 [1.0061, 1.0278] | 1.0067 [0.9957, 1.0190] |
+| PDF | 0.9987 [0.9882, 1.0154] | 0.9970 [0.9857, 1.0073] | 0.9937 [0.9806, 1.0050] | 0.9970 [0.9821, 1.0076] |
+| Periodic | 1.0069 [0.9837, 1.0273] | 0.9739 [0.9524, 0.9949] | 0.9924 [0.9665, 1.0253] | 0.9855 [0.9659, 1.0081] |
+| DVI | 1.0087 [0.9882, 1.0411] | 1.0063 [0.9864, 1.0195] | 0.9992 [0.9823, 1.0145] | 1.0121 [0.9849, 1.0276] |
+| SQLite | 1.0112 [0.9959, 1.0255] | 0.9912 [0.9789, 1.0093] | 1.0095 [0.9932, 1.0224] | 0.9996 [0.9828, 1.0306] |
+| Geometric mean | 1.0066 | 0.9996 | 1.0049 | 1.0023 |
+
+### Natural placement against Clang
+
+| Input | Control | DecFirst | DecLast | SubFirst | SubLast |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Source | 1.0192 [0.9895, 1.0490] | 1.0361 [1.0178, 1.0537] | 1.0373 [0.9973, 1.0554] | 1.0269 [0.9963, 1.0602] | 1.0305 [0.9977, 1.0507] |
+| Code | 1.0106 [0.9999, 1.0148] | 1.0281 [1.0042, 1.0681] | 1.0392 [1.0202, 1.0625] | 1.0385 [1.0135, 1.0558] | 1.0301 [0.9935, 1.0542] |
+| PDF | 1.1226 [1.0952, 1.1493] | 1.1466 [1.1070, 1.1806] | 1.1313 [1.1051, 1.1503] | 1.1211 [1.0941, 1.1492] | 1.1215 [1.0923, 1.1665] |
+| Periodic | 0.9912 [0.9449, 1.0613] | 1.0020 [0.9705, 1.0271] | 1.0093 [0.9720, 1.0499] | 1.0372 [0.9886, 1.0880] | 1.0006 [0.9562, 1.0336] |
+| DVI | 1.0285 [0.9889, 1.0719] | 1.0319 [1.0007, 1.0569] | 1.0316 [0.9964, 1.0756] | 1.0452 [0.9907, 1.0780] | 1.0100 [0.9919, 1.0477] |
+| SQLite | 1.0160 [0.9833, 1.0566] | 1.0161 [0.9795, 1.0405] | 1.0103 [0.9723, 1.0532] | 1.0139 [0.9816, 1.0417] | 1.0166 [0.9735, 1.0684] |
+| Geometric mean | 1.0305 | 1.0424 | 1.0424 | 1.0466 | 1.0341 |
+
+DecLast helps Periodic but loses on Source and Code. Its
+natural ratio to Clang also rises from 1.0305 to 1.0424.
+None of the four changes warrants a new production rule.
