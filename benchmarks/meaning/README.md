@@ -14718,3 +14718,68 @@ more than these small effects. Retain the proof search
 for future combinations and leave the selector unchanged.
 In particular, the results do not justify extending the
 trusted set to an unmodeled multiply.
+
+## R238 Sample native time at matching function addresses
+
+Use [codec_samples.py](codec_samples.py) with the R225
+1.5.7 configuration, its seven flags and matching addresses
+for all 641 functions. Select `--ms 6000 --seed 238` and add
+`--input` for Source, Code, PDF, Periodic, DVI and SQLite in
+that order. Verify the same compressed streams across eight
+executables before sampling. [The driver](codec_samples.c)
+runs whole round trips with the same level and input size.
+Record RIP on Linux SIGPROF with requested intervals 1,000
+and 1,723 microseconds. Reverse compiler order between periods
+on a pinned CPU. The effective timer resolution on this host
+was about 4 ms for both requests.
+
+Use [codec_shares.py](codec_shares.py) with the sample
+directory, the R225 uninstrumented timing directory and
+`--order 1 5 3 0 4 2`. For each input average the share
+of samples in each function over the eight placement and
+period combinations. Multiply the Fiat shares by the R225
+matched time ratio for that input. Average contributions
+over inputs with equal weights. The totals are therefore
+arithmetic means of ratios. The deltas are percentage points
+of Clang time. Sampling error, signal delivery delay and
+variation between runs limit precision. These estimates
+guide experiments and cannot establish causal speedups.
+
+| Codec | Function | Clang | Fiat | Difference |
+| --- | --- | ---: | ---: | ---: |
+| lz4 | `all` | 100.00 | 109.99 | 9.99 |
+| lz4 | `LZ4_compress_fast_extState` | 83.86 | 92.48 | +8.62 |
+| lz4 | `LZ4_decompress_safe` | 14.17 | 15.41 | +1.24 |
+| lz4 | `<other>` | 1.96 | 2.09 | +0.13 |
+| lz4 | `LZ4_compress_default` | 0.01 | 0.02 | +0.01 |
+| zlib | `all` | 100.00 | 106.88 | 6.88 |
+| zlib | `longest_match` | 63.53 | 67.93 | +4.40 |
+| zlib | `inflate_fast` | 7.16 | 9.04 | +1.87 |
+| zlib | `adler32_z` | 2.15 | 1.30 | -0.84 |
+| zlib | `compress_block` | 4.87 | 5.46 | +0.59 |
+| zlib | `build_tree` | 1.93 | 2.37 | +0.44 |
+| zlib | `<other>` | 0.85 | 0.98 | +0.14 |
+| zstd | `all` | 100.00 | 107.89 | 7.89 |
+| zstd | `ZSTD_encodeSequences` | 8.54 | 11.25 | +2.71 |
+| zstd | `ZSTD_compressBlock_doubleFast` | 55.26 | 57.34 | +2.08 |
+| zstd | `ZSTD_compress` | 2.66 | 4.07 | +1.41 |
+| zstd | `ZSTD_decompressSequences` | 17.08 | 15.85 | -1.22 |
+| zstd | `HIST_count_parallel_wksp` | 5.99 | 6.85 | +0.85 |
+| zstd | `ZSTD_splitBlock` | 0.64 | 1.28 | +0.64 |
+
+LZ4 compression accounts for about 8.6 of 10 excess points.
+The zlib match search contributes about 4.4 points and fast
+inflation 1.9. For Zstd, sequence encoding and the double-fast
+compressor contribute 4.8 points together. The decoder offsets
+some of this. The parallel histogram contributes less than
+one point despite R229's large instruction difference.
+
+A third Zstd contributor is the compression entry point. Of
+2,687 Fiat samples there, 2,681 land immediately after one
+of three CPUID instructions. For Clang 1,895 of 1,907 land
+immediately after one of two. The middle query in the Fiat
+version has an unused aggregate result. The original IR does
+not mark this inline assembly as having side effects and gives
+it the nounwind and memory(none) attributes. Test eliminating
+that query while preserving deliberate barriers. Any cost is
+sensitive to virtualization.

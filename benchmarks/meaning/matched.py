@@ -49,7 +49,7 @@ def layout(fiat, clang, align, phase):
     return offsets, cursor + 64
 
 
-def build(root, bc, include, tool, options):
+def build(root, bc, include, tool, options, driver="benchmarks/meaning/codec.c"):
     root.mkdir(exist_ok=True, parents=True)
     link = [
         "clang",
@@ -60,7 +60,7 @@ def build(root, bc, include, tool, options):
         "-DPAIR_CODECS",
         "-DSLIDE_WINDOW",
         *["-I" + str(p) for p in include],
-        "benchmarks/meaning/codec.c",
+        driver,
     ]
     compiler = [tool, *options, "tools/llvm_covers.json", bc]
     c = root / "clang.o"

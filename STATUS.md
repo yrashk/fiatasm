@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R238 Sample native time at matching function addresses](benchmarks/meaning/README.md#r238-sample-native-time-at-matching-function-addresses)
+(#150) profiles Linux x86-64 codec execution at the four R225 placements. The 430,067 samples separate functions that spend extra time from those that simply execute more instructions.
+
 [R237 Project word operations through register boundaries](benchmarks/meaning/README.md#r237-project-word-operations-through-register-boundaries)
 (#150) uses the x64 and LLVM meanings to identify full-register results that need neither input normalization nor a separate output truncation.
 

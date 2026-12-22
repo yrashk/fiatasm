@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R238 Sample native time at matching function addresses](benchmarks/meaning/README.md#r238-sample-native-time-at-matching-function-addresses) (#150). Use independent CPU sampling to prioritize structural changes. Keep elapsed comparisons separate from instrumentation. Sample locations after serializing instructions in particular should not be interpreted as individual instruction costs.
+
 - 2026-12-22. [R237 Project word operations through register boundaries](benchmarks/meaning/README.md#r237-project-word-operations-through-register-boundaries) (#150). Require a whole-register result and arbitrary high input bits for an interchangeable word view. Keep IMUL separate because this version of the library lacks the corresponding two-register word meaning.
 
 - 2026-12-21. [R236 Move padding off backedges and repeat branch shortening](benchmarks/meaning/README.md#r236-move-padding-off-backedges-and-repeat-branch-shortening) (#150). Use executed work and paired time to decide whether a second pass justifies the compiler cost. Recomputing branch distances is only useful near the displacement limit.
