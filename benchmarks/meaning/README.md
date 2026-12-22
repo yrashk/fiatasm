@@ -14783,3 +14783,62 @@ not mark this inline assembly as having side effects and gives
 it the nounwind and memory(none) attributes. Test eliminating
 that query while preserving deliberate barriers. Any cost is
 sensitive to virtualization.
+
+## R239 Carry an invariant base plus changing offset through loop joins
+
+Run `PYTHONPATH=tools python3 benchmarks/meaning/address_views.py`.
+For a byte probe at base + index + extend(state), enumerate two
+binary operations from the x64 and LLVM meanings. The first
+combines the base with the extended state. The second combines
+that result with the index. Z3 checks entry and a symbolic join
+between a forwarded and an updated value. Of 36 ordered pairs
+for each of sign and zero extension, only add and add survive
+(costs 1 and 1). This checks the modular arithmetic. The choice
+of graph and placement comes from R231 through R233.
+
+Use a plain byte GEP to preserve the base without requiring
+the intermediate address to lie within the object. Carry the
+new value through two phis. Keep the probe in place. Delay both
+residual calculations only if each has an in-loop user outside
+the header that dominates the other remaining uses. The proof
+does not cover IR mutation, allocation or emission.
+
+Repeat R231 on the R225 module with 96 trials per placement and
+seeds starting at 240. The two integrated emitters reproduce
+R233 Both byte for byte at natural placement. One site changes.
+The affected function grows from 718 to 782 bytes.
+
+### Matched entry addresses
+
+| Input | View |
+| --- | ---: |
+| Source | 0.9735 [0.9652, 0.9864] |
+| Code | 0.9732 [0.9643, 0.9814] |
+| PDF | 0.9993 [0.9899, 1.0043] |
+| Periodic | 1.0177 [1.0080, 1.0255] |
+| DVI | 0.9754 [0.9681, 0.9790] |
+| SQLite | 0.9710 [0.9657, 0.9776] |
+| Geometric mean | 0.9849 |
+
+### Natural placement against Clang
+
+| Input | Control | View |
+| --- | ---: | ---: |
+| Source | 1.0353 [1.0025, 1.0489] | 0.9977 [0.9822, 1.0209] |
+| Code | 1.0603 [1.0457, 1.0775] | 1.0319 [1.0025, 1.0439] |
+| PDF | 1.1298 [1.1148, 1.1497] | 1.1238 [1.1073, 1.1392] |
+| Periodic | 0.9718 [0.9385, 0.9820] | 0.9743 [0.9484, 0.9941] |
+| DVI | 1.0525 [1.0442, 1.0642] | 1.0377 [1.0242, 1.0534] |
+| SQLite | 1.0413 [1.0259, 1.0529] | 1.0034 [0.9928, 1.0144] |
+| Geometric mean | 1.0475 | 1.0271 |
+
+The ratios at matched placements compare with unmodified Fiat.
+Four inputs favor carrying the address. Periodic takes 1.8%
+longer. The natural Clang comparison includes layout effects.
+
+With 64 shuffled pairs (seed 239), the build time ratio against
+the frozen R223 placement compiler is 1.0029 [0.9703, 1.0194].
+Each build must reproduce its expected object. The new QEMU
+test checks 43,520 results per mode against Clang, including
+volatile probes, two updates, a varying base and an extra early
+use. The development build also passed those cases on LLVM 18.

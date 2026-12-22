@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R239 Carry an invariant base plus changing offset through loop joins](benchmarks/meaning/README.md#r239-carry-an-invariant-base-plus-changing-offset-through-loop-joins) (#150). Keep the R233 combination under the existing optional modes. Two trials favor it on average. Periodic regresses and the new state costs a register. Check for the same tradeoff on fresh inputs.
+
 - 2026-12-22. [R238 Sample native time at matching function addresses](benchmarks/meaning/README.md#r238-sample-native-time-at-matching-function-addresses) (#150). Use independent CPU sampling to prioritize structural changes. Keep elapsed comparisons separate from instrumentation. Sample locations after serializing instructions in particular should not be interpreted as individual instruction costs.
 
 - 2026-12-22. [R237 Project word operations through register boundaries](benchmarks/meaning/README.md#r237-project-word-operations-through-register-boundaries) (#150). Require a whole-register result and arbitrary high input bits for an interchangeable word view. Keep IMUL separate because this version of the library lacks the corresponding two-register word meaning.

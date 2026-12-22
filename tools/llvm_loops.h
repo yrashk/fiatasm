@@ -748,6 +748,112 @@ struct LoopRewrites {
     }
   }
 
+  // A common loop exit test probes [base + index + extend(state)].
+  // When all but one latch input forward state, carry base + extend(state)
+  // through them. Keep the first probe independent of the delayed addresses.
+  unsigned addressViews = 0;
+  bool useViews = false;
+
+  // Return a unique dominating use outside the header. Do not move a
+  // computation to a phi or across the loop boundary.
+  static Instruction *lateAddressUse(Loop &loop, DominatorTree &dom,
+                                     Value *address, Instruction *skip) {
+    if (address->hasNUsesOrMore(16))
+      return nullptr;
+    for (auto *user : address->users()) {
+      auto *dst = dyn_cast<Instruction>(user);
+      if (!dst || dst == skip || isa<PHINode>(dst) || dst->isEHPad() ||
+          dst->getParent() == loop.getHeader() || !loop.contains(dst))
+        continue;
+      if (llvm::all_of(address->uses(), [&](Use &use) {
+            return use.getUser() == skip || use.getUser() == dst ||
+                   dom.dominates(dst, use);
+          }))
+        return dst;
+    }
+    return nullptr;
+  }
+
+  void carryAddress(Loop &loop, BasicBlock *pre, BasicBlock *latch,
+                    DominatorTree &dom) {
+    auto *header = loop.getHeader();
+    if (!latch || latch == header || dl.getIndexSizeInBits(0) != 64 ||
+        dl.getPointerSizeInBits(0) != 64 ||
+        StringRef(pre->getTerminator()->getOpcodeName()) != "br")
+      return;
+    for (auto &i : *header) {
+      auto *ext = dyn_cast<CastInst>(&i);
+      if (!ext || !isa<SExtInst, ZExtInst>(ext) || !ext->hasOneUse() ||
+          !ext->getType()->isIntegerTy(64) ||
+          !ext->getOperand(0)->getType()->isIntegerTy(32))
+        continue;
+      auto *state = dyn_cast<PHINode>(ext->getOperand(0));
+      if (!state || state->getParent() != header || state->getNumIncomingValues() != 2)
+        continue;
+      auto *next = dyn_cast<PHINode>(state->getIncomingValueForBlock(latch));
+      if (!next || next->getParent() != latch || next->getNumIncomingValues() < 2 ||
+          next->getNumIncomingValues() > 16)
+        continue;
+      unsigned changes = 0;
+      for (unsigned j = 0; j < next->getNumIncomingValues(); ++j)
+        if (next->getIncomingValue(j) != state)
+          ++changes;
+      if (changes != 1 || !llvm::all_of(predecessors(latch), [&](BasicBlock *bb) {
+            return loop.contains(bb) &&
+                   StringRef(bb->getTerminator()->getOpcodeName()) == "br";
+          }))
+        continue;
+      auto byteGep = [&](GetElementPtrInst *p) {
+        return p && p->getParent() == header && p->getNumIndices() == 1 &&
+               p->getType()->isPointerTy() && p->getAddressSpace() == 0 &&
+               p->getSourceElementType()->isIntegerTy(8) &&
+               p->getOperand(1)->getType()->isIntegerTy(64);
+      };
+      auto *outer = dyn_cast<GetElementPtrInst>(*ext->user_begin());
+      if (!byteGep(outer))
+        continue;
+      auto *inner = dyn_cast<GetElementPtrInst>(outer->getPointerOperand());
+      if (!byteGep(inner) || !loop.isLoopInvariant(inner->getPointerOperand()))
+        continue;
+      auto *probe = dyn_cast_or_null<LoadInst>(outer->getNextNode());
+      if (!probe || !probe->isSimple() || probe->getPointerOperand() != outer)
+        continue;
+      auto *useOuter = lateAddressUse(loop, dom, outer, probe);
+      auto *useInner = lateAddressUse(loop, dom, inner, outer);
+      if (!useOuter || !useInner)
+        continue;
+
+      // Plain byte GEPs permit intermediate pointers outside the object.
+      // The final address has the original base and the same 64-bit sum.
+      auto derive = [&](BasicBlock *bb, Value *value) {
+        IRBuilder<NoFolder> b(bb->getTerminator());
+        auto *index = b.CreateCast(ext->getOpcode(), value, ext->getType());
+        return b.CreateGEP(b.getInt8Ty(), inner->getPointerOperand(), index);
+      };
+      auto *here = IRBuilder<NoFolder>(state).CreatePHI(outer->getType(), 2);
+      auto *back = IRBuilder<NoFolder>(next).CreatePHI(
+          outer->getType(), next->getNumIncomingValues());
+      here->addIncoming(derive(pre, state->getIncomingValueForBlock(pre)), pre);
+      here->addIncoming(back, latch);
+      for (unsigned j = 0; j < next->getNumIncomingValues(); ++j) {
+        auto *pred = next->getIncomingBlock(j);
+        auto *v = next->getIncomingValue(j);
+        back->addIncoming(v == state ? here : derive(pred, v), pred);
+      }
+      auto address = [&](Instruction *before) {
+        IRBuilder<NoFolder> b(before);
+        return b.CreateGEP(b.getInt8Ty(), here, inner->getOperand(1));
+      };
+      probe->setOperand(0, address(outer));
+      outer->replaceAllUsesWith(address(useOuter));
+      outer->eraseFromParent();
+      inner->moveBefore(*useInner->getParent(), useInner->getIterator());
+      ext->eraseFromParent();
+      ++addressViews;
+      return;
+    }
+  }
+
   template <class Finish>
   void optimize(Function &f, unsigned regs, bool pairSchedule, bool collect, Finish finish) {
     ++functionIndex;
@@ -773,6 +879,8 @@ struct LoopRewrites {
       if (!pre)
         continue;
       auto *latch = loop->getLoopLatch();
+      if (useViews)
+        carryAddress(*loop, pre, latch, dt);
       if (useCarry && latch && loop->isInnermost())
         carry(*loop, pre, latch);
       bool clean = true;

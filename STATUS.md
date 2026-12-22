@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R239 Carry an invariant base plus changing offset through loop joins](benchmarks/meaning/README.md#r239-carry-an-invariant-base-plus-changing-offset-through-loop-joins)
+(#150) reduces matched zlib time by 1.5% in a repeat trial. The x64 loop emitter now carries the address when both loop spills and bitstream selection are enabled.
+
 [R238 Sample native time at matching function addresses](benchmarks/meaning/README.md#r238-sample-native-time-at-matching-function-addresses)
 (#150) profiles Linux x86-64 codec execution at the four R225 placements. The 430,067 samples separate functions that spend extra time from those that simply execute more instructions.
 

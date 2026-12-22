@@ -392,6 +392,18 @@ Only scheduled uses after emission of the definition see the register.
 Calls, phi edges and later uses still read the canonical home.
 The `prefix reads` counter counts operand substitutions.
 
+With `--loop-spills --bitstream` the x86-64 emitter can also carry
+a byte address across a loop. For an address of the form
+`base + index + extend(state)`, a header probe can read through
+`(base + extend(state)) + index`. Only the entry and one changing
+latch input need to compute the parenthesized address. Other
+inputs reuse it. The base must be loop invariant. The remaining
+address calculations must each have a dominating use outside
+the header where the compiler can place them. This transformation
+does not speculate loads. It supports sign and zero extension
+from i32 and uses no additional CPU features. The log reports
+`carried addresses`. The alternative SSA representation mode skips it.
+
 When combined with `--bitstream`, the allocator also considers
 RAX, RDI and RSI for a spilled scalar defined and consumed within
 one loop block. It allows a distance of up to 80 positions from the first read

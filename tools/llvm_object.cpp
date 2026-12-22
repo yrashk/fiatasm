@@ -6961,6 +6961,7 @@ int main(int argc, char **argv) try {
     e.pageReads = pageReads;
     e.useRepresentations = !noOperands;
     e.useSSA = ssaReps || noCompat;
+    e.loops.useViews = e.loopSpills && e.bitMode == 4 && !e.useSSA;
     e.useEmission = !(e.useSSA || noEmission || noDemand);
     e.useCompat = !noCompat;
     e.useDemand = !noDemand;
@@ -7083,7 +7084,7 @@ int main(int argc, char **argv) try {
         << " first differences, " << e.vectorSpills << " vector homes, "
         << e.bitShifts << " bit shifts, " << e.bitMasks << " bit fields, "
         << e.unaryCounts << " unary counts, " << e.bitTables << " bit tables, " << e.bitPairs << " bit pairs, " << e.bitHomes << " bit homes, "
-        << e.countSelected << " direct counts, " << e.scanCount << " scans, " << e.blockCount << " SIMD blocks, " << e.regionCount << " SIMD regions, " << e.packedCopies << " packed copies, " << e.packedCount << " packed stores, " << e.maskCount << " SIMD masks, " << e.reusedBroadcasts << " reused broadcasts, "
+        << e.loops.addressViews << " carried addresses, " << e.countSelected << " direct counts, " << e.scanCount << " scans, " << e.blockCount << " SIMD blocks, " << e.regionCount << " SIMD regions, " << e.packedCopies << " packed copies, " << e.packedCount << " packed stores, " << e.maskCount << " SIMD masks, " << e.reusedBroadcasts << " reused broadcasts, "
         << e.inherited.size() << " inherited bounds, " << e.rebuilt
         << " rebuilt addresses, " << e.splits << " resident splits, "
         << e.residentUses << " resident uses, " << e.chains << " chains, "
