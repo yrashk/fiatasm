@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R255 Separate loop alignment from invariant residency](benchmarks/meaning/README.md#r255-separate-loop-alignment-from-invariant-residency) (#150). Keep the existing alignment and register policy. Removing the stack operand still requires six entry paths and the timing intervals mostly overlap no change.
+
 - 2026-12-22. [R254 Repeat the two-iteration cycle on Silesia](benchmarks/meaning/README.md#r254-repeat-the-two-iteration-cycle-on-silesia) (#150). Prepare a guarded implementation of Adjacent for differential testing. The gain remains around 1.6% after removing x-ray. The xml regression and larger loop body warrant more validation before deployment.
 
 - 2026-12-22. [R253 Separate scaled addresses for two consumers of a table entry](benchmarks/meaning/README.md#r253-separate-scaled-addresses-for-two-consumers-of-a-table-entry) (#150). Repeat Low in isolation. The unchanged LZ4 code also appears faster, so the observed zlib difference overstates the evidence for the transformation.

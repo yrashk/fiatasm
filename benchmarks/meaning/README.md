@@ -15690,3 +15690,46 @@ matched mean from 0.9626 to about 0.9842. Include x-ray in
 the primary estimate. Natural time against Clang moves from
 1.0700 to 1.0415. This is the second input set where the
 largest gain comes from a single file.
+
+## R255 Separate loop alignment from invariant residency
+
+Repeat the R241 test on the R245 compiler. Cross Cache (load
+the invariant into RAX on external edges of the header and
+latch pair) with three choices for the one eligible cycle in
+`longest_match`. Control and Cache align the header. Align and
+Both move the alignment to the latch. Skip and SkipCache omit
+it for this header. Both and SkipCache also reserve RAX.
+
+Use the six R225 inputs, 64 trials per placement and seeds
+starting at 256. Verify the three streams and 9,000 Zstd frames
+across the six variants. Time zlib alone. Ratios below one
+favor the column. Brackets show paired 95% bootstrap intervals.
+
+### Matched entry addresses
+
+| Input | Cache | Align | Both | Skip | SkipCache |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Source | 0.9776 [0.9598, 0.9934] | 1.0001 [0.9833, 1.0243] | 0.9797 [0.9573, 1.0008] | 0.9836 [0.9638, 0.9995] | 0.9940 [0.9753, 1.0173] |
+| Code | 0.9912 [0.9715, 1.0052] | 0.9983 [0.9788, 1.0130] | 0.9980 [0.9761, 1.0095] | 0.9978 [0.9786, 1.0153] | 0.9850 [0.9684, 1.0081] |
+| PDF | 1.0122 [0.9962, 1.0263] | 1.0045 [0.9918, 1.0196] | 1.0032 [0.9938, 1.0139] | 0.9953 [0.9857, 1.0172] | 0.9993 [0.9854, 1.0254] |
+| Periodic | 0.9974 [0.9843, 1.0128] | 0.9865 [0.9758, 1.0048] | 1.0022 [0.9887, 1.0173] | 1.0031 [0.9870, 1.0135] | 1.0126 [0.9915, 1.0209] |
+| DVI | 1.0029 [0.9894, 1.0142] | 1.0130 [1.0044, 1.0310] | 0.9956 [0.9839, 1.0043] | 1.0025 [0.9919, 1.0221] | 1.0006 [0.9884, 1.0160] |
+| SQLite | 0.9886 [0.9736, 1.0039] | 1.0077 [0.9938, 1.0251] | 0.9927 [0.9812, 1.0031] | 0.9918 [0.9784, 1.0088] | 0.9927 [0.9777, 1.0080] |
+| Geometric mean | 0.9949 | 1.0016 | 0.9952 | 0.9957 | 0.9973 |
+
+### Natural placement against Clang
+
+| Input | Control | Cache | Align | Both | Skip | SkipCache |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Source | 1.0111 [0.9836, 1.0432] | 1.0178 [0.9871, 1.0482] | 1.0326 [0.9916, 1.0695] | 0.9744 [0.9533, 1.0051] | 1.0075 [0.9685, 1.0376] | 1.0247 [0.9742, 1.0845] |
+| Code | 1.0307 [1.0003, 1.0763] | 0.9972 [0.9823, 1.0270] | 1.0344 [0.9859, 1.0789] | 1.0255 [0.9889, 1.0653] | 1.0105 [0.9895, 1.0624] | 1.0357 [1.0147, 1.0747] |
+| PDF | 1.1238 [1.0749, 1.1535] | 1.1150 [1.0850, 1.1515] | 1.1329 [1.1022, 1.1587] | 1.1222 [1.0975, 1.1502] | 1.1150 [1.0684, 1.1431] | 1.1519 [1.1008, 1.1649] |
+| Periodic | 1.0045 [0.9804, 1.0273] | 0.9921 [0.9619, 1.0212] | 0.9819 [0.9699, 1.0155] | 0.9820 [0.9624, 1.0101] | 0.9841 [0.9744, 1.0007] | 1.0015 [0.9678, 1.0226] |
+| DVI | 0.9992 [0.9698, 1.0528] | 1.0222 [0.9867, 1.0485] | 1.0026 [0.9770, 1.0518] | 1.0178 [0.9759, 1.0397] | 0.9948 [0.9739, 1.0065] | 1.0299 [0.9826, 1.0483] |
+| SQLite | 1.0101 [0.9754, 1.0586] | 1.0279 [1.0049, 1.0467] | 1.0256 [0.9919, 1.0564] | 1.0320 [1.0076, 1.0618] | 1.0159 [0.9758, 1.0365] | 1.0048 [0.9887, 1.0384] |
+| Geometric mean | 1.0290 | 1.0279 | 1.0340 | 1.0245 | 1.0204 | 1.0402 |
+
+Cache helps on Source, as does Skip with the ordinary stack
+operand. No other matched interval favors a change. Moving
+alignment to the latch costs time on DVI. Even the ranking of
+SkipCache changes between natural and matched placement.
