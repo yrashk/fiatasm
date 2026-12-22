@@ -16478,3 +16478,62 @@ Delaying the second read until the comparison removes a spill
 and reload. Folding it into the comparison also saves a load
 instruction. The reductions in executed work do not yield a
 clear timing improvement.
+
+## R269 Move a product and a shift across the loop backedge
+
+Start with the R268 comparison build. Find a loop header
+that receives a 64-bit read from the preheader and another
+from the loop. Its sole consumer truncates, multiplies by a
+constant and shifts right by an invariant amount. The read
+inside the loop has another consumer. One chain qualifies,
+in `ZSTD_compressBlock_doubleFast`.
+
+Carry a 32-bit product (Mul) or its shifted result (Shift).
+Compute the initial value before the preheader terminator.
+Compute the next value immediately after the read (Read),
+at the end of its block (End), or before the backedge
+(Latch). Read and End can execute arithmetic on iterations
+that exit. The new values feed only the header. Keep the
+other use of the full read intact.
+
+Verify the resulting IR and compare 10,500 frames. Check
+all three streams and use 64 trials per placement for Zstd,
+seeds starting at 270. Count changes from six round trips.
+
+| Variant | Instructions | Stack operands | Copies | LEAs | Jumps | Executed bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| ReadMul | +756,829 | +551,595 | +102,617 | 0 | 0 | +5,354,221 |
+| ReadShift | +512,996 | 0 | +54,833 | 0 | +32,132 | +2,307,575 |
+| EndMul | +756,829 | +551,595 | +102,617 | 0 | 0 | +5,354,221 |
+| EndShift | +771,310 | +516,628 | +54,833 | 0 | +32,132 | +4,115,773 |
+| LatchMul | +13,095 | +307,838 | -414,006 | 0 | 0 | +468,882 |
+| LatchShift | +669,725 | +307,838 | +382,654 | 0 | +32,129 | +1,616,851 |
+
+### Matched entry addresses
+
+| Input | ReadMul | ReadShift | EndMul | EndShift | LatchMul | LatchShift |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Source | 1.0047 [0.9934, 1.0135] | 1.0007 [0.9905, 1.0107] | 0.9979 [0.9894, 1.0076] | 1.0234 [1.0177, 1.0305] | 1.0092 [1.0014, 1.0176] | 1.0161 [1.0053, 1.0240] |
+| Code | 0.9987 [0.9920, 1.0045] | 1.0020 [0.9941, 1.0111] | 1.0012 [0.9962, 1.0083] | 1.0187 [1.0112, 1.0242] | 1.0112 [1.0028, 1.0168] | 0.9989 [0.9931, 1.0077] |
+| PDF | 0.9990 [0.9831, 1.0095] | 1.0157 [1.0065, 1.0345] | 0.9967 [0.9845, 1.0087] | 1.0471 [1.0357, 1.0568] | 1.0268 [1.0040, 1.0391] | 1.0183 [1.0011, 1.0305] |
+| Periodic | 1.0068 [0.9927, 1.0224] | 0.9977 [0.9871, 1.0094] | 1.0065 [0.9913, 1.0209] | 0.9973 [0.9801, 1.0140] | 1.0040 [0.9832, 1.0181] | 1.0020 [0.9908, 1.0174] |
+| DVI | 1.0016 [0.9916, 1.0099] | 1.0081 [0.9985, 1.0162] | 0.9948 [0.9894, 1.0034] | 1.0259 [1.0185, 1.0343] | 1.0069 [1.0000, 1.0155] | 1.0094 [0.9996, 1.0192] |
+| SQLite | 0.9989 [0.9897, 1.0076] | 1.0042 [0.9979, 1.0128] | 1.0004 [0.9919, 1.0116] | 1.0275 [1.0217, 1.0361] | 1.0127 [1.0042, 1.0223] | 1.0108 [1.0006, 1.0185] |
+| Geometric mean | 1.0016 | 1.0047 | 0.9996 | 1.0232 | 1.0118 | 1.0092 |
+
+### Natural placement against Clang
+
+| Input | Control | ReadMul | ReadShift | EndMul | EndShift | LatchMul | LatchShift |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Source | 1.0844 [1.0660, 1.0962] | 1.0895 [1.0692, 1.1112] | 1.0775 [1.0539, 1.0924] | 1.0661 [1.0578, 1.0804] | 1.1018 [1.0786, 1.1210] | 1.0703 [1.0580, 1.0825] | 1.0721 [1.0566, 1.0910] |
+| Code | 1.1081 [1.0821, 1.1239] | 1.1043 [1.0882, 1.1297] | 1.1280 [1.1084, 1.1421] | 1.1086 [1.0973, 1.1280] | 1.1099 [1.0993, 1.1272] | 1.0979 [1.0832, 1.1196] | 1.0945 [1.0777, 1.1259] |
+| PDF | 1.0727 [1.0425, 1.0962] | 1.0568 [1.0278, 1.0856] | 1.0893 [1.0407, 1.1171] | 1.0683 [1.0205, 1.1006] | 1.0918 [1.0441, 1.1177] | 1.0757 [1.0482, 1.1170] | 1.0555 [1.0250, 1.0829] |
+| Periodic | 1.1351 [1.0901, 1.1628] | 1.0882 [1.0653, 1.1265] | 1.1167 [1.0892, 1.1329] | 1.1170 [1.0891, 1.1551] | 1.1210 [1.0836, 1.1644] | 1.1185 [1.0917, 1.1329] | 1.1314 [1.0835, 1.1505] |
+| DVI | 1.0993 [1.0777, 1.1174] | 1.0894 [1.0756, 1.1100] | 1.0875 [1.0701, 1.1035] | 1.0846 [1.0741, 1.1036] | 1.1060 [1.0896, 1.1385] | 1.0923 [1.0743, 1.1271] | 1.1099 [1.0907, 1.1255] |
+| SQLite | 1.0683 [1.0551, 1.0834] | 1.0605 [1.0494, 1.0716] | 1.0523 [1.0442, 1.0964] | 1.0632 [1.0523, 1.0799] | 1.0980 [1.0671, 1.1133] | 1.0795 [1.0566, 1.0971] | 1.0667 [1.0456, 1.0814] |
+| Geometric mean | 1.0944 | 1.0813 | 1.0916 | 1.0844 | 1.1047 | 1.0889 | 1.0880 |
+
+ReadMul and EndMul have equal dynamic counts but different
+objects. Moving the shift to the end of the read block adds
+516,628 stack operands relative to ReadShift. No placement
+produces a useful gain at matched entry addresses.

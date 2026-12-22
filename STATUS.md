@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R269 Move a product and a shift across the loop backedge](benchmarks/meaning/README.md#r269-move-a-product-and-a-shift-across-the-loop-backedge)
+(#150) tests six ways to carry a derived value. The best matched Zstd mean is 0.9996 times Control and the slowest is 1.0232.
+
 [R268 Repeat narrow reads at a successor comparison](benchmarks/meaning/README.md#r268-repeat-narrow-reads-at-a-successor-comparison)
 (#150) cuts 438,728 stack operands in the late read experiment. None of the 24 matched Zstd intervals excludes one.
 
