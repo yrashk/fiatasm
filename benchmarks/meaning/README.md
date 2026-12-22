@@ -15961,3 +15961,60 @@ comparison.
 Periodic regresses for Pair and SQLite for Quad. The PDF
 intervals exclude one for all three. The apparent advantage
 of Quad at natural placement does not survive matching.
+
+## R260 Schedule the inputs of related variable shifts
+
+Use the seven R245 switches. Before bitstream selection, split
+loop blocks of up to 320 instructions at stores, non-simple
+loads, division, control flow and calls other than the BMI low
+field intrinsic. In each straight-line window containing at
+least two variable logical right shifts, walk the operands
+of their counts. Require at least six distinct instructions
+in the combined graph.
+
+Late visits the window backwards and moves byte loads,
+extensions and addresses to the first user when all users
+are in the window. Early moves count dependencies to the
+front in original order. Both applies Early and delays the
+remaining inputs. This test must run before bitstream marking
+because the markers replace the shift instructions.
+
+Late moves 18 instructions across two windows. Early moves 778
+across 28. Both moves five more but produces the Early object
+byte for byte. Check 6,000 Zstd frames and compare streams.
+Time the three distinct objects on the six R225 inputs with
+64 trials per placement, seeds starting at 261.
+
+| Policy | Function bytes | Executed instructions | Stack operand delta | Copy delta | LEA delta |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Control | 855,230 | 79,623,376 | 0 | 0 | 0 |
+| Late | 855,230 | 79,623,376 | 0 | 0 | 0 |
+| Early | 857,302 | 82,289,577 | +2,886,638 | +294,476 | −263,689 |
+
+### Matched entry addresses
+
+| Input | Late | Early |
+| --- | ---: | ---: |
+| Source | 0.9998 [0.9936, 1.0063] | 1.0142 [1.0085, 1.0211] |
+| Code | 1.0032 [0.9969, 1.0110] | 1.0206 [1.0139, 1.0272] |
+| PDF | 0.9992 [0.9889, 1.0131] | 1.0056 [0.9904, 1.0144] |
+| Periodic | 1.0034 [0.9889, 1.0144] | 1.0354 [1.0188, 1.0508] |
+| DVI | 0.9972 [0.9917, 1.0044] | 1.0119 [1.0065, 1.0165] |
+| SQLite | 0.9952 [0.9863, 1.0077] | 1.0170 [1.0034, 1.0247] |
+| Geometric mean | 0.9996 | 1.0174 |
+
+### Natural placement against Clang
+
+| Input | Control | Late | Early |
+| --- | ---: | ---: | ---: |
+| Source | 1.0668 [1.0522, 1.0738] | 1.0506 [1.0425, 1.0680] | 1.0962 [1.0788, 1.1042] |
+| Code | 1.1047 [1.0851, 1.1107] | 1.0995 [1.0828, 1.1166] | 1.1123 [1.0914, 1.1321] |
+| PDF | 1.0606 [1.0437, 1.0844] | 1.0667 [1.0182, 1.0901] | 1.0820 [1.0518, 1.1173] |
+| Periodic | 1.0693 [1.0390, 1.0970] | 1.0851 [1.0542, 1.1015] | 1.0878 [1.0601, 1.1154] |
+| DVI | 1.0714 [1.0493, 1.0855] | 1.0703 [1.0545, 1.0982] | 1.0938 [1.0782, 1.1127] |
+| SQLite | 1.0501 [1.0304, 1.0792] | 1.0510 [1.0370, 1.0775] | 1.0671 [1.0524, 1.1044] |
+| Geometric mean | 1.0704 | 1.0704 | 1.0898 |
+
+With Early, the encoder alone adds 1,324,642 stack operands.
+Five of six matched intervals show a slowdown. All six Late
+intervals include one.

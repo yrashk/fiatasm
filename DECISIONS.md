@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R260 Schedule the inputs of related variable shifts](benchmarks/meaning/README.md#r260-schedule-the-inputs-of-related-variable-shifts) (#150). Keep the current order. Lifting an entire count graph brings its inputs closer together but leaves partial results live across other graphs.
+
 - 2026-12-22. [R259 Compare two, three and four loop visits](benchmarks/meaning/README.md#r259-compare-two-three-and-four-loop-visits) (#150). Keep the two-visit limit. Four visits give a better natural mean than two but cost more code and miss the matched result.
 
 - 2026-12-22. [R258 Pair two loop visits while preserving early exits](benchmarks/meaning/README.md#r258-pair-two-loop-visits-while-preserving-early-exits) (#150). Keep cycle pairing opt-in. It improves the six opening inputs and both Silesia samples, but the xml regression repeats and the five affected functions grow by 1,734 bytes in total.

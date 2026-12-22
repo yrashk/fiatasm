@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R260 Schedule the inputs of related variable shifts](benchmarks/meaning/README.md#r260-schedule-the-inputs-of-related-variable-shifts)
+(#150) finds that moving shift counts early increases stack traffic by 2.89 million operands and slows Zstd by 1.74%. Delaying byte inputs has little effect.
+
 [R259 Compare two, three and four loop visits](benchmarks/meaning/README.md#r259-compare-two-three-and-four-loop-visits)
 (#150) finds two visits give the best matched mean of the three lengths. All three improve PDF and make little difference on the other five inputs.
 
