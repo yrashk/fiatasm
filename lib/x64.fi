@@ -677,6 +677,81 @@ rule mov4 [b:reg + o], s:reg
     x.rm 0x40, 0x89, s, b, o
 end
 means store(4, b + o, s)
+@says "Byte stores and updates. Latencies from llvm-mca 23, Skylake, displacement 8 off RBX."
+@from "Intel SDM vol 2B, MOV: C6 /0 ib"
+@property edge_memory_mov1_imm
+@operand disp in -2147483648, -129, -128, 0, 127, 128, 2147483647
+@operand val in -128, -1, 0, 1, 127, 128, 255
+@given rax
+@memory rcx disp
+@when mov1 [rcx + disp], val
+@ensure rax == old(rax)
+@ensure mem1 == (old(mem1) & -256) | (val & 255)
+@ensure rcx == old(rcx)
+@cost 1
+rule mov1 [b:reg + o], v
+    x.require_imm o
+    x.require_imm v
+    assert fits(8, v) | ((v >= 0) & (v <= 255)), "expected a byte"
+    x.rm 0x40, 0xC6, 0, b, o
+    emit 1, v
+end
+means store(1, b + o, v)
+@from "Intel SDM vol 2A, ADD: 80 /0 ib"
+@property edge_memory_add1_imm
+@operand disp in -2147483648, -129, -128, 0, 127, 128, 2147483647
+@operand val in -128, -1, 0, 1, 127, 128, 255
+@given rax
+@memory rcx disp
+@when add1 [rcx + disp], val
+@ensure rax == old(rax)
+@ensure mem1 == (old(mem1) & -256) | ((old(mem1) + val) & 255)
+@ensure rcx == old(rcx)
+@cost 7 uops=3
+rule add1 [b:reg + o], v
+    x.require_imm o
+    x.require_imm v
+    assert fits(8, v) | ((v >= 0) & (v <= 255)), "expected a byte"
+    x.rm 0x40, 0x80, 0, b, o
+    emit 1, v
+end
+means
+    a = load(1, b + o)
+    k = v & 255
+    r = (a + k) & 255
+    cf = ult(r, a)
+    of = lshr((a ^ r) & (k ^ r), 7) & 1
+    af = lshr(a ^ k ^ r, 4) & 1
+    sf = lshr(r, 7)
+    zf = r == 0
+    pf = (cpop(r) & 1) == 0
+    store(1, b + o, r)
+end
+@from "Intel SDM vol 2A, ADD: REX 00 /r"
+@property edge_memory_add_reg8
+@operand disp in -2147483648, -129, -128, 0, 127, 128, 2147483647
+@given rax
+@memory rcx disp
+@when add [rcx + disp], al
+@ensure mem1 == (old(mem1) & -256) | ((old(mem1) + old(rax)) & 255)
+@ensure rax == old(rax)
+@ensure rcx == old(rcx)
+@cost 7 uops=3
+rule add [b:reg + o], s:reg8
+    x.require_imm o
+    x.rm 0x40, 0, s, b, o
+end
+means
+    a = load(1, b + o)
+    r = (a + s) & 255
+    cf = ult(r, a)
+    of = lshr((a ^ r) & (s ^ r), 7) & 1
+    af = lshr(a ^ s ^ r, 4) & 1
+    sf = lshr(r, 7)
+    zf = r == 0
+    pf = (cpop(r) & 1) == 0
+    store(1, b + o, r)
+end
 @says "8-bit store of low byte of s (REX prefix 0x40 ensures uniform SIL/DIL/SPL/BPL)"
 @from "Intel SDM vol 2B, MOV: REX 88 /r"
 @property memory_mov1_8_store

@@ -278,6 +278,7 @@ def extract_x64():
         'internal_rules': [],
         'pseudo_rules': [],
         'mnemonic_aliases': {
+            'add1': ['add'],
             'mov1': ['mov'],
             'mov4': ['mov'],
             'movzx1': ['movzx'],

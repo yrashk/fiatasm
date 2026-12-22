@@ -16,6 +16,9 @@
   "internal_rules": [],
   "pseudo_rules": [],
   "mnemonic_aliases": {
+    "add1": [
+      "add"
+    ],
     "mov1": [
       "mov"
     ],

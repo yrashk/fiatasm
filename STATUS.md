@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R276 Derive byte stores and updates from x64 meanings](benchmarks/meaning/README.md#r276-derive-byte-stores-and-updates-from-x64-meanings)
+(#150) adds three memory destination forms and a solver search for byte updates. All 186 query comparisons agree across five ports and the reference.
+
 [R275 Measure byte memory updates within one block](benchmarks/meaning/README.md#r275-measure-byte-memory-updates-within-one-block)
 (#150) cuts 368,766 LZ4 instructions by using the low byte of an existing register. The matched mean falls by 0.44%.
 

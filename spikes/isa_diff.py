@@ -11,7 +11,7 @@ def disasm_raw(arch, data, vma=0x400000):
         p = os.path.join(d, 'raw.bin')
         open(p, 'wb').write(data)
         if arch == 'x64':
-            cmd = ['objdump', '-D', '-b', 'binary', '-m', 'i386:x86-64', '-M', 'intel', f'--adjust-vma={vma}', p]
+            cmd = ['objdump', '-w', '-D', '-b', 'binary', '-m', 'i386:x86-64', '-M', 'intel', f'--adjust-vma={vma}', p]
         else:
             cmd = ['aarch64-linux-gnu-objdump', '-D', '-b', 'binary', '-m', 'aarch64', f'--adjust-vma={vma}', p]
         out = subprocess.check_output(cmd, text=True)
@@ -64,6 +64,31 @@ def norm(arch, s):
 
 # ---- x86-64 test pairs: (fiat_stmt, gas_intel_stmt) ----
 X64_PAIRS = [
+    # Byte memory destinations
+    ('add [r13 + 0], dil', 'add BYTE PTR [r13 + 0], dil'),
+    ('mov1 [r13 + 0], 255', 'mov BYTE PTR [r13 + 0], 255'),
+    ('add1 [r13 + 0], 255', 'add BYTE PTR [r13 + 0], 255'),
+    ('add [r12 + 1], al', 'add BYTE PTR [r12 + 1], al'),
+    ('mov1 [r12 + 1], 0', 'mov BYTE PTR [r12 + 1], 0'),
+    ('add1 [r12 + 1], 0', 'add BYTE PTR [r12 + 1], 0'),
+    ('add [rsp + 127], sil', 'add BYTE PTR [rsp + 127], sil'),
+    ('mov1 [rsp + 127], 128', 'mov BYTE PTR [rsp + 127], 128'),
+    ('add1 [rsp + 127], 128', 'add BYTE PTR [rsp + 127], 128'),
+    ('add [r9 + -128], r8b', 'add BYTE PTR [r9 + -128], r8b'),
+    ('mov1 [r9 + -128], 1', 'mov BYTE PTR [r9 + -128], 1'),
+    ('add1 [r9 + -128], 1', 'add BYTE PTR [r9 + -128], 1'),
+    ('add [r10 + -129], r12b', 'add BYTE PTR [r10 + -129], r12b'),
+    ('mov1 [r10 + -129], -1', 'mov BYTE PTR [r10 + -129], -1'),
+    ('add1 [r10 + -129], -1', 'add BYTE PTR [r10 + -129], -1'),
+    ('add [rbp + 128], r9b', 'add BYTE PTR [rbp + 128], r9b'),
+    ('mov1 [rbp + 128], 127', 'mov BYTE PTR [rbp + 128], 127'),
+    ('add1 [rbp + 128], 127', 'add BYTE PTR [rbp + 128], 127'),
+    ('add [r15 + -2147483648], cl', 'add BYTE PTR [r15 + -2147483648], cl'),
+    ('mov1 [r15 + -2147483648], -128', 'mov BYTE PTR [r15 + -2147483648], -128'),
+    ('add1 [r15 + -2147483648], -128', 'add BYTE PTR [r15 + -2147483648], -128'),
+    ('add [r14 + 2147483647], dl', 'add BYTE PTR [r14 + 2147483647], dl'),
+    ('mov1 [r14 + 2147483647], 37', 'mov BYTE PTR [r14 + 2147483647], 37'),
+    ('add1 [r14 + 2147483647], 37', 'add BYTE PTR [r14 + 2147483647], 37'),
     # 32 / 16 / 8-bit moves
     ('mov eax, r8d', 'mov eax, r8d'),
     ('mov r12d, 0x12345678', 'mov r12d, 0x12345678'),
@@ -287,6 +312,15 @@ A64_PAIRS = [
 ]
 
 X64_BAD = [
+    'add [rdx + 1], ax',
+    'add [eax + 1], dl',
+    'add [rcx + rdx], dl',
+    'add1 [rbp + 8], rdx',
+    'add1 [rbp + 8], 256',
+    'add1 [rbp + 8], -129',
+    'mov1 [rbp + 8], edx',
+    'mov1 [rbp + 8], 256',
+    'mov1 [rbp + 8], -129',
     'movzx2 ax, [rbx + 1]',
     'movzx2 rax, [rbx + 1]',
     'movzx2 eax, [ebx + 1]',

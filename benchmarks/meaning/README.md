@@ -16891,3 +16891,58 @@ All 11,424 R274 block comparisons and 10,500 Zstd frames
 agree with Clang. Stores saves more instructions than Low,
 but their matched means differ by 0.01 percentage points.
 Edges changes none of the six dynamic totals relative to Stores.
+
+## R276 Derive byte stores and updates from x64 meanings
+
+Add x64 `mov1 [b + o], imm8`, `add1 [b + o], imm8`
+and `add [b + o], reg8`. The immediate range spans -128
+through 255. The explicit byte register class requires a
+REX prefix for SPL, BPL, SIL and DIL. The existing register
+overload of mov1 remains available.
+
+Use llvm-mca 23 with the Skylake model on
+`movb $3, 8(%rbx)`, `addb $3, 8(%rbx)` and
+`addb %al, 8(%rbx)`. The store costs one cycle and one
+micro-op. Both adds cost seven cycles and three micro-ops.
+This ties the summed latency of the separate load, add
+and store before accounting for any transfers.
+
+Run `PYTHONPATH=tools python3 benchmarks/meaning/byte_updates.py`.
+Match memory destination rules to total LLVM arithmetic or
+a copy. Check exactly one byte written, and for an update
+one byte read at the same expression. Prove final array
+equality for arbitrary initial memory, base register and
+source register with Z3 QF_ABV. Test all 384 immediate spellings
+separately. Both the old byte and the register input can
+have arbitrary upper bits. The search finds add and copy
+for both operand classes. It assumes ordinary writable
+memory and dead flags. It does not prove motion or alias
+safety across IR instructions.
+
+### Checks
+
+A separate solver check compared all six ADD flags against
+widened carry, nibble carry, signed overflow, sign, zero and
+byte parity for every literal spelling and a symbolic register.
+All 385 checks gave unsat. With 48 QEMU cases per property,
+the three new properties cover 5,040 executions and the
+existing register overload another 336. The property audit
+detected 1,225 observable mutations across those four groups.
+
+Use wide objdump output to keep long displacements and their
+immediates on one line. The previous parser counted wrapped
+bytes as extra instructions. The x64 differential test checks
+142 forms against GNU as, rejects 24 invalid statements and
+round trips 680 bytes without a raw fallback.
+
+Three temporary changes test the search. Changing the
+register update to subtraction reclassifies the same
+mnemonic as subtraction. Inverting the parity expression
+fails the independent flag check. Widening the immediate
+store to two bytes removes it from the byte matches.
+
+Regenerate the affected query goldens for the three new
+forms, the overlay's local identifier and two line numbers.
+All 186 comparisons across 35 cases agree with C, C++,
+Python, Rust, TypeScript and the reference encoding check.
+The full local suite was still running at publication.
