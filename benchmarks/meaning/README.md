@@ -15733,3 +15733,50 @@ Cache helps on Source, as does Skip with the ordinary stack
 operand. No other matched interval favors a change. Moving
 alignment to the latch costs time on DVI. Even the ranking of
 SkipCache changes between natural and matched placement.
+
+## R256 Schedule reads around a selected pointer
+
+Start at R245. Find an inline pointer choice followed by a
+simple load used once in an equality test. Swap interchanges
+that read with the following independent load of the other
+operand. Trunc moves the other operand's single-use truncation
+to just before the selected read. GEP delays the address
+immediately preceding the choice to the same point when all
+users are in other blocks. Try the three switches independently
+and together. Only `ZSTD_compressBlock_doubleFast` changes.
+There are four read pairs, one truncation and one address.
+
+Check output against Clang on all three codecs and compare
+12,000 Zstd frames. Time Zstd with the six R225 inputs, 80
+trials per placement and seeds starting at 257. Brackets show
+paired 95% bootstrap intervals without a multiple-test adjustment.
+
+### Matched entry addresses
+
+| Input | Swap | Trunc | SwapTrunc | GEP | SwapGEP | TruncGEP | All |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Source | 1.0043 [0.9931, 1.0124] | 1.0034 [0.9960, 1.0131] | 1.0060 [0.9918, 1.0205] | 0.9941 [0.9859, 1.0035] | 0.9935 [0.9824, 1.0017] | 1.0010 [0.9894, 1.0115] | 0.9999 [0.9881, 1.0101] |
+| Code | 1.0050 [0.9958, 1.0128] | 1.0101 [0.9997, 1.0173] | 1.0094 [1.0000, 1.0177] | 1.0027 [0.9932, 1.0094] | 0.9970 [0.9890, 1.0057] | 1.0040 [0.9962, 1.0098] | 1.0039 [0.9921, 1.0131] |
+| PDF | 1.0076 [0.9971, 1.0156] | 1.0188 [1.0057, 1.0301] | 1.0138 [1.0023, 1.0263] | 0.9986 [0.9850, 1.0103] | 0.9954 [0.9840, 1.0048] | 0.9933 [0.9849, 1.0059] | 1.0019 [0.9897, 1.0126] |
+| Periodic | 1.0012 [0.9853, 1.0105] | 1.0022 [0.9904, 1.0139] | 1.0015 [0.9884, 1.0160] | 0.9911 [0.9785, 1.0038] | 0.9956 [0.9855, 1.0066] | 0.9980 [0.9852, 1.0114] | 0.9882 [0.9768, 1.0042] |
+| DVI | 0.9970 [0.9891, 1.0069] | 1.0054 [0.9983, 1.0123] | 1.0045 [0.9990, 1.0149] | 1.0009 [0.9934, 1.0077] | 0.9971 [0.9895, 1.0077] | 0.9969 [0.9884, 1.0073] | 0.9994 [0.9890, 1.0073] |
+| SQLite | 0.9919 [0.9803, 1.0020] | 0.9997 [0.9905, 1.0072] | 0.9911 [0.9803, 1.0034] | 0.9919 [0.9827, 0.9987] | 0.9907 [0.9814, 0.9964] | 0.9916 [0.9814, 0.9999] | 0.9861 [0.9767, 0.9974] |
+| Geometric mean | 1.0012 | 1.0066 | 1.0043 | 0.9965 | 0.9949 | 0.9975 | 0.9965 |
+
+### Natural placement against Clang
+
+| Input | Control | Swap | Trunc | SwapTrunc | GEP | SwapGEP | TruncGEP | All |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Source | 1.0778 [1.0557, 1.0927] | 1.0593 [1.0509, 1.0728] | 1.0762 [1.0515, 1.0900] | 1.0837 [1.0640, 1.1110] | 1.0756 [1.0543, 1.1138] | 1.0633 [1.0417, 1.1025] | 1.0749 [1.0551, 1.0925] | 1.0672 [1.0542, 1.0824] |
+| Code | 1.0847 [1.0670, 1.1053] | 1.0892 [1.0795, 1.1087] | 1.0987 [1.0897, 1.1182] | 1.0991 [1.0885, 1.1165] | 1.0788 [1.0695, 1.0891] | 1.0876 [1.0690, 1.0961] | 1.0833 [1.0662, 1.0945] | 1.0900 [1.0718, 1.1059] |
+| PDF | 1.0841 [1.0507, 1.1044] | 1.0589 [1.0418, 1.0888] | 1.0771 [1.0588, 1.0920] | 1.0896 [1.0669, 1.1013] | 1.0725 [1.0549, 1.0952] | 1.0728 [1.0456, 1.1125] | 1.0658 [1.0493, 1.0823] | 1.0625 [1.0429, 1.0969] |
+| Periodic | 1.0636 [1.0438, 1.0892] | 1.0578 [1.0346, 1.0874] | 1.0762 [1.0502, 1.0988] | 1.0869 [1.0458, 1.1191] | 1.0806 [1.0482, 1.0989] | 1.0588 [1.0380, 1.0873] | 1.0677 [1.0375, 1.0982] | 1.0746 [1.0251, 1.1084] |
+| DVI | 1.0714 [1.0432, 1.0975] | 1.0662 [1.0423, 1.0888] | 1.0749 [1.0563, 1.0933] | 1.0738 [1.0586, 1.0925] | 1.0640 [1.0398, 1.0938] | 1.0549 [1.0393, 1.0800] | 1.0743 [1.0521, 1.0940] | 1.0710 [1.0521, 1.0889] |
+| SQLite | 1.0555 [1.0435, 1.0714] | 1.0605 [1.0407, 1.0755] | 1.0720 [1.0546, 1.0809] | 1.0581 [1.0437, 1.0767] | 1.0538 [1.0325, 1.0708] | 1.0505 [1.0411, 1.0805] | 1.0548 [1.0418, 1.0630] | 1.0608 [1.0425, 1.0703] |
+| Geometric mean | 1.0728 | 1.0653 | 1.0792 | 1.0818 | 1.0708 | 1.0646 | 1.0701 | 1.0710 |
+
+All four GEP variants favor the change on SQLite. On PDF the
+two versions that delay the truncation without delaying the
+address lose time. The most favorable matched mean, 0.9949,
+comes from SwapGEP. Its natural ratio to Clang is 1.0646,
+close to 1.0653 for Swap alone.

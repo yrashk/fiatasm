@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R256 Schedule reads around a selected pointer](benchmarks/meaning/README.md#r256-schedule-reads-around-a-selected-pointer)
+(#150) measures seven combinations of pointer and read scheduling. The fastest cuts matched Zstd time by 0.51% across six inputs.
+
 [R255 Separate loop alignment from invariant residency](benchmarks/meaning/README.md#r255-separate-loop-alignment-from-invariant-residency)
 (#150) finds a 0.51% reduction in matched zlib time for keeping a mask in RAX. Moving or dropping the header alignment does not strengthen it.
 

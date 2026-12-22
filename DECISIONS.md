@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R256 Schedule reads around a selected pointer](benchmarks/meaning/README.md#r256-schedule-reads-around-a-selected-pointer) (#150). Leave pointer scheduling unchanged. Only SQLite consistently favors delaying the address and the natural results do not separate the best two variants.
+
 - 2026-12-22. [R255 Separate loop alignment from invariant residency](benchmarks/meaning/README.md#r255-separate-loop-alignment-from-invariant-residency) (#150). Keep the existing alignment and register policy. Removing the stack operand still requires six entry paths and the timing intervals mostly overlap no change.
 
 - 2026-12-22. [R254 Repeat the two-iteration cycle on Silesia](benchmarks/meaning/README.md#r254-repeat-the-two-iteration-cycle-on-silesia) (#150). Prepare a guarded implementation of Adjacent for differential testing. The gain remains around 1.6% after removing x-ray. The xml regression and larger loop body warrant more validation before deployment.
