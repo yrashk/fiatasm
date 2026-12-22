@@ -149,6 +149,103 @@ def _rv_shift(var, hi, lo, mask_needed=False):
 # Heads with no entry (F/D floating point, CSR access) have no meaning yet: see `tools/means.py LIB`.
 
 RV64_MEANS = {
+    'lui': 'd = sext(32, imm & 0xFFFFF000)',
+    'auipc': 'd = pc + sext(32, imm & 0xFFFFF000)',
+    'addi': 'd = s + v',
+    'slti': 'd = s < v',
+    'sltiu': 'd = ult(s, v)',
+    'xori': 'd = s ^ v',
+    'ori': 'd = s | v',
+    'andi': 'd = s & v',
+    'slli': 'd = s << n',
+    'srli': 'd = lshr(s, n)',
+    'srai': 'd = s >> n',
+    'add': 'd = a + b',
+    'sub': 'd = a - b',
+    'sll': 'd = a << (b & 63)',
+    'slt': 'd = a < b',
+    'sltu': 'd = ult(a, b)',
+    'xor': 'd = a ^ b',
+    'srl': 'd = lshr(a, b & 63)',
+    'sra': 'd = a >> (b & 63)',
+    'or': 'd = a | b',
+    'and': 'd = a & b',
+    'mul': 'd = a * b',
+    'div': '''
+if b == 0
+    d = -1
+else
+    if (a == 0x8000000000000000) & (b == -1)
+        d = a
+    else
+        d = a / b
+    end
+end''',
+    'divu': '''
+if b == 0
+    d = -1
+else
+    d = udiv(a, b)
+end''',
+    'rem': '''
+if b == 0
+    d = a
+else
+    if (a == 0x8000000000000000) & (b == -1)
+        d = 0
+    else
+        d = a % b
+    end
+end''',
+    'remu': '''
+if b == 0
+    d = a
+else
+    d = urem(a, b)
+end''',
+    'lb': 'd = sext(8, load(1, b + o))',
+    'lh': 'd = sext(16, load(2, b + o))',
+    'lw': 'd = sext(32, load(4, b + o))',
+    'ld': 'd = load(8, b + o)',
+    'lbu': 'd = load(1, b + o)',
+    'lhu': 'd = load(2, b + o)',
+    'lwu': 'd = load(4, b + o)',
+    'sb': 'store(1, b + o, s)',
+    'sh': 'store(2, b + o, s)',
+    'sw': 'store(4, b + o, s)',
+    'sd': 'store(8, b + o, s)',
+    'jal': '''
+d = pc + 4
+pc = t''',
+    'jalr': '''
+n = (s + o) & -2      ; read s before writing d: they may be the same register
+d = pc + 4
+pc = n''',
+    'beq': '''
+if a == b
+    pc = t
+end''',
+    'bne': '''
+if a != b
+    pc = t
+end''',
+    'blt': '''
+if a < b
+    pc = t
+end''',
+    'bge': '''
+if a >= b
+    pc = t
+end''',
+    'bltu': '''
+if ult(a, b)
+    pc = t
+end''',
+    'bgeu': '''
+if !ult(a, b)
+    pc = t
+end''',
+    'ecall': 'trap "ecall"',
     'ebreak': 'trap "ebreak"',
     'fence': '',
     'fence.i': '',
@@ -1270,7 +1367,9 @@ def attach_means(text, table, arch):
     while i < len(lines):
         line = lines[i]
         if line.startswith('rule '):
-            out.extend(integer_properties(arch, line[5:].split('=>')[0].strip()))
+            head_str = line[5:].split('=>')[0].strip()
+            if not (arch == 'rv64' and head_str.split()[0] in RV64_CORE_HEADS):
+                out.extend(integer_properties(arch, head_str))
         out.append(line)
         code = line.split(';')[0].strip()
         start = i
@@ -1774,6 +1873,165 @@ def checked_immediates(prefix):
     return decorate
 
 
+RV64_CORE_R = frozenset({
+    'add', 'sub', 'sll', 'slt', 'sltu', 'xor', 'srl', 'sra', 'or', 'and',
+    'mul', 'div', 'divu', 'rem', 'remu',
+})
+RV64_CORE_HEADS = RV64_CORE_R | frozenset({
+    'lui', 'auipc', 'addi', 'slti', 'sltiu', 'xori', 'ori', 'andi',
+    'slli', 'srli', 'srai',
+    'lb', 'lh', 'lw', 'ld', 'lbu', 'lhu', 'lwu',
+    'sb', 'sh', 'sw', 'sd',
+    'jal', 'jalr', 'beq', 'bne', 'blt', 'bge', 'bltu', 'bgeu', 'ecall',
+})
+RV64_CORE_COSTS = {
+    **{m: 1 for m in RV64_CORE_HEADS if m != 'ecall'},
+    'mul': 3,
+    'div': 20, 'divu': 20, 'rem': 20, 'remu': 20,
+    'lb': 4, 'lh': 4, 'lw': 4, 'ld': 4, 'lbu': 4, 'lhu': 4, 'lwu': 4,
+}
+
+
+def _rv64_core_properties(mnem):
+    """Exact @property contracts for the 46 core RV64IM instructions."""
+    if mnem == 'lui':
+        return ['@property extra_lui', '@given x10', '@when lui x10, 0x12345000', '@ensure x10 == 0x12345000']
+    if mnem == 'auipc':
+        return ['@property control_auipc', '@given x10', '@relative x10', '@when auipc x10, -8192', '@ensure x10 == -8192']
+    if mnem == 'addi':
+        return [
+            '@property addi_negative', '@given x10, x11', '@when addi x10, x11, (-2048)',
+            '@ensure x10 == old(x11) + -2048', '@ensure x11 == old(x11)',
+            '@property operand_addi', '@operand dst in x10, x11', '@operand k in 0, 2047',
+            '@given dst, x10', '@when addi dst, x10, k', '@ensure dst == old(x10) + k',
+        ]
+    if mnem in ('slti', 'sltiu'):
+        fn = 'slt' if mnem == 'slti' else 'sltu'
+        return [f'@property {mnem}_compare', '@given x10', f'@when {mnem} x10, x10, (-1)', f'@ensure x10 == {fn}(old(x10), -1)']
+    if mnem in ('xori', 'ori', 'andi'):
+        op = {'xori': '^', 'ori': '|', 'andi': '&'}[mnem]
+        return [
+            f'@property {mnem}_negative', '@given x10, x11', f'@when {mnem} x10, x11, (-2048)',
+            f'@ensure x10 == old(x11) {op} -2048', '@ensure x11 == old(x11)',
+        ]
+    if mnem in ('slli', 'srli', 'srai'):
+        expr = {'slli': 'old(x10) << 63', 'srli': 'old(x10) >> 63', 'srai': 'asr(old(x10), 63)'}[mnem]
+        return [f'@property {mnem}_fixed', '@given x10', f'@when {mnem} x10, x10, 63', f'@ensure x10 == {expr}']
+    alu_aliases = {
+        'add': ('add_sum', '+'), 'sub': ('sub_words', '-'), 'xor': ('xor_words', '^'),
+        'or': ('or_words', '|'), 'and': ('and_words', '&'), 'mul': ('mul_words', '*'),
+    }
+    if mnem in alu_aliases:
+        pname, op = alu_aliases[mnem]
+        return [
+            f'@property {pname}', '@given x10, x11', f'@when {mnem} x10, x10, x11',
+            f'@ensure x10 == old(x10) {op} old(x11)', '@ensure x11 == old(x11)',
+            f'@property aliases_{mnem}', '@operand dst in x10, x12', '@operand rhs in x10, x11',
+            '@operand lhs in x10, x11', '@given dst, lhs, rhs', f'@when {mnem} dst, lhs, rhs',
+            f'@ensure dst == (old(lhs) {op} old(rhs))',
+        ]
+    if mnem in ('sll', 'srl', 'sra'):
+        expr = {
+            'sll': 'old(x10) << (old(x11) & 63)',
+            'srl': 'old(x10) >> (old(x11) & 63)',
+            'sra': 'asr(old(x10), (old(x11) & 63))',
+        }[mnem]
+        return [
+            f'@property {mnem}_variable', '@given x10, x11', f'@when {mnem} x10, x10, x11',
+            f'@ensure x10 == {expr}', '@ensure x11 == old(x11)',
+        ]
+    if mnem in ('slt', 'sltu'):
+        lines = [
+            f'@property {mnem}_compare', '@given x10, x11', f'@when {mnem} x10, x10, x11',
+            f'@ensure x10 == {mnem}(old(x10), old(x11))', '@ensure x11 == old(x11)',
+        ]
+        if mnem == 'sltu':
+            lines += [
+                '@property chain_carry', '@given x10, x11, x12',
+                '@when add x12, x10, x11', '@when sltu x10, x12, x10', '@when add x11, x11, x10',
+                '@ensure x12 == old(x10) + old(x11)',
+                '@ensure x10 == sltu(old(x10) + old(x11), old(x10))',
+                '@ensure x11 == old(x11) + sltu(old(x10) + old(x11), old(x10))',
+            ]
+        return lines
+    if mnem in ('div', 'divu', 'rem', 'remu'):
+        fn = {'div': 'sdiv', 'divu': 'udiv', 'rem': 'srem', 'remu': 'urem'}[mnem]
+        zval = '-1' if mnem.startswith('div') else 'old(x10)'
+        return [
+            f'@property {mnem}_nonzero', '@given x10, x11', '@assume x11 != 0',
+            f'@when {mnem} x10, x10, x11', f'@ensure x10 == {fn}(old(x10), old(x11))', '@ensure x11 == old(x11)',
+            f'@property {mnem}_zero', '@given x10', f'@when {mnem} x10, x10, x0', f'@ensure x10 == {zval}',
+        ]
+    loads = {
+        'lb': (8, 'asr(old(mem1) << 56, 56)'), 'lh': (16, 'asr(old(mem1) << 48, 48)'),
+        'lw': (32, 'asr(old(mem1) << 32, 32)'), 'ld': (64, 'old(mem1) & 0xffffffffffffffff'),
+        'lbu': (8, 'old(mem1) & 0xff'), 'lhu': (16, 'old(mem1) & 0xffff'),
+        'lwu': (32, 'old(mem1) & 0xffffffff'),
+    }
+    if mnem in loads:
+        bits, expr = loads[mnem]
+        lines = [
+            f'@property memory_{mnem}_{bits}_load', '@given x10', '@memory x11 8',
+            f'@when {mnem} x10, [x11 + 8]', f'@ensure x10 == {expr}',
+            '@ensure mem1 == old(mem1)', '@ensure x11 == old(x11)',
+            f'@property edge_memory_{mnem}_{bits}_load', '@operand disp in -2048, -1, 0, 2047',
+            '@given x10', '@memory x11 disp', f'@when {mnem} x10, [x11 + disp]',
+            f'@ensure x10 == {expr}', '@ensure mem1 == old(mem1)', '@ensure x11 == old(x11)',
+        ]
+        if mnem == 'ld':
+            lines += [
+                '@property unmapped_memory_ld_64_load cpu-rv64', '@given x10, x11',
+                '@assume x11 == 0', '@when ld x10, [x11 + 0]', '@trap segv',
+            ]
+        return lines
+    stores = {
+        'sb': (8, '0xffffffffffffff00', '0xff'), 'sh': (16, '0xffffffffffff0000', '0xffff'),
+        'sw': (32, '0xffffffff00000000', '0xffffffff'), 'sd': (64, '0x0', '0xffffffffffffffff'),
+    }
+    if mnem in stores:
+        bits, keep, mask = stores[mnem]
+        ens = f'@ensure mem1 == (old(mem1) & {keep}) | (old(x10) & {mask})'
+        lines = [
+            f'@property memory_{mnem}_{bits}_store', '@given x10', '@memory x11 8',
+            f'@when {mnem} [x11 + 8], x10', ens, '@ensure x10 == old(x10)', '@ensure x11 == old(x11)',
+            f'@property edge_memory_{mnem}_{bits}_store', '@operand disp in -2048, -1, 0, 2047',
+            '@given x10', '@memory x11 disp', f'@when {mnem} [x11 + disp], x10', ens,
+            '@ensure x10 == old(x10)', '@ensure x11 == old(x11)',
+        ]
+        if mnem == 'sd':
+            lines += [
+                '@property unmapped_memory_sd_64_store cpu-rv64', '@given x10, x11',
+                '@assume x11 == 0', '@when sd [x11 + 0], x10', '@trap segv',
+            ]
+        return lines
+    if mnem == 'jal':
+        return [
+            '@property control_jal', '@given x10', '@relative x10', '@exit always',
+            '@when jal x10, taken', '@ensure x10 == 4', '@ensure taken == 1',
+        ]
+    if mnem == 'jalr':
+        return [
+            '@property control_jalr', '@given x10', '@relative x10', '@exit always via x5',
+            '@when jalr x10, x5, 1', '@ensure taken == 1', '@ensure x10 == 4',
+        ]
+    branches = {
+        'beq': 'select((old(x10) - old(x11)), 0, 1)',
+        'bne': 'select((old(x10) - old(x11)), 0, 1) ^ 1',
+        'blt': 'slt(old(x10), old(x11))',
+        'bge': 'slt(old(x10), old(x11)) ^ 1',
+        'bltu': 'sltu(old(x10), old(x11))',
+        'bgeu': 'sltu(old(x10), old(x11)) ^ 1',
+    }
+    if mnem in branches:
+        return [
+            f'@property branch_{mnem}', '@given x10, x11', '@exit taken',
+            f'@when {mnem} x10, x11, taken', f'@ensure taken == {branches[mnem]}',
+        ]
+    if mnem == 'ecall':
+        return ['@property encoding_ecall bytes', '@when ecall', '@ensure size == 4', '@ensure word(0) == 0x73']
+    return []
+
+
 @checked_immediates('rv')
 def generate_rv64(cache_dir, online=False):
     lut = _parse_rv_arg_lut(cache_dir, online=online)
@@ -1781,14 +2039,14 @@ def generate_rv64(cache_dir, online=False):
     seen = set(existing)
 
     out = [
-        '; gen/rv64-ext.fi – Auto-generated RISC-V 64 extension encodings.',
+        '; gen/rv64-ext.fi – Auto-generated RISC-V 64 instruction encodings (RV64IMAFDC + Zb* + Zicsr).',
         ';',
         '; GENERATED FILE – DO NOT EDIT BY HAND.',
         '; Source:    https://github.com/riscv/riscv-opcodes (vendored in third_party/isa-specs/rv64/)',
         '; Generator: python3 tools/gen_isa_rules.py rv64',
-        '; Layer:     native ISA extension rules (32-bit little-endian RV64 words), included by `lib/rv64.fi`.',
+        '; Layer:     native ISA rules (32-bit/16-bit little-endian RV64 words), included by `lib/rv64.fi`.',
         '; Registers: adds `f0`..`f31` (class `freg`, encoding 0..31) alongside `x0`..`x31` (`reg`).',
-        '; Note:      never shadows hand-written rules in `lib/rv64.fi` (byte identity preserved).',
+        '; Note:      never shadows hand-written helpers/pseudo-ops in `lib/rv64.fi` (byte identity preserved).',
         '; Meanings:  attached from `RV64_MEANS` in the generator (SPEC 15). Single values in `freg` are NaN-boxed:',
         ';            writes set the upper 32 bits, reads of an improperly boxed value see the canonical NaN.',
         '',
@@ -1825,35 +2083,80 @@ def generate_rv64(cache_dir, online=False):
             fset = tuple(fields)
             from_str = f'{manual_base} ({mnem.upper()}, riscv-opcodes:{ext_file})'
 
-            def emit_one(pat, asserts, parts, gas_stmt=None, fiat_stmt=None):
+            def emit_one(pat, asserts, parts, gas_stmt=None, fiat_stmt=None, body=None):
                 nonlocal total_rules
                 section_lines.append(f'@from "{from_str}"')
+                section_lines.extend(_rv64_core_properties(mnem))
                 section_lines.extend(rv_fp_properties(mnem))
-                expr = ' | '.join([f'0x{fixed:08X}'] + parts) if parts else f'0x{fixed:08X}'
-                if not asserts:
-                    if pat:
-                        section_lines.append(f'rule {mnem} {pat} => emit 4, {expr}')
+                if mnem in RV64_CORE_COSTS:
+                    section_lines.append(f'@cost {RV64_CORE_COSTS[mnem]}')
+                if body is not None:
+                    if not asserts and len(body) == 1:
+                        section_lines.append(f'rule {mnem} {pat} => {body[0]}' if pat else f'rule {mnem} => {body[0]}')
                     else:
-                        section_lines.append(f'rule {mnem} => emit 4, {expr}')
+                        section_lines.append(f'rule {mnem} {pat}' if pat else f'rule {mnem}')
+                        for a in asserts:
+                            section_lines.append(f'    assert {a}')
+                        for b in body:
+                            section_lines.append(f'    {b}')
+                        section_lines.append('end')
                 else:
-                    section_lines.append(f'rule {mnem} {pat}' if pat else f'rule {mnem}')
-                    for a in asserts:
-                        section_lines.append(f'    assert {a}')
-                    section_lines.append(f'    emit 4, {expr}')
-                    section_lines.append('end')
+                    expr = ' | '.join([f'0x{fixed:08X}'] + parts) if parts else f'0x{fixed:08X}'
+                    if not asserts:
+                        if pat:
+                            section_lines.append(f'rule {mnem} {pat} => emit 4, {expr}')
+                        else:
+                            section_lines.append(f'rule {mnem} => emit 4, {expr}')
+                    else:
+                        section_lines.append(f'rule {mnem} {pat}' if pat else f'rule {mnem}')
+                        for a in asserts:
+                            section_lines.append(f'    assert {a}')
+                        section_lines.append(f'    emit 4, {expr}')
+                        section_lines.append('end')
                 total_rules += 1
                 if gas_stmt and fiat_stmt:
                     test_cases.append((fiat_stmt, gas_stmt, ext_file))
 
+            op7 = fixed & 0x7F
+            f3 = (fixed >> 12) & 7
+            f7 = (fixed >> 25) & 0x7F
+
             # Map each field signature to idiomatic Fiat syntax + exact bit packing
             if fset == ():
                 emit_one('', [], [], mnem, mnem)
-            elif fset == ('rd', 'rs1', 'rs2'):
+            elif fset == ('rd', 'imm20'):
                 emit_one(
-                    'd:reg, s1:reg, s2:reg', [],
-                    [_rv_shift('s2', *lut['rs2']), _rv_shift('s1', *lut['rs1']), _rv_shift('d', *lut['rd'])],
-                    f'{mnem} x5, x6, x7', f'{mnem} x5, x6, x7',
+                    'd:reg, imm',
+                    ['((imm & 4095) == 0) & (fits(32, imm) | ((imm >> 32) == 0)), "upper immediate must be a 4 KiB multiple in 32 bits"'],
+                    [],
+                    f'{mnem} x5, 0x12345', f'{mnem} x5, 0x12345000',
+                    body=[f'rv.u 0x{op7:02X}, d, imm'],
                 )
+            elif fset == ('rd', 'jimm20'):
+                emit_one(
+                    'd:reg, t', [], [],
+                    f'{mnem} x5, .', f'{mnem} x5, $',
+                    body=['rv.jal d, t - $'],
+                )
+            elif fset == ('bimm12hi', 'rs1', 'rs2', 'bimm12lo'):
+                emit_one(
+                    'a:reg, b:reg, t', [], [],
+                    f'{mnem} x5, x6, .', f'{mnem} x5, x6, $',
+                    body=[f'rv.bcc {f3}, a, b, t'],
+                )
+            elif fset == ('rd', 'rs1', 'rs2'):
+                if mnem in RV64_CORE_R:
+                    emit_one(
+                        'd:reg, a:reg, b:reg', [], [],
+                        f'{mnem} x5, x6, x7', f'{mnem} x5, x6, x7',
+                        body=[f'rv.r 0x{f7:02X}, {f3}, 0x{op7:02X}, d, a, b'],
+                    )
+                else:
+                    emit_one(
+                        'd:reg, s1:reg, s2:reg', [],
+                        [_rv_shift('s2', *lut['rs2']), _rv_shift('s1', *lut['rs1']), _rv_shift('d', *lut['rd'])],
+                        f'{mnem} x5, x6, x7', f'{mnem} x5, x6, x7',
+                    )
             elif fset == ('rd', 'rs1'):
                 emit_one(
                     'd:reg, s1:reg', [],
@@ -1861,10 +2164,35 @@ def generate_rv64(cache_dir, online=False):
                     f'{mnem} x5, x6', f'{mnem} x5, x6',
                 )
             elif fset == ('rd', 'rs1', 'imm12'):
+                if op7 == 0x03:
+                    emit_one(
+                        'd:reg, [b:reg + o]', [], [],
+                        f'{mnem} x5, 24(x6)', f'{mnem} x5, [x6 + 24]',
+                        body=[f'rv.i {f3}, 0x03, d, b, o'],
+                    )
+                elif op7 == 0x67:
+                    emit_one(
+                        'd:reg, s:reg, o', [], [],
+                        f'{mnem} x5, x6, 4', f'{mnem} x5, x6, 4',
+                        body=[f'rv.i {f3}, 0x67, d, s, o'],
+                    )
+                elif op7 == 0x13:
+                    emit_one(
+                        'd:reg, s:reg, v', [], [],
+                        f'{mnem} x5, x6, -17', f'{mnem} x5, x6, -17',
+                        body=[f'rv.i {f3}, 0x13, d, s, v'],
+                    )
+                else:
+                    emit_one(
+                        'd:reg, s1:reg, imm', ['fits(12, imm)'],
+                        [_rv_shift('imm', *lut['imm12'], True), _rv_shift('s1', *lut['rs1']), _rv_shift('d', *lut['rd'])],
+                        f'{mnem} x5, x6, -17', f'{mnem} x5, x6, -17',
+                    )
+            elif fset == ('imm12hi', 'rs1', 'rs2', 'imm12lo'):
                 emit_one(
-                    'd:reg, s1:reg, imm', ['fits(12, imm)'],
-                    [_rv_shift('imm', *lut['imm12'], True), _rv_shift('s1', *lut['rs1']), _rv_shift('d', *lut['rd'])],
-                    f'{mnem} x5, x6, -17', f'{mnem} x5, x6, -17',
+                    '[b:reg + o], s:reg', [], [],
+                    f'{mnem} x7, 24(x6)', f'{mnem} [x6 + 24], x7',
+                    body=[f'rv.s {f3}, s, b, o'],
                 )
             elif fset == ('rd', 'rs1', 'shamtw'):
                 emit_one(
@@ -1873,11 +2201,18 @@ def generate_rv64(cache_dir, online=False):
                     f'{mnem} x5, x6, 13', f'{mnem} x5, x6, 13',
                 )
             elif fset == ('rd', 'rs1', 'shamtd'):
-                emit_one(
-                    'd:reg, s1:reg, n', ['n >= 0', 'n < 64'],
-                    [_rv_shift('n', *lut['shamtd'], True), _rv_shift('s1', *lut['rs1']), _rv_shift('d', *lut['rd'])],
-                    f'{mnem} x5, x6, 37', f'{mnem} x5, x6, 37',
-                )
+                if ext_file == 'rv64_i':
+                    emit_one(
+                        'd:reg, s:reg, n', ['(n >= 0) & (n < 64)'],
+                        [_rv_shift('n', *lut['shamtd'], True), _rv_shift('s', *lut['rs1']), _rv_shift('d', *lut['rd'])],
+                        f'{mnem} x5, x6, 37', f'{mnem} x5, x6, 37',
+                    )
+                else:
+                    emit_one(
+                        'd:reg, s1:reg, n', ['n >= 0', 'n < 64'],
+                        [_rv_shift('n', *lut['shamtd'], True), _rv_shift('s1', *lut['rs1']), _rv_shift('d', *lut['rd'])],
+                        f'{mnem} x5, x6, 37', f'{mnem} x5, x6, 37',
+                    )
             elif fset == ('rd', 'rs1', 'rs2', 'aq', 'rl'):
                 emit_one(
                     'd:reg, s2:reg, [s1:reg]', [],
@@ -6576,6 +6911,41 @@ def generate_tileir(cache_dir=None, online=False):
     return '\n'.join(out), len(set(cases)), len(cases), cases
 
 
+def _preserve_existing_costs(out_path, text):
+    """Carry over existing `@cost ...` lines from `out_path` for rules that don't already have one."""
+    if not os.path.isfile(out_path):
+        return text
+    costs = {}
+    cur = None
+    for line in open(out_path, encoding='utf-8'):
+        s = line.rstrip('\n')
+        if s.startswith('@cost '):
+            cur = s
+        elif s.startswith('rule '):
+            sig = s[5:].split('=>')[0].strip()
+            if cur:
+                costs[sig] = cur
+            cur = None
+        elif not s.startswith('@') and s.strip():
+            cur = None
+    if not costs:
+        return text
+    out = []
+    has_cost = False
+    for line in text.split('\n'):
+        if line.startswith('@cost '):
+            has_cost = True
+        elif line.startswith('rule '):
+            sig = line[5:].split('=>')[0].strip()
+            if not has_cost and sig in costs:
+                out.append(costs[sig])
+            has_cost = False
+        elif not line.startswith('@') and line.strip():
+            has_cost = False
+        out.append(line)
+    return '\n'.join(out)
+
+
 def main():
     ap = argparse.ArgumentParser(description='Generate Fiat ISA extension rules from vendored/official machine-readable specs')
     supported = ['rv64', 'a64', 'x64', 'wasm', 'ebpf', 'spirv', 'air', 'tileir']
@@ -6609,6 +6979,7 @@ def main():
         elif isa == 'x64':
             text, mnems, rules, tests = generate_x64(args.cache_dir, online=args.online)
             out_path = os.path.join(GEN_DIR, f'{isa}-ext.fi')
+            text = _preserve_existing_costs(out_path, text)
             with open(out_path, 'w', encoding='utf-8') as f:
                 f.write(text)
             print(f'wrote {os.path.relpath(out_path, ROOT)}: {mnems} mnemonics, {rules} rules, {len(tests)} oracle tests')
@@ -6640,6 +7011,7 @@ def main():
         else:
             continue
         out_path = os.path.join(GEN_DIR, f'{isa}-ext.fi')
+        text = _preserve_existing_costs(out_path, text)
         with open(out_path, 'w', encoding='utf-8') as f:
             f.write(text)
         print(f'wrote {os.path.relpath(out_path, ROOT)}: {mnems} mnemonics, {rules} rules, {len(tests)} oracle tests')

@@ -220,18 +220,28 @@ def _synth_cases_from_gen(isa, gen_rel=None):
             else:
                 raise RuntimeError(f'unhandled rv64c rule {head} {ops}')
             continue
-        if base_isa == 'rv64' and len(ops) == 2 and ops[0].startswith('[') and '+ imm]' in ops[0]:
-            # FP store: fsw [s1:reg + imm], s2:freg  ->  fsw f5, 24(x5)
+        if base_isa == 'rv64' and head in ('lui', 'auipc'):
+            cases.append((f'{head} x5, 0x12345000', f'.option norvc\n{head} x5, 0x12345', head))
+            continue
+        if base_isa == 'rv64' and head == 'jal':
+            cases.append(('jal x5, $', '.option norvc\njal x5, .', head))
+            continue
+        if base_isa == 'rv64' and head in ('beq', 'bne', 'blt', 'bge', 'bltu', 'bgeu'):
+            cases.append((f'{head} x5, x6, $', f'.option norvc\n{head} x5, x6, .', head))
+            continue
+        if base_isa == 'rv64' and len(ops) == 2 and ops[0].startswith('[') and ('+ imm]' in ops[0] or '+ o]' in ops[0]):
+            # Store: fsw [s1:reg + imm], s2:freg  or  sb [b:reg + o], s:reg
             f_b, g_b = take_reg('reg')
-            f_s, g_s = take_reg('freg')
-            cases.append((f'{head} [{f_b} + 24], {f_s}', f'{head} {g_s}, 24({g_b})', head))
+            src_cls = ops[1].split(':', 1)[1].strip()
+            f_s, g_s = take_reg(src_cls)
+            cases.append((f'{head} [{f_b} + 24], {f_s}', f'.option norvc\n{head} {g_s}, 24({g_b})', head))
             continue
 
         f_ops, g_ops = [], []
         for op in ops:
             if op.startswith('[') and op.endswith(']'):
                 inner = op[1:-1].strip()
-                if '+ imm' in inner:
+                if '+ imm' in inner or '+ o' in inner:
                     cls = inner.split('+', 1)[0].strip().split(':', 1)[1]
                     fr, gr = take_reg(cls)
                     f_ops.append(f'[{fr} + 24]')
@@ -283,7 +293,7 @@ def _synth_cases_from_gen(isa, gen_rel=None):
             elif op == 'z':
                 f_ops.append('0')
                 g_ops.append('#0.0' if head.startswith('f') else '#0')
-            elif op in ('imm', 'uimm', 'idx', 'immr', 'imms', 'sh', 'mask'):
+            elif op in ('imm', 'uimm', 'idx', 'immr', 'imms', 'sh', 'mask', 'v', 'o'):
                 if base_isa == 'a64':
                     f_ops.append('3')
                     g_ops.append('#3')

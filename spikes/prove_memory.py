@@ -8,7 +8,7 @@ compose with the constant materialization proofs in the Wave 7 gate.
 from pathlib import Path
 
 from prove_branches import PC, TARGET, check_answers, queries, relative_domain
-from prove_immediates import Encoder, Materialized, VALUE, bits, lines, register_domain, sign_extend
+from prove_immediates import Encoder, Materialized, VALUE, bits, lines, read_library, register_domain, sign_extend
 from prove_rv_literals import bitfields
 from prove import ARCH_INFO, ROOT, bv64, solve
 
@@ -339,6 +339,6 @@ def prove_lea(arch, liracode, nativecode):
 if __name__ == '__main__':
     lib = Path(ROOT, 'lib')
     for arch, proof in (('rv64', prove_rv_memory), ('a64', prove_a64_memory), ('x64', prove_x64_memory)):
-        lira, native = (lib / f'lira-{arch}.fi').read_text(), (lib / f'{arch}.fi').read_text()
+        lira, native = (lib / f'lira-{arch}.fi').read_text(), read_library(lib / f'{arch}.fi')
         proof(lira, native)
         prove_lea(arch, lira, native)

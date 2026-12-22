@@ -9,7 +9,7 @@ from pathlib import Path
 
 from prove_branches import A, B, PC, a64_word, branch_encoder, branch_word, check_answers
 from prove_branches import jump_word, queries, relative_domain, x64_relative
-from prove_immediates import Encoder, Materialized, VALUE, bits, lines, operand_checks, register_domain
+from prove_immediates import Encoder, Materialized, VALUE, bits, lines, operand_checks, read_library, register_domain
 from prove import ARCH_INFO, ROOT, bv64
 
 DELTA, MATERIALIZER_BYTES = 'init_r6', 'init_r7'
@@ -194,9 +194,9 @@ def prove_compare_zero(nativecode, translator):
 if __name__ == '__main__':
     lib = Path(ROOT, 'lib')
     for arch in ('rv64', 'a64', 'x64'):
-        lira, native = (lib / f'lira-{arch}.fi').read_text(), (lib / f'{arch}.fi').read_text()
+        lira, native = (lib / f'lira-{arch}.fi').read_text(), read_library(lib / f'{arch}.fi')
         if arch == 'rv64':
             prove_rv_compare(lira, native)
         else:
             prove_flag_compare(arch, lira, native)
-    prove_compare_zero((lib / 'a64.fi').read_text(), (lib / 'x64-on-a64.fi').read_text())
+    prove_compare_zero(read_library(lib / 'a64.fi'), (lib / 'x64-on-a64.fi').read_text())

@@ -496,10 +496,19 @@ def prove_alu(arch, lira, native, translator=None):
         prove_x64_scratch(encoder, scratch, translator)
 
 
+def read_library(path):
+    """Read a native library with its `include "gen/..."` files inlined."""
+    out = []
+    for line in path.read_text().splitlines():
+        m = re.match(r'\s*include\s+"(gen/[^"]+)"', line)
+        out.append((path.parent / m[1]).read_text() if m else line)
+    return '\n'.join(out) + '\n'
+
+
 if __name__ == '__main__':
     lib = Path(ROOT, 'lib')
     for cpu in ('x64', 'a64'):
-        source = (lib / f'{cpu}.fi').read_text()
+        source = read_library(lib / f'{cpu}.fi')
         prove_literals(cpu, source)
         translator = (lib / 'x64-on-a64.fi').read_text() if cpu == 'x64' else None
         prove_alu(cpu, (lib / f'lira-{cpu}.fi').read_text(), source, translator)

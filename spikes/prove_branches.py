@@ -2,7 +2,7 @@
 """Prove target fields and displacement guards in native branch encoders."""
 from pathlib import Path
 
-from prove_immediates import Encoder, VALUE, bits, lines, sign_extend
+from prove_immediates import Encoder, VALUE, bits, lines, read_library, sign_extend
 from prove import ROOT, bv64, solve
 
 PC = 'init_r3'
@@ -180,6 +180,6 @@ def prove_a64(lira, native):
 
 if __name__ == '__main__':
     lib = Path(ROOT, 'lib')
-    prove_x64((lib / 'x64.fi').read_text())
-    prove_a64((lib / 'lira-a64.fi').read_text(), (lib / 'a64.fi').read_text())
-    prove_rv((lib / 'lira-rv64.fi').read_text(), (lib / 'rv64.fi').read_text())
+    prove_x64(read_library(lib / 'x64.fi'))
+    prove_a64((lib / 'lira-a64.fi').read_text(), read_library(lib / 'a64.fi'))
+    prove_rv((lib / 'lira-rv64.fi').read_text(), read_library(lib / 'rv64.fi'))
