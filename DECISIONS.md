@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R283 Compare memory destinations and backward coalescing across three codecs](benchmarks/meaning/README.md#r283-compare-memory-destinations-and-backward-coalescing-across-three-codecs) (#150). Prioritize the indexed updates. The larger memory combination improves Zstd by 2.13% but increases LZ4 time by 0.85%. Both backward coalescing policies add over two million stack operands on Zstd.
+
 - 2026-12-22. [R282 Repeat count and byte updates across twelve Silesia inputs](benchmarks/meaning/README.md#r282-repeat-count-and-byte-updates-across-twelve-silesia-inputs) (#150). Carry Count into the joint test. It accounts for almost the entire matched mean improvement by itself. CountLow has three favorable intervals and nine that include one.
 
 - 2026-12-22. [R281 Compare early reads with conditional memory tests](benchmarks/meaning/README.md#r281-compare-early-reads-with-conditional-memory-tests) (#150). Keep the conditional read path. Five of the six intervals favor it over Keep. All six paired intervals for Eager include one.

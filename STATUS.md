@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R283 Compare memory destinations and backward coalescing across three codecs](benchmarks/meaning/README.md#r283-compare-memory-destinations-and-backward-coalescing-across-three-codecs)
+(#150) measures a 1.65% Zstd improvement for indexed unary updates, including 5.23% on PDF. Zstd executes 2,628,411 fewer instructions. LZ4 and zlib means move by less than 0.4% each.
+
 [R282 Repeat count and byte updates across twelve Silesia inputs](benchmarks/meaning/README.md#r282-repeat-count-and-byte-updates-across-twelve-silesia-inputs)
 (#150) finds CountLow improves matched LZ4 time by 0.76%, down from 1.62% in R280. With natural placement the mean goes from 1.0424 to 1.0341 times Clang.
 
