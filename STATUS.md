@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R279 Cross loop allocation with argument and frame policies](benchmarks/meaning/README.md#r279-cross-loop-allocation-with-argument-and-frame-policies)
+(#150) finds 21 successful local repairs but 1,459,094 more executed stack operands on Zstd. Repairs cost 1.68% in matched Zstd time and 1.38% with backward coalescing.
+
 [R278 Compare peeling and pairing on seven block loops](benchmarks/meaning/README.md#r278-compare-peeling-and-pairing-on-seven-block-loops)
 (#150) measures the cost of carrying results out of loops with several exits. Preparing the exits alone adds 1.52 million instructions and slows Zstd by 1.79%.
 

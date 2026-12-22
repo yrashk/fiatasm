@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R279 Cross loop allocation with argument and frame policies](benchmarks/meaning/README.md#r279-cross-loop-allocation-with-argument-and-frame-policies) (#150). Keep the R261 policies. None of the eight alternatives reduces the matched mean for all three codecs. A successful interval repair can displace a value used much more often.
+
 - 2026-12-22. [R278 Compare peeling and pairing on seven block loops](benchmarks/meaning/README.md#r278-compare-peeling-and-pairing-on-seven-block-loops) (#150). Keep the existing loop eligibility. Pairing adds 1.54 million stack operands and peeling adds 4.00 million. Grouping alone saves executed bytes but does not improve matched time.
 
 - 2026-12-22. [R277 Combine private index and displacement operations](benchmarks/meaning/README.md#r277-combine-private-index-and-displacement-operations) (#150). Test JoinLast with count projections and byte updates before adopting it. Only the DVI interval excludes one in its favor and its natural result is slower.
