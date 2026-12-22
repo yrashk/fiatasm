@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R285 Preserve a frame slot across disjoint signed reads](benchmarks/meaning/README.md#r285-preserve-a-frame-slot-across-disjoint-signed-reads)
+(#150) removes 240,870 stack operands and 1,926,752 executed instruction bytes from Zstd. The matched mean is 0.9999 times Control.
+
 [R284 Derive updates for projected distances with a shared input](benchmarks/meaning/README.md#r284-derive-updates-for-projected-distances-with-a-shared-input)
 (#150) proves four displacement updates from 72 candidate relations. Computing the first distance in 32 bits takes 0.9945 times the matched LZ4 control.
 

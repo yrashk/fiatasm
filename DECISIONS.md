@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R285 Preserve a frame slot across disjoint signed reads](benchmarks/meaning/README.md#r285-preserve-a-frame-slot-across-disjoint-signed-reads) (#150). Keep the local slot fact for the joint test. The measured saving is in executed work. All six time intervals include one. Leave both broader tracking policies out since they add at least 1.89 million stack operands.
+
 - 2026-12-22. [R284 Derive updates for projected distances with a shared input](benchmarks/meaning/README.md#r284-derive-updates-for-projected-distances-with-a-shared-input) (#150). Keep the solver search and leave selection unchanged. All four alternatives avoid 97,817 stack operands. Only one input has an interval below one for the best matched mean.
 
 - 2026-12-22. [R283 Compare memory destinations and backward coalescing across three codecs](benchmarks/meaning/README.md#r283-compare-memory-destinations-and-backward-coalescing-across-three-codecs) (#150). Prioritize the indexed updates. The larger memory combination improves Zstd by 2.13% but increases LZ4 time by 0.85%. Both backward coalescing policies add over two million stack operands on Zstd.

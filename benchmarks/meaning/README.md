@@ -17456,3 +17456,53 @@ streams. Use R274's protocol with seeds starting at 285.
 | DVI | 1.0553 [1.0157, 1.0749] | 1.0855 [1.0358, 1.1068] | 1.0650 [1.0353, 1.1093] | 1.0443 [0.9991, 1.0818] | 1.0533 [1.0156, 1.0798] |
 | SQLite | 1.0557 [1.0261, 1.0796] | 1.0472 [1.0152, 1.0698] | 1.0400 [1.0242, 1.0646] | 1.0524 [1.0269, 1.0797] | 1.0594 [1.0311, 1.0735] |
 | Geometric mean | 1.0562 | 1.0572 | 1.0407 | 1.0549 | 1.0470 |
+
+## R285 Preserve a frame slot across disjoint signed reads
+
+R261 remembers the last frame slot loaded into a register.
+It preserves the fact across ordinary disjoint loads, but
+forgets it across a sign-extending load. Signed keeps it
+if the destination differs from both the register and the
+stack pointer. A label or untracked instruction still
+breaks the sequence. The compiler can now skip a second
+reload before reading an adjacent field with the same base.
+
+Cross Signed with R115 block-local value tracking (Local)
+and R116 dependency costing (Timed). Both reuse 859 slots
+and 63 addresses in the 1.6.0 module. Each policy gets five
+more stack bypasses with Signed. Count executed differences
+on six Zstd round trips. Use 80 trials per placement and
+seeds starting at 286. Check 9,000 Zstd frames and 9,792
+LZ4 blocks against Clang before timing.
+
+| Variant | Instructions | Stack operands | Copies | LEAs | Jumps | Executed bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Signed | -240,831 | -240,870 | +26 | 0 | 0 | -1,926,752 |
+| Local | +2,241,683 | +2,140,736 | +601,552 | -724,231 | 0 | +10,494,339 |
+| LocalSigned | +2,000,826 | +1,899,866 | +601,565 | -724,231 | 0 | +8,567,379 |
+| Timed | +2,241,683 | +2,140,691 | +601,552 | -724,186 | 0 | +10,494,378 |
+| TimedSigned | +2,000,826 | +1,899,821 | +601,565 | -724,186 | 0 | +8,567,418 |
+
+### Matched entry addresses
+
+| Input | Signed | Local | LocalSigned | Timed | TimedSigned |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Source | 0.9916 [0.9792, 1.0035] | 1.0184 [1.0038, 1.0306] | 1.0120 [1.0012, 1.0267] | 1.0157 [0.9996, 1.0284] | 1.0175 [1.0077, 1.0297] |
+| Code | 1.0018 [0.9882, 1.0180] | 1.0169 [0.9979, 1.0260] | 1.0117 [0.9997, 1.0243] | 1.0104 [1.0003, 1.0230] | 1.0164 [1.0051, 1.0297] |
+| PDF | 1.0093 [0.9901, 1.0248] | 1.0003 [0.9825, 1.0161] | 1.0017 [0.9850, 1.0251] | 1.0040 [0.9829, 1.0201] | 1.0024 [0.9823, 1.0208] |
+| Periodic | 1.0062 [0.9890, 1.0201] | 1.0451 [1.0239, 1.0636] | 1.0126 [0.9970, 1.0315] | 1.0388 [1.0204, 1.0582] | 1.0269 [1.0105, 1.0551] |
+| DVI | 0.9974 [0.9867, 1.0066] | 1.0152 [1.0056, 1.0231] | 1.0194 [1.0081, 1.0285] | 1.0188 [1.0123, 1.0283] | 1.0135 [1.0052, 1.0231] |
+| SQLite | 0.9935 [0.9841, 1.0022] | 1.0143 [1.0072, 1.0265] | 1.0128 [1.0041, 1.0186] | 1.0117 [1.0001, 1.0239] | 1.0182 [1.0015, 1.0281] |
+| Geometric mean | 0.9999 | 1.0183 | 1.0117 | 1.0165 | 1.0158 |
+
+### Natural placement against Clang
+
+| Input | Control | Signed | Local | LocalSigned | Timed | TimedSigned |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Source | 1.0812 [1.0521, 1.1045] | 1.0654 [1.0401, 1.0885] | 1.0911 [1.0606, 1.1106] | 1.1099 [1.0724, 1.1330] | 1.1103 [1.0928, 1.1323] | 1.1221 [1.0814, 1.1514] |
+| Code | 1.0747 [1.0578, 1.1155] | 1.1053 [1.0905, 1.1256] | 1.1144 [1.0846, 1.1385] | 1.1231 [1.0920, 1.1555] | 1.1254 [1.0900, 1.1400] | 1.1197 [1.0865, 1.1502] |
+| PDF | 1.0500 [1.0256, 1.0890] | 1.0809 [1.0530, 1.1137] | 1.0776 [1.0374, 1.1320] | 1.0718 [1.0360, 1.0855] | 1.0788 [1.0449, 1.1238] | 1.0759 [1.0547, 1.1126] |
+| Periodic | 1.0824 [1.0270, 1.1347] | 1.0729 [1.0227, 1.1123] | 1.0917 [1.0653, 1.1419] | 1.1137 [1.0611, 1.1416] | 1.0974 [1.0575, 1.1417] | 1.1199 [1.0503, 1.1978] |
+| DVI | 1.0883 [1.0630, 1.1211] | 1.0571 [1.0435, 1.0842] | 1.0833 [1.0760, 1.0959] | 1.0989 [1.0688, 1.1187] | 1.1103 [1.0885, 1.1354] | 1.0846 [1.0683, 1.1049] |
+| SQLite | 1.0896 [1.0629, 1.1110] | 1.0892 [1.0716, 1.1093] | 1.1215 [1.0855, 1.1395] | 1.0915 [1.0776, 1.1152] | 1.1377 [1.1025, 1.1729] | 1.1242 [1.1052, 1.1480] |
+| Geometric mean | 1.0776 | 1.0784 | 1.0965 | 1.1014 | 1.1098 | 1.1076 |
