@@ -28,7 +28,8 @@ def extract(path, dest, position):
             dest.mkdir(parents=True, exist_ok=True)
             for name in NAMES:
                 raw = archive.read(name)
-                start = {"first": 0, "center": (len(raw) - SIZE) // 2,
+                start = {"first": 0, "quarter": (len(raw) - SIZE) // 4,
+                         "center": (len(raw) - SIZE) // 2,
                          "last": len(raw) - SIZE}[position]
                 data = raw[start:start + SIZE]
                 if len(data) != SIZE:
@@ -41,6 +42,6 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("archive", type=Path)
     p.add_argument("dest", type=Path)
-    p.add_argument("--position", choices=("first", "center", "last"), default="center")
+    p.add_argument("--position", choices=("first", "quarter", "center", "last"), default="center")
     args = p.parse_args()
     extract(args.archive, args.dest, args.position)

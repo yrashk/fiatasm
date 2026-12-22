@@ -18058,3 +18058,39 @@ The equal-weight geometric mean across 36 ratios is 1.0543.
 | 1.5.7 | 375.6 | 363.1 | 4744.7 | 0.9774 [0.9715, 0.9896] | 12.6660 [12.4059, 12.7394] | 855,970 | 614,234 |
 | 1.6.0 | 372.0 | 363.4 | 4709.7 | 0.9742 [0.9686, 0.9865] | 12.7299 [12.5591, 12.8453] | 858,813 | 616,302 |
 Zstd still shows the largest gap on both releases. Repeated LZ4 and zlib measurements use the same sources in two different linked programs.
+
+## R294 Measure frozen codec binaries on disjoint Silesia ranges
+
+Freeze the R293 x86-64 binaries for the release with
+Zstd 1.6.0. Take a fourth range from each Silesia member
+by starting at floor((length - 262144) / 4). Check that
+each range is disjoint from the prefix, center and suffix.
+These are new byte ranges from known files. The build
+does not use any of the samples as profile input.
+
+Use [silesia.py](silesia.py) with `--position quarter`
+and the R240 archive. In alphabetical order run the
+measurement step of [matched.py](matched.py) with seeds
+294 through 305, 48 trials per placement and the same
+four sets of function addresses for both compilers.
+Compare all output streams before timing. Ratios divide
+Fiat time by Clang time with paired 95% intervals.
+
+
+| Member | LZ4 | zlib | Zstd |
+| --- | ---: | ---: | ---: |
+| dickens | 1.0817 [1.0689, 1.0977] | 1.0464 [1.0298, 1.0588] | 1.0528 [1.0435, 1.0665] |
+| mozilla | 1.0378 [1.0301, 1.0519] | 1.0651 [1.0520, 1.0768] | 1.1057 [1.0950, 1.1147] |
+| mr | 1.0535 [1.0417, 1.0694] | 1.0419 [1.0336, 1.0512] | 1.0591 [1.0418, 1.0704] |
+| nci | 1.0758 [1.0501, 1.0943] | 0.9980 [0.9835, 1.0108] | 1.0842 [1.0657, 1.0955] |
+| ooffice | 1.0532 [1.0420, 1.0685] | 1.0596 [1.0437, 1.0758] | 1.0868 [1.0765, 1.0973] |
+| osdb | 1.0506 [1.0282, 1.0766] | 1.0730 [1.0580, 1.0937] | 1.0982 [1.0868, 1.1183] |
+| reymont | 1.0803 [1.0681, 1.0915] | 1.0503 [1.0395, 1.0621] | 1.0671 [1.0569, 1.0755] |
+| samba | 0.8841 [0.8564, 0.9070] | 1.1006 [1.0853, 1.1285] | 1.0923 [1.0665, 1.1147] |
+| sao | 1.0452 [1.0194, 1.0651] | 1.0656 [1.0452, 1.0836] | 1.1129 [1.0829, 1.1398] |
+| webster | 1.0683 [1.0477, 1.0796] | 1.0355 [1.0077, 1.0507] | 1.0639 [1.0539, 1.0749] |
+| x-ray | 1.0099 [0.9954, 1.0327] | 1.1094 [1.0973, 1.1244] | 1.0778 [1.0705, 1.0870] |
+| xml | 1.0391 [1.0241, 1.0549] | 0.9848 [0.9704, 1.0021] | 1.0890 [1.0783, 1.1015] |
+| Geometric mean | 1.0386 | 1.0519 | 1.0823 |
+
+Equal weight across 36 cells gives 1.0575.

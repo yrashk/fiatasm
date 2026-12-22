@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R294 Measure frozen codec binaries on disjoint Silesia ranges](benchmarks/meaning/README.md#r294-measure-frozen-codec-binaries-on-disjoint-silesia-ranges)
+(#150) On twelve unused ranges of known files the R292 runtime was 1.0575 times Clang at matching function addresses. Zstd took 1.0823 times Clang.
+
 [R293 Compare integrated code with Clang at matching function addresses](benchmarks/meaning/README.md#r293-compare-integrated-code-with-clang-at-matching-function-addresses)
 (#150) Across two releases, three codecs and six inputs the R292 runtime ratio was 1.0543 against Clang. Bitcode to ELF was 12.67 to 12.73 times faster. Function bodies occupied about 39% more bytes.
 
