@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R274 Check LZ4 block boundaries and trial byte updates](benchmarks/meaning/README.md#r274-check-lz4-block-boundaries-and-trial-byte-updates)
+(#150) adds 272 LZ4 comparisons per object per input, including constrained destinations and continuation blocks. The timed input takes none of the 30 cross-block updates.
+
 [R273 Rebuild addresses from live indices at pointer choices](benchmarks/meaning/README.md#r273-rebuild-addresses-from-live-indices-at-pointer-choices)
 (#150) tests removing four address phis and sinking eight address computations. The best Zstd mean saves 0.09% at matched addresses.
 

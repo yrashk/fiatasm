@@ -16760,3 +16760,78 @@ Dynamic changes below cover six round trips.
 Phi and Local each save stack operands alone. Together they
 increase pressure enough to reverse the sign. HeadBoth has
 the best natural mean and the worst matched mean.
+
+## R274 Check LZ4 block boundaries and trial byte updates
+
+Consider an ordinary byte load immediately before a branch.
+Both successors must start with an optional truncation and
+a byte addition that writes back to the same address. Each
+must have one predecessor. The additions must account for
+both uses of the read and feed only those stores.
+
+Update delays the load to the chosen successor and emits a
+single byte memory addition with a register or an immediate.
+This changes 30 stores in five LZ4 functions. Byte replaces
+162 byte constant stores with immediate forms. Short combines
+these. Wide tries 1,710 stores of 16, 32 and 64 bits, requiring
+a signed 32-bit immediate for the last group. Constants enables
+Byte and Wide. All adds Update to Constants.
+
+These scratch machine encodings assume ordinary memory and
+dead flags. They test potential gain ahead of formalizing
+new forms. Check 10,500 Zstd frames and the streams for all
+three codecs. Use 96 trials per placement on LZ4 with R269's
+protocol and seeds starting at 275.
+
+### LZ4 block checks
+
+Run [codec_levels.py](codec_levels.py) with `--lz4` and the
+directory containing lz4.h in place of the Zstd include
+directory. [lz4_blocks.c](lz4_blocks.c) checks 21 input sizes,
+including 65,546 through 65,548 bytes across the table switch.
+For each size, compare five acceleration settings and seven
+destination limits. Also run four consecutive 64 KiB blocks
+at each acceleration and decode against the original prefix.
+Compare consumed lengths as well as bytes. All seven objects
+agree with Clang on 272 blocks per input, 11,424 comparisons.
+
+The dynamic counts below cover the six timed round trips,
+which use default compression. They exclude this extra suite.
+
+| Variant | Instructions | Stack operands | Copies | LEAs | Jumps | Executed bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Update | 0 | 0 | 0 | 0 | 0 | 0 |
+| Byte | -100,354 | 0 | 0 | 0 | 0 | -460,549 |
+| Short | -100,354 | 0 | 0 | 0 | 0 | -460,549 |
+| Wide | -11,460 | 0 | +36 | 0 | 0 | +45,595 |
+| Constants | -111,814 | 0 | +36 | 0 | 0 | -414,954 |
+| All | -111,814 | 0 | +36 | 0 | 0 | -414,954 |
+
+### Matched entry addresses
+
+| Input | Update | Byte | Short | Wide | Constants | All |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Source | 0.9930 [0.9866, 0.9997] | 0.9984 [0.9888, 1.0054] | 1.0012 [0.9911, 1.0073] | 0.9976 [0.9886, 1.0058] | 1.0011 [0.9904, 1.0133] | 0.9984 [0.9872, 1.0074] |
+| Code | 0.9923 [0.9815, 1.0046] | 0.9874 [0.9742, 0.9996] | 1.0001 [0.9868, 1.0114] | 0.9981 [0.9863, 1.0104] | 0.9980 [0.9900, 1.0104] | 0.9841 [0.9764, 0.9956] |
+| PDF | 1.0246 [0.9941, 1.0457] | 1.0063 [0.9846, 1.0387] | 1.0103 [0.9820, 1.0279] | 1.0017 [0.9874, 1.0252] | 1.0164 [0.9888, 1.0378] | 0.9968 [0.9774, 1.0232] |
+| Periodic | 1.0116 [0.9991, 1.0219] | 1.0005 [0.9894, 1.0192] | 0.9997 [0.9855, 1.0150] | 1.0051 [0.9948, 1.0191] | 0.9985 [0.9860, 1.0163] | 0.9962 [0.9823, 1.0109] |
+| DVI | 1.0095 [0.9998, 1.0161] | 0.9962 [0.9865, 1.0021] | 0.9988 [0.9886, 1.0113] | 1.0037 [0.9916, 1.0109] | 1.0036 [0.9939, 1.0121] | 0.9996 [0.9883, 1.0066] |
+| SQLite | 0.9968 [0.9877, 1.0096] | 0.9993 [0.9887, 1.0112] | 0.9955 [0.9820, 1.0028] | 1.0054 [0.9918, 1.0200] | 1.0041 [0.9933, 1.0163] | 1.0031 [0.9918, 1.0102] |
+| Geometric mean | 1.0046 | 0.9980 | 1.0009 | 1.0019 | 1.0036 | 0.9964 |
+
+### Natural placement against Clang
+
+| Input | Control | Update | Byte | Short | Wide | Constants | All |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Source | 1.0752 [1.0443, 1.0988] | 1.0960 [1.0808, 1.1136] | 1.0846 [1.0682, 1.1025] | 1.0848 [1.0632, 1.0976] | 1.0999 [1.0734, 1.1128] | 1.0906 [1.0587, 1.1089] | 1.0880 [1.0711, 1.1069] |
+| Code | 1.0783 [1.0641, 1.1069] | 1.0955 [1.0808, 1.1139] | 1.0764 [1.0347, 1.0989] | 1.0878 [1.0725, 1.1006] | 1.0951 [1.0818, 1.1112] | 1.1136 [1.0951, 1.1291] | 1.1046 [1.0845, 1.1440] |
+| PDF | 0.8163 [0.7908, 0.8646] | 0.8330 [0.7960, 0.8645] | 0.8287 [0.8132, 0.8446] | 0.8087 [0.7691, 0.8473] | 0.8177 [0.7625, 0.8315] | 0.8110 [0.7834, 0.8857] | 0.7777 [0.7538, 0.8091] |
+| Periodic | 1.1065 [1.0805, 1.1391] | 1.0987 [1.0802, 1.1260] | 1.1167 [1.0775, 1.1479] | 1.1163 [1.0932, 1.1550] | 1.1038 [1.0790, 1.1279] | 1.0718 [1.0532, 1.0962] | 1.1126 [1.0974, 1.1382] |
+| DVI | 1.0944 [1.0606, 1.1226] | 1.0830 [1.0592, 1.1012] | 1.0743 [1.0430, 1.0920] | 1.0777 [1.0634, 1.0919] | 1.0795 [1.0555, 1.1063] | 1.0877 [1.0630, 1.0992] | 1.0813 [1.0607, 1.0989] |
+| SQLite | 1.0744 [1.0473, 1.0904] | 1.0705 [1.0564, 1.0840] | 1.0809 [1.0614, 1.1058] | 1.0812 [1.0664, 1.0966] | 1.0934 [1.0796, 1.1123] | 1.0956 [1.0649, 1.1157] | 1.0846 [1.0681, 1.0984] |
+| Geometric mean | 1.0353 | 1.0412 | 1.0385 | 1.0367 | 1.0424 | 1.0390 | 1.0336 |
+
+Update does not change the executed instruction counts on
+these six inputs. Byte and Short have identical counts, as
+do Constants and All. Differences between their timings can
+include placement effects within functions and run noise.

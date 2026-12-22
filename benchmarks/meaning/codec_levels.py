@@ -1,4 +1,4 @@
-"""Compare Zstd objects at multiple levels and block boundaries on x86-64 Linux."""
+"""Compare Zstd or LZ4 objects at multiple settings and block boundaries on x86-64 Linux."""
 
 import argparse
 import hashlib
@@ -45,7 +45,7 @@ int main(void) {
 """
 
 
-def frames(binary, data):
+def frames(binary, data, count=250):
     stream = sp.check_output([binary], input=data)
     rows = {}
     pos = 0
@@ -57,21 +57,27 @@ def frames(binary, data):
             raise ValueError((binary, "bad record", key))
         rows[key] = stream[pos : pos + length]
         pos += length
-    if len(rows) != 250:
+    if len(rows) != count:
         raise ValueError((binary, len(rows)))
     return rows
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("include", type=Path, help="path containing zstd.h")
+    p.add_argument("--lz4", action="store_true", help="exercise LZ4 blocks instead of Zstd frames")
+    p.add_argument("include", type=Path, help="path containing zstd.h or lz4.h")
     p.add_argument("reference", type=Path)
     p.add_argument("object", type=Path, nargs="+")
     p.add_argument("--input", action="append", type=Path, required=True, help="256 KiB sample")
     args = p.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         src = Path(tmp) / "compare.c"
-        src.write_text(DRIVER)
+        if args.lz4:
+            src = Path(__file__).with_name("lz4_blocks.c")
+            count = 272
+        else:
+            src.write_text(DRIVER)
+            count = 250
         binaries = []
         for i, obj in enumerate([args.reference, *args.object]):
             exe = Path(tmp) / f"run{i}"
@@ -96,9 +102,9 @@ def main():
             if len(data) != 262144:
                 raise ValueError((datafile, "expected 256 KiB"))
             print(datafile, hashlib.sha256(data).hexdigest(), flush=True)
-            expected = frames(binaries[0], data)
+            expected = frames(binaries[0], data, count)
             for obj, exe in zip(args.object, binaries[1:]):
-                actual = frames(exe, data)
+                actual = frames(exe, data, count)
                 for key, frame in expected.items():
                     if actual.get(key) != frame:
                         raise ValueError((datafile, obj, "stream mismatch", key))
