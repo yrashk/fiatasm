@@ -15216,3 +15216,54 @@ The matched improvement is 2.28% on this set and 1.51% in
 R239. Only xml has a matched interval that includes one.
 These are per-file intervals without a multiple-test correction.
 They measure timing noise on fixed samples.
+
+## R247 Carry an intermediate from a load across a backedge
+
+Freeze the R242 compiler to isolate this change from R245.
+Look for an innermost loop with a preheader and a distinct
+latch. A header phi takes a load from the preheader and a simple
+load in the header for the next iteration. The phi and recurring
+load each have one use. Follow up to four one-use constant
+operations among add, multiply, bitwise AND and shifts. Evaluate
+the prefix for the initial and next values, carry that result
+in the phi and remove the original prefix. No memory access
+moves. The experiment finds 14 products followed by shifts in
+five LZ4 functions.
+
+Compare a single operation (1) and the full chain (2). Load
+computes the next value directly after the load. End computes
+it before the header branch. Latch computes it before the
+backedge branch. Use R231 on LZ4, 64 trials per placement and
+seeds starting at 248. All streams matched. The seven distinct
+objects passed 10,500 Zstd frame checks.
+
+### Matched entry addresses
+
+| Input | Load1 | Load2 | End1 | End2 | Latch1 | Latch2 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Source | 1.0170 [1.0081, 1.0272] | 1.0237 [1.0132, 1.0346] | 1.0076 [0.9930, 1.0168] | 0.9932 [0.9792, 1.0017] | 1.0130 [1.0016, 1.0261] | 0.9968 [0.9895, 1.0072] |
+| Code | 1.0221 [1.0094, 1.0344] | 1.0239 [1.0093, 1.0386] | 1.0023 [0.9927, 1.0165] | 0.9815 [0.9700, 0.9938] | 1.0184 [1.0084, 1.0273] | 1.0061 [0.9956, 1.0233] |
+| PDF | 1.0086 [0.9913, 1.0331] | 1.0095 [0.9822, 1.0379] | 0.9998 [0.9747, 1.0290] | 0.9976 [0.9734, 1.0125] | 1.0716 [1.0533, 1.1016] | 1.0731 [1.0487, 1.0947] |
+| Periodic | 1.0011 [0.9855, 1.0207] | 1.0037 [0.9916, 1.0222] | 1.0021 [0.9842, 1.0177] | 0.9985 [0.9791, 1.0163] | 1.0171 [0.9942, 1.0339] | 1.0023 [0.9889, 1.0203] |
+| DVI | 1.0185 [1.0096, 1.0383] | 1.0233 [1.0116, 1.0421] | 1.0053 [0.9935, 1.0173] | 0.9778 [0.9645, 0.9907] | 1.0125 [1.0006, 1.0276] | 1.0062 [0.9937, 1.0209] |
+| SQLite | 1.0141 [1.0047, 1.0265] | 1.0062 [0.9913, 1.0208] | 1.0011 [0.9824, 1.0172] | 0.9841 [0.9765, 0.9988] | 1.0228 [1.0070, 1.0372] | 0.9977 [0.9862, 1.0088] |
+| Geometric mean | 1.0135 | 1.0150 | 1.0030 | 0.9888 | 1.0257 | 1.0134 |
+
+### Natural placement against Clang
+
+| Input | Control | Load1 | Load2 | End1 | End2 | Latch1 | Latch2 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Source | 1.0926 [1.0780, 1.1125] | 1.1077 [1.0910, 1.1244] | 1.1179 [1.0976, 1.1366] | 1.0982 [1.0756, 1.1315] | 1.0809 [1.0673, 1.1123] | 1.1109 [1.0873, 1.1285] | 1.0908 [1.0767, 1.1253] |
+| Code | 1.1001 [1.0699, 1.1284] | 1.1255 [1.1029, 1.1634] | 1.1546 [1.1211, 1.1846] | 1.1331 [1.1029, 1.1532] | 1.0780 [1.0620, 1.0990] | 1.1369 [1.1151, 1.1588] | 1.1220 [1.0884, 1.1383] |
+| PDF | 1.0324 [1.0023, 1.0529] | 1.0662 [1.0436, 1.1387] | 1.0240 [0.9881, 1.0654] | 1.0315 [1.0109, 1.0588] | 1.0234 [0.9899, 1.0709] | 1.0312 [0.9996, 1.0840] | 1.0099 [0.9860, 1.0510] |
+| Periodic | 1.0339 [0.9984, 1.0618] | 1.0470 [1.0134, 1.1034] | 1.0544 [1.0341, 1.0823] | 1.0248 [0.9992, 1.0604] | 1.0308 [0.9941, 1.0567] | 1.0187 [0.9966, 1.0396] | 1.0405 [1.0273, 1.0783] |
+| DVI | 1.0981 [1.0787, 1.1273] | 1.1382 [1.1197, 1.1565] | 1.1462 [1.1188, 1.1711] | 1.1331 [1.1060, 1.1536] | 1.0898 [1.0528, 1.1229] | 1.1233 [1.0943, 1.1382] | 1.1105 [1.0715, 1.1493] |
+| SQLite | 1.0886 [1.0409, 1.1198] | 1.0856 [1.0634, 1.1286] | 1.1077 [1.0802, 1.1421] | 1.0991 [1.0660, 1.1191] | 1.0622 [1.0336, 1.0952] | 1.0846 [1.0487, 1.1126] | 1.0575 [1.0238, 1.1111] |
+| Geometric mean | 1.0739 | 1.0946 | 1.0998 | 1.0858 | 1.0605 | 1.0833 | 1.0711 |
+
+End2 reduces matched time on every point estimate. Three
+intervals exclude one. The natural ratio against Clang falls
+from 1.0739 to 1.0605. Executed instruction count actually
+rises by 66,079 from 22,748,493 with codec_work.py. Register
+copies increase by 216,476, but executed bytes fall by 951,790.
+Treat the winner among six alternatives as exploratory.

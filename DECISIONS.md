@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R247 Carry an intermediate from a load across a backedge](benchmarks/meaning/README.md#r247-carry-an-intermediate-from-a-load-across-a-backedge) (#150). Repeat the best candidate with the integrated loop layout on different data. Five alternatives slow down the mean, including moving the same chain immediately after the load.
+
 - 2026-12-22. [R246 Test the carried address on twelve Silesia files](benchmarks/meaning/README.md#r246-test-the-carried-address-on-twelve-silesia-files) (#150). Retain the existing optional setting. Every matched point estimate improves on this set, but the R239 slowdown on Periodic still matters. The natural ratio of 1.0162 against Clang needs a direct matched comparison.
 
 - 2026-12-22. [R245 Group conditional loop paths in the x64 chain layout](benchmarks/meaning/README.md#r245-group-conditional-loop-paths-in-the-x64-chain-layout) (#150). Use the header-first order under the existing --chain-blocks option. This repeats the R240 gain without changing the header alignment rule. Preserve the original CFG, phi copies and explicit weights on the path choice.
