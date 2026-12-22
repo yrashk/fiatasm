@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R278 Compare peeling and pairing on seven block loops](benchmarks/meaning/README.md#r278-compare-peeling-and-pairing-on-seven-block-loops)
+(#150) measures the cost of carrying results out of loops with several exits. Preparing the exits alone adds 1.52 million instructions and slows Zstd by 1.79%.
+
 [R277 Combine private index and displacement operations](benchmarks/meaning/README.md#r277-combine-private-index-and-displacement-operations)
 (#150) tests six address combinations. Combining a trailing displacement before a phi removes 97,837 executed LEAs and saves 0.76% on the matched LZ4 mean.
 

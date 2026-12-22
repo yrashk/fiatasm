@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R278 Compare peeling and pairing on seven block loops](benchmarks/meaning/README.md#r278-compare-peeling-and-pairing-on-seven-block-loops) (#150). Keep the existing loop eligibility. Pairing adds 1.54 million stack operands and peeling adds 4.00 million. Grouping alone saves executed bytes but does not improve matched time.
+
 - 2026-12-22. [R277 Combine private index and displacement operations](benchmarks/meaning/README.md#r277-combine-private-index-and-displacement-operations) (#150). Test JoinLast with count projections and byte updates before adopting it. Only the DVI interval excludes one in its favor and its natural result is slower.
 
 - 2026-12-22. [R276 Derive byte stores and updates from x64 meanings](benchmarks/meaning/README.md#r276-derive-byte-stores-and-updates-from-x64-meanings) (#150). Keep the ISA forms and independent solver check. Leave the compiler experiment disabled pending broader execution results. The new ADD forms tie the latency of separate operations before copies.

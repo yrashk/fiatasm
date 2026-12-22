@@ -17004,3 +17004,71 @@ R274's 11,424 LZ4 block checks also pass. The order of the
 operations matters. Combining a leading displacement at a
 join adds 164,842 stack operands while eliminating only 44
 LEAs on the six round trips.
+
+## R278 Compare peeling and pairing on seven block loops
+
+Select innermost loops with a preheader, a single latch,
+4 to 10 blocks, at most 96 instructions and at least one
+side-effect-free R199 pointer choice. Allow simple memory
+operations and scalar arithmetic. Exclude address-taken
+blocks, non-branch terminators and duplicate successors.
+Four loops in `ZSTD_compressBlock_doubleFast` qualify, each
+with seven blocks and two pointer choices.
+
+Closed uses LLVM's formLCSSA utility to place live results
+on the loop exits. This is a diagnostic dependency in the
+experiment. Fiat constructs all copies itself. For Pair,
+substitute each original backedge input for the corresponding
+header phi in the second visit. Redirect the first backedge
+to the copy and reconnect the copied latch to the header.
+Peel makes a separate first visit from the preheader, with
+the original loop taking over afterwards. Duplicate the exit
+phi inputs on every copied edge and preserve every guard.
+Verify SSA before emitting either treatment.
+
+Group places loop blocks consecutively in their original
+IR order. PairGroup and PeelGroup do that for both visits,
+first visit followed by second. Compare with R269 Control
+and use 64 trials per placement starting at seed 279.
+Check all three streams and 10,500 frames. The full repository
+suite ran on separate cores at the same time. Use the paired
+comparisons within this run. Natural Clang ratios here
+should not be compared directly with R261.
+
+| Variant | Instructions | Stack operands | Copies | LEAs | Jumps | Executed bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Closed | +1,521,402 | +265,719 | +477,087 | 0 | +326,908 | +7,341,319 |
+| Pair | +3,518,995 | +1,543,084 | +881,263 | 0 | +328,202 | +11,877,609 |
+| PairGroup | +3,534,135 | +1,543,084 | +881,263 | 0 | +410,993 | +10,651,368 |
+| Peel | +5,889,447 | +3,997,968 | +1,151,432 | 0 | +428,429 | +22,298,771 |
+| PeelGroup | +5,920,267 | +3,997,968 | +1,151,432 | 0 | +639,251 | +21,437,191 |
+| Group | -156,556 | 0 | 0 | 0 | +154,838 | -2,249,912 |
+
+### Matched entry addresses
+
+| Input | Closed | Pair | PairGroup | Peel | PeelGroup | Group |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Source | 1.0232 [1.0028, 1.0472] | 1.0309 [1.0034, 1.0521] | 1.0260 [1.0084, 1.0514] | 1.0713 [1.0514, 1.0960] | 1.0655 [1.0474, 1.0911] | 1.0134 [0.9931, 1.0335] |
+| Code | 1.0203 [1.0110, 1.0308] | 1.0185 [1.0104, 1.0366] | 1.0269 [1.0153, 1.0394] | 1.0600 [1.0520, 1.0680] | 1.0587 [1.0469, 1.0692] | 0.9983 [0.9830, 1.0073] |
+| PDF | 1.0213 [1.0084, 1.0378] | 1.0247 [1.0115, 1.0422] | 1.0186 [1.0016, 1.0323] | 1.1138 [1.0975, 1.1309] | 1.1011 [1.0888, 1.1111] | 0.9856 [0.9733, 0.9987] |
+| Periodic | 0.9993 [0.9827, 1.0166] | 1.0125 [0.9943, 1.0263] | 1.0004 [0.9874, 1.0141] | 1.0158 [1.0047, 1.0332] | 1.0189 [1.0064, 1.0316] | 1.0054 [0.9937, 1.0176] |
+| DVI | 1.0222 [1.0152, 1.0279] | 1.0283 [1.0197, 1.0363] | 1.0299 [1.0213, 1.0378] | 1.0616 [1.0531, 1.0770] | 1.0737 [1.0615, 1.0817] | 1.0060 [0.9968, 1.0149] |
+| SQLite | 1.0214 [1.0143, 1.0285] | 1.0227 [1.0138, 1.0298] | 1.0238 [1.0153, 1.0344] | 1.0608 [1.0472, 1.0678] | 1.0579 [1.0522, 1.0675] | 1.0014 [0.9909, 1.0090] |
+| Geometric mean | 1.0179 | 1.0229 | 1.0209 | 1.0635 | 1.0624 | 1.0017 |
+
+### Natural placement against Clang
+
+| Input | Control | Closed | Pair | PairGroup | Peel | PeelGroup | Group |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Source | 1.1483 [1.0798, 1.2038] | 1.1267 [1.0580, 1.1738] | 1.1506 [1.1029, 1.2011] | 1.1113 [1.0791, 1.1337] | 1.1555 [1.1126, 1.2007] | 1.2238 [1.1634, 1.2737] | 1.1287 [1.0788, 1.1830] |
+| Code | 1.1025 [1.0663, 1.1147] | 1.1183 [1.1044, 1.1360] | 1.1276 [1.1008, 1.1492] | 1.1251 [1.1064, 1.1553] | 1.1646 [1.1416, 1.1782] | 1.1749 [1.1413, 1.1986] | 1.0921 [1.0719, 1.1124] |
+| PDF | 1.1550 [1.1314, 1.1790] | 1.2032 [1.1645, 1.2315] | 1.2152 [1.1821, 1.2433] | 1.1694 [1.1357, 1.1898] | 1.3209 [1.2712, 1.3504] | 1.2698 [1.2298, 1.3074] | 1.1649 [1.1239, 1.1915] |
+| Periodic | 1.2049 [1.1695, 1.2532] | 1.2164 [1.1856, 1.2506] | 1.2130 [1.1912, 1.2546] | 1.2368 [1.1878, 1.2674] | 1.2606 [1.2248, 1.2947] | 1.2683 [1.2288, 1.3026] | 1.2181 [1.1714, 1.2453] |
+| DVI | 1.1161 [1.1061, 1.1441] | 1.1400 [1.1199, 1.1534] | 1.1425 [1.1281, 1.1534] | 1.1478 [1.1360, 1.1553] | 1.1838 [1.1733, 1.1917] | 1.1950 [1.1747, 1.2211] | 1.1291 [1.1124, 1.1417] |
+| SQLite | 1.1113 [1.0930, 1.1317] | 1.1311 [1.1084, 1.1387] | 1.1394 [1.1129, 1.1578] | 1.1660 [1.1309, 1.1893] | 1.1749 [1.1584, 1.2014] | 1.1759 [1.1519, 1.1899] | 1.1313 [1.1182, 1.1540] |
+| Geometric mean | 1.1392 | 1.1553 | 1.1642 | 1.1587 | 1.2086 | 1.2173 | 1.1434 |
+
+The function grows from 20,035 bytes to 22,073 for Closed,
+24,329 for Pair and 24,158 for Peel. The extra exit values
+compete for homes even when no copy of the loop is present.
+All variants lose at matched addresses.
