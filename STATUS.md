@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R288 Rank ready instructions by peak live values and dependency stalls](benchmarks/meaning/README.md#r288-rank-ready-instructions-by-peak-live-values-and-dependency-stalls)
+(#150) finds all eight schedules increase Zstd stack traffic despite accepting only lower scores with no higher estimated peak. The most favorable time ratio is 1.0021.
+
 [R287 Discover six ways to share successively shifted values](benchmarks/meaning/README.md#r287-discover-six-ways-to-share-successively-shifted-values)
 (#150) derives six dependency graphs with the same three-cycle sum. MiddleB reduces matched Zstd time by 1.28% relative to Control. Index alone saves 0.61%.
 

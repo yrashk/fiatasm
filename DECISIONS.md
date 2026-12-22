@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R288 Rank ready instructions by peak live values and dependency stalls](benchmarks/meaning/README.md#r288-rank-ready-instructions-by-peak-live-values-and-dependency-stalls) (#150). Reject this scheduling rule. Excluding live-ins and counting IR values before instruction folding gives an unreliable register pressure estimate. Even the smallest increase is 502,046 stack operands.
+
 - 2026-12-22. [R287 Discover six ways to share successively shifted values](benchmarks/meaning/README.md#r287-discover-six-ways-to-share-successively-shifted-values) (#150). Keep the search offline. The fastest graph with explicit byte casts beats Index clearly on PDF alone. At natural placement none improves the rounded control mean.
 
 - 2026-12-22. [R286 Schedule complete read-only regions by output and operand order](benchmarks/meaning/README.md#r286-schedule-complete-read-only-regions-by-output-and-operand-order) (#150). Keep the original order. Counting live outputs and time spent waiting for dependencies may distinguish orders that a walk from each root treats equally. Test those scores next.

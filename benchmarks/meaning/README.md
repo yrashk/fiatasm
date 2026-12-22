@@ -17646,3 +17646,66 @@ Here are changes on the six Zstd round trips.
 Pair MiddleB directly with Index on PDF for 0.9794
 [0.9620, 0.9912]. The other five paired intervals include
 one. These are exploratory comparisons across twelve choices.
+
+## R288 Rank ready instructions by peak live values and dependency stalls
+
+Use R286 regions, this time constructing the schedule from
+ready operations. Count internal results still needed by
+later instructions or by users outside the region. Exclude
+live-ins. Minimize the sum of the live counts plus three
+times the peak. Break ties by the longest path to an output,
+then insertion order. Use LoopRewrites timing from Fiat
+costs with a one-cycle fallback. Accept only strict score
+reductions that do not raise the peak.
+
+Peak weights the peak by 16. Wait adds the idle issue slots
+for a four-wide in-order model with those latencies. Both
+uses both changes. Beam retains eight partial schedules
+with distinct completed subsets at each step instead of
+one. Live adds four times the current live count to Beam
+with Peak. LiveWait also charges for idle slots. The live
+term affects pruning even though all complete schedules
+end with the same live count.
+
+Between six and 28 regions pass the gate. In the 73-operation
+encoding region, six of eight distinct alternatives cut
+the estimated peak from 16 to 13. The other two reach 14
+and 16. Check 16,500 Zstd frames and 17,952 LZ4 blocks over
+eleven builds. Two pairs of objects are identical. Keep one
+of each for timing. Use 64 trials per placement on Zstd
+starting at seed 289. Count differences on six round trips.
+
+| Variant | Instructions | Stack operands | Copies | LEAs | Jumps | Executed bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Peak | +1,204,228 | +722,500 | +120,424 | +361,266 | 0 | +7,466,372 |
+| Wait | +1,930,760 | +1,808,099 | +1,351 | +119,986 | 0 | +12,541,851 |
+| Both | +993,253 | +542,287 | +220,917 | +239,896 | 0 | +6,606,253 |
+| Beam | +956,993 | +742,908 | +332,283 | +359,854 | 0 | +6,911,387 |
+| BeamWait | +1,083,874 | +961,237 | +240,888 | +121,294 | 0 | +7,826,052 |
+| BeamBoth | +2,202,278 | +1,760,472 | +581,738 | -251,657 | +6 | +12,097,145 |
+| Live | +835,245 | +502,046 | +330,963 | +360,293 | 0 | +6,065,285 |
+| LiveWait | +1,797,932 | +1,347,698 | +448,282 | -109,274 | 0 | +9,827,607 |
+
+### Matched entry addresses
+
+| Input | Peak | Wait | Both | Beam | BeamWait | BeamBoth | Live | LiveWait |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Source | 1.0136 [1.0011, 1.0236] | 1.0226 [1.0137, 1.0344] | 1.0134 [1.0040, 1.0275] | 1.0115 [0.9970, 1.0239] | 1.0128 [1.0049, 1.0272] | 1.0183 [1.0021, 1.0305] | 1.0179 [1.0040, 1.0288] | 1.0080 [0.9979, 1.0178] |
+| Code | 1.0003 [0.9934, 1.0092] | 1.0077 [1.0026, 1.0154] | 1.0098 [1.0006, 1.0234] | 1.0041 [0.9936, 1.0139] | 1.0078 [1.0014, 1.0160] | 1.0144 [1.0051, 1.0237] | 1.0051 [0.9977, 1.0132] | 1.0101 [1.0039, 1.0245] |
+| PDF | 0.9943 [0.9698, 1.0163] | 0.9936 [0.9789, 1.0107] | 0.9951 [0.9830, 1.0164] | 0.9937 [0.9817, 1.0070] | 0.9933 [0.9757, 1.0136] | 1.0087 [0.9928, 1.0291] | 0.9897 [0.9717, 1.0112] | 1.0026 [0.9838, 1.0158] |
+| Periodic | 1.0239 [1.0054, 1.0407] | 1.0229 [1.0098, 1.0342] | 0.9979 [0.9785, 1.0215] | 1.0012 [0.9813, 1.0238] | 1.0247 [1.0051, 1.0473] | 1.0175 [1.0040, 1.0360] | 1.0066 [0.9894, 1.0318] | 1.0237 [1.0038, 1.0443] |
+| DVI | 1.0114 [1.0027, 1.0159] | 1.0096 [1.0004, 1.0193] | 1.0040 [0.9932, 1.0166] | 1.0018 [0.9947, 1.0104] | 1.0054 [0.9984, 1.0127] | 1.0138 [1.0024, 1.0230] | 1.0070 [0.9983, 1.0128] | 1.0081 [1.0012, 1.0160] |
+| SQLite | 1.0020 [0.9937, 1.0115] | 1.0187 [1.0047, 1.0283] | 1.0042 [0.9923, 1.0161] | 1.0000 [0.9899, 1.0130] | 1.0061 [0.9944, 1.0194] | 1.0205 [1.0085, 1.0311] | 1.0138 [0.9964, 1.0259] | 1.0115 [0.9995, 1.0219] |
+| Geometric mean | 1.0075 | 1.0125 | 1.0040 | 1.0021 | 1.0083 | 1.0155 | 1.0066 | 1.0107 |
+
+### Natural placement against Clang
+
+| Input | Control | Peak | Wait | Both | Beam | BeamWait | BeamBoth | Live | LiveWait |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Source | 1.0693 [1.0536, 1.1012] | 1.0795 [1.0627, 1.1021] | 1.0978 [1.0767, 1.1481] | 1.0689 [1.0494, 1.0880] | 1.0877 [1.0457, 1.1035] | 1.0813 [1.0620, 1.1038] | 1.0853 [1.0594, 1.1177] | 1.0776 [1.0561, 1.0960] | 1.0954 [1.0670, 1.1094] |
+| Code | 1.0691 [1.0536, 1.0921] | 1.0893 [1.0738, 1.1165] | 1.1074 [1.0796, 1.1246] | 1.0854 [1.0602, 1.1039] | 1.1018 [1.0732, 1.1142] | 1.1060 [1.0772, 1.1310] | 1.1293 [1.0997, 1.1472] | 1.0962 [1.0791, 1.1114] | 1.1034 [1.0763, 1.1280] |
+| PDF | 1.0931 [1.0282, 1.1358] | 1.0611 [1.0357, 1.0904] | 1.0877 [1.0495, 1.1008] | 1.0790 [1.0494, 1.1133] | 1.0844 [1.0497, 1.1122] | 1.0913 [1.0611, 1.1165] | 1.0844 [1.0523, 1.1168] | 1.0487 [1.0289, 1.0851] | 1.1240 [1.0846, 1.1641] |
+| Periodic | 1.1095 [1.0394, 1.1387] | 1.1084 [1.0708, 1.1426] | 1.1293 [1.0946, 1.1795] | 1.1099 [1.0512, 1.1463] | 1.0881 [1.0560, 1.1467] | 1.1566 [1.0627, 1.1909] | 1.1693 [1.1421, 1.2066] | 1.1152 [1.0591, 1.1575] | 1.1321 [1.0905, 1.1625] |
+| DVI | 1.0778 [1.0630, 1.1020] | 1.1006 [1.0649, 1.1189] | 1.0878 [1.0725, 1.1160] | 1.0829 [1.0476, 1.1119] | 1.0972 [1.0647, 1.1140] | 1.0922 [1.0624, 1.1120] | 1.0899 [1.0651, 1.1176] | 1.0859 [1.0507, 1.1129] | 1.1000 [1.0835, 1.1321] |
+| SQLite | 1.0735 [1.0409, 1.1062] | 1.0966 [1.0755, 1.1233] | 1.0776 [1.0489, 1.0936] | 1.0819 [1.0536, 1.1149] | 1.0957 [1.0631, 1.1183] | 1.0788 [1.0399, 1.1050] | 1.1025 [1.0714, 1.1359] | 1.0976 [1.0572, 1.1353] | 1.0948 [1.0540, 1.1155] |
+| Geometric mean | 1.0819 | 1.0891 | 1.0978 | 1.0846 | 1.0925 | 1.1007 | 1.1097 | 1.0867 | 1.1082 |
