@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R284 Derive updates for projected distances with a shared input](benchmarks/meaning/README.md#r284-derive-updates-for-projected-distances-with-a-shared-input)
+(#150) proves four displacement updates from 72 candidate relations. Computing the first distance in 32 bits takes 0.9945 times the matched LZ4 control.
+
 [R283 Compare memory destinations and backward coalescing across three codecs](benchmarks/meaning/README.md#r283-compare-memory-destinations-and-backward-coalescing-across-three-codecs)
 (#150) measures a 1.65% Zstd improvement for indexed unary updates, including 5.23% on PDF. Zstd executes 2,628,411 fewer instructions. LZ4 and zlib means move by less than 0.4% each.
 

@@ -17391,3 +17391,68 @@ The median of the six control build medians was 519.7 ms.
 | Periodic | 0.9879 [0.9583, 1.0347] | 0.9835 [0.9521, 1.0226] | 0.9931 [0.9737, 1.0100] | 0.9893 [0.9587, 1.0219] | 0.9978 [0.9601, 1.0274] | 1.0078 [0.9784, 1.0383] | 0.9980 [0.9780, 1.0336] | 1.0132 [0.9820, 1.0404] |
 | DVI | 0.9886 [0.9632, 1.0252] | 1.0050 [0.9680, 1.0269] | 1.0128 [0.9673, 1.0399] | 0.9852 [0.9641, 1.0099] | 1.0176 [0.9824, 1.0372] | 1.0013 [0.9730, 1.0254] | 0.9888 [0.9697, 1.0089] | 0.9930 [0.9677, 1.0224] |
 | SQLite | 1.0167 [0.9840, 1.0497] | 0.9926 [0.9602, 1.0188] | 1.0004 [0.9681, 1.0173] | 0.9925 [0.9736, 1.0261] | 0.9805 [0.9615, 1.0182] | 0.9979 [0.9712, 1.0244] | 0.9927 [0.9632, 1.0287] | 0.9947 [0.9601, 1.0192] |
+
+## R284 Derive updates for projected distances with a shared input
+
+In one loop block find two distances from the same integer
+origin. The first pointer comes from a constant displacement
+on the second. Both convert to i64 before subtraction, then
+truncate to i32. Require private conversions and subtractions,
+64-bit indices in address space zero and at most 32 IR
+instructions between the first truncation and second
+subtraction. Leave every memory access in order.
+
+Origin computes the distance for the unadjusted pointer and
+uses an addition for the displaced result. Displaced starts
+with the other distance and subtracts the displacement to
+recover the first. The 32 variants truncate both inputs
+before evaluating either expression. Use wrapping operations
+and plain integer results only. Do not reconstruct pointers
+from the narrowed values.
+
+Run the [offset search](projected_offsets.py) with
+`PYTHONPATH=tools`. Enumerate six total two-register
+LLVM meanings with costed x64 equivalents, both directions
+and six choices of update. Ask Z3 whether either the wide
+or the narrowed calculation can disagree in its low 32
+bits for arbitrary 64-bit inputs and displacement.
+Four of the 72 queries prove a match. Both addition and
+subtraction admit ADD forward and SUB in reverse at one
+cycle and one micro-op for the register form. The proof
+starts from flat integer addresses and does not cover
+motion of memory operations.
+
+All nine distance pairs in this module have displacement
+-2. Check 7,500 Zstd frames, 8,160 LZ4 blocks and all
+streams. Use R274's protocol with seeds starting at 285.
+
+| Variant | Instructions | Stack operands | Copies | LEAs | Jumps | Executed bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Origin | -154,111 | -97,817 | -97,817 | 0 | 0 | -394,058 |
+| Displaced | -56,294 | -97,817 | -97,817 | +97,817 | 0 | -112,588 |
+| Origin32 | -56,294 | -97,817 | -97,817 | 0 | 0 | -193,644 |
+| Displaced32 | -56,294 | -97,817 | -195,634 | +97,817 | 0 | -168,882 |
+
+### Matched entry addresses
+
+| Input | Origin | Displaced | Origin32 | Displaced32 |
+| --- | ---: | ---: | ---: | ---: |
+| Source | 0.9947 [0.9775, 1.0102] | 0.9901 [0.9693, 1.0016] | 0.9786 [0.9663, 1.0047] | 0.9922 [0.9769, 1.0074] |
+| Code | 0.9955 [0.9797, 1.0094] | 1.0200 [1.0003, 1.0412] | 1.0055 [0.9847, 1.0309] | 1.0171 [0.9936, 1.0281] |
+| PDF | 0.9951 [0.9582, 1.0274] | 1.0113 [0.9753, 1.0392] | 0.9770 [0.9478, 1.0066] | 1.0125 [0.9810, 1.0621] |
+| Periodic | 1.0010 [0.9759, 1.0195] | 1.0011 [0.9815, 1.0212] | 1.0155 [0.9987, 1.0436] | 0.9976 [0.9698, 1.0155] |
+| DVI | 1.0006 [0.9870, 1.0162] | 0.9975 [0.9787, 1.0119] | 1.0008 [0.9897, 1.0139] | 0.9949 [0.9790, 1.0116] |
+| SQLite | 1.0055 [0.9919, 1.0124] | 0.9938 [0.9818, 1.0073] | 0.9904 [0.9793, 0.9996] | 1.0016 [0.9851, 1.0159] |
+| Geometric mean | 0.9987 | 1.0022 | 0.9945 | 1.0026 |
+
+### Natural placement against Clang
+
+| Input | Control | Origin | Displaced | Origin32 | Displaced32 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Source | 1.0633 [1.0210, 1.1021] | 1.0675 [1.0236, 1.0863] | 1.0484 [1.0342, 1.0888] | 1.0719 [1.0458, 1.1049] | 1.0938 [1.0600, 1.1220] |
+| Code | 1.0954 [1.0665, 1.1303] | 1.0698 [1.0546, 1.1037] | 1.0582 [1.0228, 1.1096] | 1.0915 [1.0386, 1.1009] | 1.0837 [1.0465, 1.1047] |
+| PDF | 0.9685 [0.9182, 1.0544] | 0.9488 [0.9078, 0.9903] | 0.9104 [0.8859, 0.9783] | 0.9086 [0.8761, 0.9431] | 0.9156 [0.8838, 0.9651] |
+| Periodic | 1.1047 [1.0436, 1.1548] | 1.1337 [1.0733, 1.1990] | 1.1358 [1.0722, 1.2076] | 1.1793 [1.0954, 1.2142] | 1.0878 [1.0533, 1.1298] |
+| DVI | 1.0553 [1.0157, 1.0749] | 1.0855 [1.0358, 1.1068] | 1.0650 [1.0353, 1.1093] | 1.0443 [0.9991, 1.0818] | 1.0533 [1.0156, 1.0798] |
+| SQLite | 1.0557 [1.0261, 1.0796] | 1.0472 [1.0152, 1.0698] | 1.0400 [1.0242, 1.0646] | 1.0524 [1.0269, 1.0797] | 1.0594 [1.0311, 1.0735] |
+| Geometric mean | 1.0562 | 1.0572 | 1.0407 | 1.0549 | 1.0470 |
