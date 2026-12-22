@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R280 Cross count projection and composed addresses with byte updates](benchmarks/meaning/README.md#r280-cross-count-projection-and-composed-addresses-with-byte-updates) (#150). Repeat the two changes separately and together on Silesia. Four paired intervals favor the combination but at natural addresses it rises from 1.0400 to 1.0482 times Clang. The full combination removes the most instructions without giving the best time.
+
 - 2026-12-22. [R279 Cross loop allocation with argument and frame policies](benchmarks/meaning/README.md#r279-cross-loop-allocation-with-argument-and-frame-policies) (#150). Keep the R261 policies. None of the eight alternatives reduces the matched mean for all three codecs. A successful interval repair can displace a value used much more often.
 
 - 2026-12-22. [R278 Compare peeling and pairing on seven block loops](benchmarks/meaning/README.md#r278-compare-peeling-and-pairing-on-seven-block-loops) (#150). Keep the existing loop eligibility. Pairing adds 1.54 million stack operands and peeling adds 4.00 million. Grouping alone saves executed bytes but does not improve matched time.

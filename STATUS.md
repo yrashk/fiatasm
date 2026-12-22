@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R280 Cross count projection and composed addresses with byte updates](benchmarks/meaning/README.md#r280-cross-count-projection-and-composed-addresses-with-byte-updates)
+(#150) measures a 1.62% reduction in LZ4 time at matching addresses when count projections and byte updates run together. This pair removes 443,466 executed instructions.
+
 [R279 Cross loop allocation with argument and frame policies](benchmarks/meaning/README.md#r279-cross-loop-allocation-with-argument-and-frame-policies)
 (#150) finds 21 successful local repairs but 1,459,094 more executed stack operands on Zstd. Repairs cost 1.68% in matched Zstd time and 1.38% with backward coalescing.
 
