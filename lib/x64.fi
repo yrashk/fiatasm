@@ -5,6 +5,7 @@
 ;   - 64/32/16/8-bit GPRs (`reg`, `reg32`, `reg16`, `reg8`) and XMM registers (`xmm`)
 ;   - Base+disp, SIB `[base + index*scale + disp]`, and RIP-relative `[rip + target]`
 ;   - Moves, zero/sign-extending moves, ALU, shifts/rotates, bit ops, cmovcc, setcc
+;   - Zero-extending byte and word reads via movzx1 and movzx2
 ;   - Atomics (`xchg`, `lock.cmpxchg`, `lock.xadd`, fences)
 ;   - SSE2 scalar & packed floating-point (`movsd`/`movss`/`movq`, arithmetic, `ucomisd`, converts)
 ;
@@ -723,6 +724,31 @@ rule movzx1 d:reg, [b:reg + o]
     x.mem d, b, o
 end
 means d = load(1, b + o)
+
+@says "16-bit load zero-extended through a 32-bit register"
+@from "Intel SDM vol 2B, MOVZX: 0F B7 /r (r32, r/m16)"
+@property memory_movzx2_16_load
+@given rax
+@memory rcx 8
+@when movzx2 eax, [rcx + 8]
+@ensure rax == old(mem1) & 0xffff
+@ensure mem1 == old(mem1)
+@ensure rcx == old(rcx)
+@property edge_memory_movzx2_16_load
+@operand disp in -2147483648, -129, -128, 0, 127, 128, 2147483647
+@given rax
+@memory rcx disp
+@when movzx2 eax, [rcx + disp]
+@ensure rax == old(mem1) & 0xffff
+@ensure mem1 == old(mem1)
+@ensure rcx == old(rcx)
+@cost 5
+rule movzx2 d:reg32, [b:reg + o]
+    x.require_imm o
+    emit 1, 0x40|((d>>3)<<2)|(b>>3), 0x0F, 0xB7
+    x.mem d, b, o
+end
+means d = load(2, b + o)
 
 ; Zero- and sign-extending register moves
 @from "Intel SDM vol 2B, MOVZX: REX.W 0F B6 /r"

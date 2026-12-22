@@ -25,6 +25,9 @@
     "movzx1": [
       "movzx"
     ],
+    "movzx2": [
+      "movzx"
+    ],
     "jmp.short": [
       "jmp"
     ],

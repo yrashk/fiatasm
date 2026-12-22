@@ -79,6 +79,16 @@ X64_PAIRS = [
     ('mov sil, [rax + 1]', 'mov sil, BYTE PTR [rax + 1]'),
     ('mov [r8 + 0], r14b', 'mov BYTE PTR [r8 + 0], r14b'),
     # movzx / movsx / movsxd
+    ('movzx2 r8d, [rbp + 0]', 'movzx r8d, WORD PTR [rbp + 0]'),
+    ('movzx2 eax, [r13 + 0]', 'movzx eax, WORD PTR [r13 + 0]'),
+    ('movzx2 r12d, [rsp + 1]', 'movzx r12d, WORD PTR [rsp + 1]'),
+    ('movzx2 r15d, [r12 + -1]', 'movzx r15d, WORD PTR [r12 + -1]'),
+    ('movzx2 r9d, [rbx + -128]', 'movzx r9d, WORD PTR [rbx + -128]'),
+    ('movzx2 edx, [r15 + 127]', 'movzx edx, WORD PTR [r15 + 127]'),
+    ('movzx2 r11d, [r10 + -129]', 'movzx r11d, WORD PTR [r10 + -129]'),
+    ('movzx2 r14d, [r8 + 128]', 'movzx r14d, WORD PTR [r8 + 128]'),
+    ('movzx2 r8d, [rax + -2147483648]', 'movzx r8d, WORD PTR [rax + -2147483648]'),
+    ('movzx2 r13d, [r13 + 2147483647]', 'movzx r13d, WORD PTR [r13 + 2147483647]'),
     ('movzx rax, sil', 'movzx rax, sil'),
     ('movzx r12, r9w', 'movzx r12, r9w'),
     ('movsx rdx, dil', 'movsx rdx, dil'),
@@ -277,6 +287,12 @@ A64_PAIRS = [
 ]
 
 X64_BAD = [
+    'movzx2 ax, [rbx + 1]',
+    'movzx2 rax, [rbx + 1]',
+    'movzx2 eax, [ebx + 1]',
+    'movzx2 eax, [rbx + rax]',
+    'movzx2 eax, [rbx + 2147483648]',
+    'movzx2 eax, [rbx + -2147483649]',
     'mov rax, [rbx + rsp * 4 + 0]',
     'mov rax, [rbx + rcx * 3 + 0]',
     'mov eax, rax',

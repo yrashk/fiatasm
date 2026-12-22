@@ -37,7 +37,7 @@ def pure_reads(lib, dst, base):
     for rule in lib.rules:
         if not rule.meaning or len(rule.pat) != 8 or rule.head.startswith("c."):
             continue
-        if [p[2] for p in rule.pat if p[0] == 'cap'] != ['reg', 'reg', None]:
+        if [p[2] for p in rule.pat if p[0] == 'cap'] != [lib.regs[dst][0], 'reg', None]:
             continue
         stmt = f"{rule.head} {dst}, [{base} + 8]"
         match = lib.find(stmt)

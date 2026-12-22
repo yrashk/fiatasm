@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R252 Discover exact-width reads with related shift counts](benchmarks/meaning/README.md#r252-discover-exact-width-reads-with-related-shift-counts) (#150). Keep the missing MOVZX form and reproducible search. Leave the loop rewrite out of the compiler. Fewer shifts do not justify joining the reads in the measured decoder.
+
 - 2026-12-22. [R251 Cross carried computations with loop grouping](benchmarks/meaning/README.md#r251-cross-carried-computations-with-loop-grouping) (#150). Keep R245 alone. All twelve direct paired intervals for adding End2 to Header include one. The two independent gains do not add up when used together.
 
 - 2026-12-22. [R250 Duplicate a short loop cycle while retaining both exits](benchmarks/meaning/README.md#r250-duplicate-a-short-loop-cycle-while-retaining-both-exits) (#150). Repeat the two leading layouts on other inputs before adding CFG duplication. Removing over a million executed instructions does not ensure a speedup when the static loop grows.

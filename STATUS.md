@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R252 Discover exact-width reads with related shift counts](benchmarks/meaning/README.md#r252-discover-exact-width-reads-with-related-shift-counts)
+(#150) adds the x64 word read with zero extension and finds 16 proved ways to combine reads feeding a shifted accumulator. Neither placement improves measured zlib time.
+
 [R251 Cross carried computations with loop grouping](benchmarks/meaning/README.md#r251-cross-carried-computations-with-loop-grouping)
 (#150) repeats the R247 placement on 12 unseen Silesia suffixes. Adding it to R245 saves about 1% in direct matched pairs but raises natural time.
 

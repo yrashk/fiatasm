@@ -266,11 +266,11 @@ stmt 0x4002c4 +3 mov r1 , r2
           rule opt.gk.ensure@147a92d3 arm 0
             stmt 0x4002c7 +0 ghost opt_bb_seq [ 0 ] = opt_bb_seq [ 0 ] + 1
             stmt 0x4002c7 +0 ghost opt_bb_cur = opt_bb_seq [ 0 ]
-        stmt 0x4002c7 +0 let ~1430.0.0.2.0.sver = opt_rv [ r2 ]
+        stmt 0x4002c7 +0 let ~1431.0.0.2.0.sver = opt_rv [ r2 ]
         stmt 0x4002c7 +0 ghost opt_rv [ r1 ] = opt_rv [ r1 ] + 1
         stmt 0x4002c7 +0 ghost opt_cp_gen [ r1 ] = opt_bb_cur
         stmt 0x4002c7 +0 ghost opt_cp_src [ r1 ] = r2
-        stmt 0x4002c7 +0 ghost opt_cp_sver [ r1 ] = ~1430.0.0.2.0.sver
+        stmt 0x4002c7 +0 ghost opt_cp_sver [ r1 ] = ~1431.0.0.2.0.sver
         stmt 0x4002c7 +0 ghost opt_k_gen [ r1 ] = 0
 
 === line-overlay-shape
@@ -389,7 +389,7 @@ query means movsd@c2fe7aff
 ---
 fiat-query 1
 means movsd@c2fe7aff
-means movsd@c2fe7aff lib/x64.fi:2226
+means movsd@c2fe7aff lib/x64.fi:2252
   set d (load 8 (+ b o))
   set (index xmmh (idx d)) 0
 
@@ -399,7 +399,7 @@ query means mov@e4eafff7
 ---
 fiat-query 1
 means mov@e4eafff7
-means mov@e4eafff7 lib/x64.fi:376
+means mov@e4eafff7 lib/x64.fi:377
   store 8 (+ (+ b (* i s)) o) sreg
 
 === means-standalone-lira
@@ -442,7 +442,28 @@ query notes @clobbers
 ---
 fiat-query 1
 notes @clobbers
-rule x.imm@f061c66d lib/x64.fi:225
+rule x.imm@f061c66d lib/x64.fi:226
   note @clobbers r11
-rule div@a06e404e lib/x64.fi:1342
+rule div@a06e404e lib/x64.fi:1368
   note @clobbers rax , rdx
+
+=== encode-x64-word-read
+program lib/x64.fi
+query encode movzx2 r9d, [r12 + 128]
+---
+fiat-query 1
+encode movzx2 r9d, [r12 + 128]
+bytes 45 0f b7 8c 24 80 00 00 00
+stmt 0x0 +9 movzx2 r9d , [ r12 + 128 ]
+  rule movzx2@c935f305 arm 0
+    stmt 0x0 +0 x.require_imm 128
+      rule x.require_imm@f7b44cd0 arm 0
+    stmt 0x0 +3 emit 1 , 64 | ( ( r9d >> 3 ) << 2 ) | ( r12 >> 3 ) , 15 , 183
+    stmt 0x3 +6 x.mem r9d , r12 , 128
+      rule x.mem@3bb49950 arm 2
+        stmt 0x3 +0 assert fits ( 32 , 128 ) , "displacement must fit signed 32 bits"
+        stmt 0x3 +1 emit 1 , 128 | ( ( r9d & 7 ) << 3 ) | ( r12 & 7 )
+        stmt 0x4 +1 x.sib r12
+          rule x.sib@38393ef2 arm 0
+            stmt 0x4 +1 emit 1 , 36
+        stmt 0x5 +4 emit 4 , 128

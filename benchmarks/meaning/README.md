@@ -15468,3 +15468,102 @@ the two medians against Control need not give the same result.
 None of the twelve direct intervals excludes one. At natural
 placement Header alone takes 1.0653 times Clang and Both takes
 1.0739. Preserve the simpler layout pending a stronger result.
+
+## R252 Discover exact-width reads with related shift counts
+
+Run `PYTHONPATH=tools python3 benchmarks/meaning/shifted_reads.py`.
+Use the scalar LLVM meanings and x64 read, BMI2 and arithmetic
+meanings with costs. Take two adjacent fields of equal byte
+width, shift each by a zero-extended 32-bit count and fold both
+into an arbitrary 64-bit accumulator. Enumerate count differences
+from 0 through 63. Count addition wraps at 32 bits. Search for
+one read of exactly the two fields, a register operation on that
+word and the first count, and one update of the accumulator.
+
+Check count zero as a filter. Use Z3 QF_ABV to prove equality
+on both defined shift domains, for every count, accumulator,
+address and memory snapshot. Flags are dead. The search cannot
+authorize replacing volatile, atomic or potentially intervening
+memory effects. It does not prove IR motion or machine emission.
+
+| Field bytes | Count increment | Combined read | Register operation | Accumulator operations |
+| ---: | ---: | --- | --- | --- |
+| 1 | 8 | movzx2 eax | shlx | add, or, sub, xor |
+| 2 | 16 | mov4 rax or mov eax | shlx | add, or, sub, xor |
+| 4 | 32 | mov rax | shlx | add, or, sub, xor |
+
+Each row has summed latency weights of 7 and three micro-ops
+per form, excluding register setup. The two 32-bit spellings
+count separately. No application or profile feeds this search.
+
+### Word read checks
+
+The x64 library previously had a merging word load and
+register MOVZX. Add `movzx2 eax, [rcx + 8]` for the memory
+form with a 32-bit destination. Writing EAX clears the upper
+32 bits. The source is Intel SDM volume 2B, MOVZX 0F B7 /r.
+LLVM 23 llvm-mca on Skylake reports latency 5 and one micro-op
+for `movzwl 8(%rbx), %eax`. Record this in the library and
+register the spelling as an alias in the manifest and extractor.
+
+GNU as 2.44 matches all 64 bytes of ten new cases. A temporary
+B7 to B6 mutation fails the comparison. Across x64, 118 forms
+match, 15 invalid forms are rejected and 526 bytes round trip
+without raw fallbacks. Eight properties cover 256 QEMU cases
+and prove against the meanings with Z3. The audit detects 88
+of 88 observable mutations.
+
+### Decoder experiment
+
+Use the R245 control before the library addition. Apply the
+one-byte additive case to two reads in inflate_fast. Require
+simple one-use reads in the same block through adjacent byte
+pointers, with no intervening calls, side effects or other
+reads. Use the alignment of the first load for the combined
+word. Early issues the load at the first byte and computes
+the sum at the first add. Late uses the second load and final
+add positions. Compare zlib using R231 with 80 trials per
+placement and seeds starting at 253. The streams and 4,500
+Zstd frame comparisons agree.
+
+### Matched entry addresses
+
+| Input | Early | Late |
+| --- | ---: | ---: |
+| Source | 1.0014 [0.9887, 1.0190] | 0.9908 [0.9808, 1.0050] |
+| Code | 0.9857 [0.9748, 1.0070] | 0.9970 [0.9846, 1.0204] |
+| PDF | 1.0077 [0.9894, 1.0243] | 1.0078 [0.9851, 1.0301] |
+| Periodic | 1.0244 [1.0043, 1.0477] | 1.0235 [1.0007, 1.0403] |
+| DVI | 1.0035 [0.9910, 1.0141] | 0.9986 [0.9833, 1.0094] |
+| SQLite | 1.0090 [0.9985, 1.0214] | 0.9962 [0.9839, 1.0082] |
+| Geometric mean | 1.0052 | 1.0023 |
+
+### Natural placement against Clang
+
+| Input | Control | Early | Late |
+| --- | ---: | ---: | ---: |
+| Source | 1.0407 [0.9843, 1.1139] | 1.0539 [1.0176, 1.0805] | 1.0255 [0.9991, 1.0604] |
+| Code | 1.0512 [0.9955, 1.0908] | 1.0570 [1.0384, 1.0819] | 1.0249 [0.9688, 1.0763] |
+| PDF | 1.1055 [1.0234, 1.1383] | 1.1289 [1.0631, 1.1859] | 1.0996 [1.0493, 1.1376] |
+| Periodic | 0.9561 [0.9384, 0.9775] | 0.9619 [0.9375, 0.9962] | 1.0077 [0.9714, 1.0300] |
+| DVI | 1.0223 [1.0030, 1.0545] | 1.0504 [0.9986, 1.0810] | 1.0429 [1.0131, 1.0657] |
+| SQLite | 1.0039 [0.9805, 1.0247] | 1.0020 [0.9920, 1.0316] | 1.0104 [0.9783, 1.0337] |
+| Geometric mean | 1.0289 | 1.0411 | 1.0347 |
+
+Both variants save 64 static bytes, but both take over 2% longer
+on Periodic. Their matched means are 1.0052 and 1.0023.
+
+### Integration checks
+
+Regenerate the query expectations from Python after adding the
+rule. The existing updates are source lines and one internal
+variable number. Include a new R12 SIB addressing example.
+All five ports and the reference byte checks agree on 168 of
+168 query answers. The platform port target and LLVM object
+suite pass. The x64, AArch64, RV64 and Wasm core hashes match
+the pre-change files.
+
+The first full run stopped at the RV64 oracle with QEMU
+10.0.13. QEMU 8.2.2 passed the same RV64 checks, including
+187 fault cases. The full rerun with that emulator and all
+five ports was pending at publication.

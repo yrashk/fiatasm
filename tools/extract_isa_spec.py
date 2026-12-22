@@ -281,6 +281,7 @@ def extract_x64():
             'mov1': ['mov'],
             'mov4': ['mov'],
             'movzx1': ['movzx'],
+            'movzx2': ['movzx'],
             'jmp.short': ['jmp'],
             'jmp.near': ['jmp'],
             'lock.cmpxchg': ['cmpxchg'],
