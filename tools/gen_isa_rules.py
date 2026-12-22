@@ -40,6 +40,7 @@ GEN_DIR = os.path.join(LIB_DIR, 'gen')
 VENDOR_DIR = os.path.join(ROOT, 'third_party', 'isa-specs')
 
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import isa_core_meta  # noqa: E402
 import isa_coverage  # noqa: E402
 import tileir_spec  # noqa: E402
 
@@ -1360,15 +1361,27 @@ def integer_properties(arch, head):
     return [*extra, f"@property {op.replace('.', '_')}_{width} {arch}", *lines]
 
 
+def _core_meta_entry(arch, head_str):
+    meta = getattr(isa_core_meta, f'{arch.upper()}_CORE_META', None)
+    if not meta:
+        return None
+    parts = head_str.split(None, 1)
+    head = parts[0]
+    pat = re.sub(r'\s+', ' ', parts[1].strip()) if len(parts) > 1 else ''
+    return meta.get((head, pat))
+
+
 def attach_means(text, table, arch):
     """Insert `means` after every rule whose head has an entry in `table` (SPEC 15.1)."""
     lines = text.split('\n')
     out, i = [], 0
     while i < len(lines):
         line = lines[i]
+        core_entry = None
         if line.startswith('rule '):
             head_str = line[5:].split('=>')[0].strip()
-            if not (arch == 'rv64' and head_str.split()[0] in RV64_CORE_HEADS):
+            core_entry = _core_meta_entry(arch, head_str)
+            if core_entry is None and not (arch == 'rv64' and head_str.split()[0] in RV64_CORE_HEADS):
                 out.extend(integer_properties(arch, head_str))
         out.append(line)
         code = line.split(';')[0].strip()
@@ -1384,12 +1397,15 @@ def attach_means(text, table, arch):
                         depth += 1
                     elif t == 'end':
                         depth -= 1
-            body = table.get(code[5:].split('=>')[0].split()[0])
-            if callable(body):        # a meaning that depends on the rule's operands or encoding
-                body = body(code[5:].split('=>')[0].strip(), '\n'.join(lines[start:i + 1]))
+            if core_entry is not None:
+                body = core_entry['means']
+            else:
+                body = table.get(code[5:].split('=>')[0].split()[0])
+                if callable(body):        # a meaning that depends on the rule's operands or encoding
+                    body = body(code[5:].split('=>')[0].strip(), '\n'.join(lines[start:i + 1]))
             if body is not None:
                 body = body.strip('\n')
-                if arch == 'a64' and re.match(r'rule \w+\s+d:[fs]reg', code):
+                if core_entry is None and arch == 'a64' and re.match(r'rule \w+\s+d:[fs]reg', code):
                     body += '\nfregh[idx(d)] = 0'
                 if body and '\n' not in body:
                     out.append(f'means {body}')
@@ -3383,6 +3399,84 @@ def generate_a64(cache_dir, online=False):
                             test_cases.append((f'{mnem} {p}2, {p}3, {p}4, {p}5, [x6]', f'{mnem} {p}2, {p}3, {p}4, {p}5, [x6]', icls))
                         continue
 
+                    a64_core_meta = isa_core_meta.A64_CORE_META
+                    a64_core_heads = {m for m, _ in a64_core_meta}
+                    a64_core_rrr = {
+                        'and', 'eor', 'orr', 'asrv', 'lslv', 'lsrv', 'rorv', 'sdiv', 'udiv',
+                        'fadd', 'fsub', 'fmul', 'fdiv',
+                    }
+
+                    def _emit_a64_core(pat, body_lines, fiat_s, gas_s):
+                        if (mnem, pat) in seen_rules or (mnem, pat) not in a64_core_meta:
+                            return
+                        seen_rules.add((mnem, pat))
+                        enc_name = enc.attrib.get('name', sec_id)
+                        meta = a64_core_meta[(mnem, pat)]
+                        rl = list(meta['says']) + [f'@from "Arm ARM (A64 XML 2023-12), {sec_id} ({enc_name})"'] + list(meta['props'])
+                        if meta['cost']:
+                            rl.append(meta['cost'])
+                        if len(body_lines) == 1 and not body_lines[0].startswith(('assert ', 'a.require_imm ')):
+                            rl.append(f'rule {mnem} {pat} => {body_lines[0]}' if pat else f'rule {mnem} => {body_lines[0]}')
+                        else:
+                            rl.append(f'rule {mnem} {pat}' if pat else f'rule {mnem}')
+                            rl.extend(f'    {b}' for b in body_lines)
+                            rl.append('end')
+                        buckets[icls].extend(rl)
+                        mnem_set.add(mnem)
+                        test_cases.append((fiat_s, gas_s, icls))
+
+                    if mnem == 'adr' and ops_norm == '<Xd>, <label>' and set(var_fields.keys()) == {'Rd', 'immhi', 'immlo'}:
+                        _emit_a64_core('d:reg, t', [
+                            'a.require_imm t',
+                            'assert fits(21, t - $)',
+                            f'emit 4, 0x{fixed:08X}|(((t-$)&3)<<29)|((((t-$)>>2)&0x7FFFF)<<5)|d',
+                        ], 'adr x5, $', 'adr x5, .')
+                        continue
+                    if mnem == 'adrp' and ops_norm == '<Xd>, <label>' and set(var_fields.keys()) == {'Rd', 'immhi', 'immlo'}:
+                        _emit_a64_core('d:reg, t', [
+                            'a.require_imm t',
+                            'assert fits(21, (t >> 12) - ($ >> 12))',
+                            f'emit 4, 0x{fixed:08X}|((((t>>12)-($>>12))&3)<<29)|(((((t>>12)-($>>12))>>2)&0x7FFFF)<<5)|d',
+                        ], 'adrp x5, $', 'adrp x5, .')
+                        continue
+                    if mnem in ('b', 'bl') and ops_norm == '<label>' and set(var_fields.keys()) == {'imm26'}:
+                        _emit_a64_core('t', [
+                            'a.require_imm t',
+                            'assert fits(28, t - $) & (((t - $) & 3) == 0)',
+                            f'emit 4, 0x{fixed:08X}|(((t-$)>>2)&0x3FFFFFF)',
+                        ], f'{mnem} $', f'{mnem} .')
+                        continue
+                    if mnem in ('cbz', 'cbnz') and ops_norm == '<Xt>, <label>' and set(var_fields.keys()) == {'Rt', 'imm19'}:
+                        _emit_a64_core('n:reg, t', [
+                            'a.require_imm t',
+                            'assert fits(21, t - $) & (((t - $) & 3) == 0)',
+                            f'emit 4, 0x{fixed:08X}|((((t-$)>>2)&0x7FFFF)<<5)|n',
+                        ], f'{mnem} x5, $', f'{mnem} x5, .')
+                        continue
+                    if mnem == 'ret' and ops_norm == '{<Xn>}' and set(var_fields.keys()) == {'Rn'}:
+                        _emit_a64_core('', [f'emit 4, 0x{fixed | (30 << 5):08X}'], 'ret', 'ret')
+                        continue
+                    if mnem == 'svc' and ops_norm == '#<imm>' and set(var_fields.keys()) == {'imm16'}:
+                        _emit_a64_core('n', [
+                            'a.require_imm n',
+                            'assert (n >= 0) & (n < 65536)',
+                            f'emit 4, 0x{fixed:08X}|((n & 0xFFFF)<<5)',
+                        ], 'svc 0', 'svc #0')
+                        continue
+                    if mnem == 'fcmp' and ops_norm in ('<Dn>, <Dm>', '<Sn>, <Sm>') and set(var_fields.keys()) == {'Rn', 'Rm'}:
+                        cls = 'freg' if ops_norm.startswith('<D') else 'sreg'
+                        p = 'd' if cls == 'freg' else 'f'
+                        gp = 'd' if cls == 'freg' else 's'
+                        _emit_a64_core(f'n:{cls}, m:{cls}', [
+                            f'emit 4, 0x{fixed:08X}|(m<<16)|(n<<5)',
+                        ], f'fcmp {p}5, {p}6', f'fcmp {gp}5, {gp}6')
+                        continue
+                    if mnem in ('ldaddal', 'swpal', 'casal') and ops_norm in ('<Xs>, <Xt>, [<Xn|SP>]', '<Xs>, <Xt>, [<Xn|SP>{,#0}]') and set(var_fields.keys()) == {'Rs', 'Rt', 'Rn'}:
+                        _emit_a64_core('s:reg, t:reg, [b:reg]', [
+                            f'emit 4, 0x{fixed:08X}|(s<<16)|(b<<5)|t',
+                        ], f'{mnem} x5, x6, [x7]', f'{mnem} x5, x6, [x7]')
+                        continue
+
                     if ops_norm not in A64_TEMPLATES:
                         continue
                     op_specs, asserts = A64_TEMPLATES[ops_norm]
@@ -3394,6 +3488,8 @@ def generate_a64(cache_dir, online=False):
                         continue
 
                     fiat_pat = ', '.join(tok for tok, _, _, _ in op_specs)
+                    if mnem in a64_core_heads and (mnem, fiat_pat) not in a64_core_meta:
+                        continue
                     if (mnem, fiat_pat) in seen_rules:
                         continue
                     seen_rules.add((mnem, fiat_pat))
@@ -3408,15 +3504,31 @@ def generate_a64(cache_dir, online=False):
                         shift_parts.append(_rv_shift(var, hi, lo, mask_needed=mask))
                     expr = ' | '.join([f'0x{fixed:08X}'] + shift_parts) if shift_parts else f'0x{fixed:08X}'
 
-                    lines = [f'@from "{from_str}"']
-                    if not asserts:
-                        lines.append(f'rule {mnem} {fiat_pat} => emit 4, {expr}' if fiat_pat else f'rule {mnem} => emit 4, {expr}')
+                    if (mnem, fiat_pat) in a64_core_meta:
+                        meta = a64_core_meta[(mnem, fiat_pat)]
+                        lines = list(meta['says']) + [f'@from "{from_str}"'] + list(meta['props'])
+                        if meta['cost']:
+                            lines.append(meta['cost'])
+                        if mnem in a64_core_rrr and not asserts:
+                            lines.append(f'rule {mnem} {fiat_pat} => a.rrr 0x{fixed:08X}, d, n, m')
+                        elif not asserts:
+                            lines.append(f'rule {mnem} {fiat_pat} => emit 4, {expr}' if fiat_pat else f'rule {mnem} => emit 4, {expr}')
+                        else:
+                            lines.append(f'rule {mnem} {fiat_pat}' if fiat_pat else f'rule {mnem}')
+                            for a in asserts:
+                                lines.append(f'    assert {a}')
+                            lines.append(f'    emit 4, {expr}')
+                            lines.append('end')
                     else:
-                        lines.append(f'rule {mnem} {fiat_pat}' if fiat_pat else f'rule {mnem}')
-                        for a in asserts:
-                            lines.append(f'    assert {a}')
-                        lines.append(f'    emit 4, {expr}')
-                        lines.append('end')
+                        lines = [f'@from "{from_str}"']
+                        if not asserts:
+                            lines.append(f'rule {mnem} {fiat_pat} => emit 4, {expr}' if fiat_pat else f'rule {mnem} => emit 4, {expr}')
+                        else:
+                            lines.append(f'rule {mnem} {fiat_pat}' if fiat_pat else f'rule {mnem}')
+                            for a in asserts:
+                                lines.append(f'    assert {a}')
+                            lines.append(f'    emit 4, {expr}')
+                            lines.append('end')
                     buckets[icls].extend(lines)
                     mnem_set.add(mnem)
 
@@ -3825,7 +3937,9 @@ def generate_a64_simd(cache_dir, online=False):
         online=online,
         timeout=120,
     )
-    existing_base = set(isa_coverage.parse_fi(os.path.join(LIB_DIR, 'a64.fi'))['rule_heads'])
+    existing_base = set(isa_coverage.parse_fi(os.path.join(LIB_DIR, 'a64.fi'))['rule_heads']) | {
+        m for m, _ in isa_core_meta.A64_CORE_META
+    }
     scalar_only_classes = {'reg', 'wreg', 'freg', 'sreg'}
 
     xml_blobs = []

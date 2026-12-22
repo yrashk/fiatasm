@@ -186,6 +186,18 @@ def _synth_cases_from_gen(isa, gen_rel=None):
             ps, gs = ('p1.z', 'p1/z') if is_z else ('p1', 'p1')
             cases.append((f'{head} z1.{arr_l}, {ps}, [x3]', f'{head} {{ z1.{arr_l} }}, {gs}, [x3]', head))
             continue
+        if base_isa == 'a64' and head in ('adr', 'adrp'):
+            cases.append((f'{head} x5, $', f'{head} x5, .', head))
+            continue
+        if base_isa == 'a64' and head in ('b', 'bl'):
+            cases.append((f'{head} $', f'{head} .', head))
+            continue
+        if base_isa == 'a64' and head in ('cbz', 'cbnz'):
+            cases.append((f'{head} x5, $', f'{head} x5, .', head))
+            continue
+        if base_isa == 'a64' and head == 'svc':
+            cases.append(('svc 3', 'svc #3', head))
+            continue
         if base_isa == 'a64' and head in ('ld1', 'ld2', 'ld3', 'ld4', 'st1', 'st2', 'st3', 'st4', 'ld1r', 'ld2r', 'ld3r', 'ld4r') and ops[-1] == '[b:reg]':
             # NEON structure load/store: ld2 v1.4s, v2.4s, [x3] -> ld2 { v1.4s, v2.4s }, [x3]
             arr_l = ops[0].split(':v', 1)[1]
