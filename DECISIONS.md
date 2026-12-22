@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R267 Fold memory and narrow inputs into compound guards](benchmarks/meaning/README.md#r267-fold-memory-and-narrow-inputs-into-compound-guards) (#150). Retain the current guard lowering. The one additional slice costs 297,264 stack accesses and increases time on PDF and Periodic.
+
 - 2026-12-22. [R266 Split guarded memory choices into control flow](benchmarks/meaning/README.md#r266-split-guarded-memory-choices-into-control-flow) (#150). Keep the conditional moves. The extra branches cost more time than the saved work on five inputs. The experiment did not measure branch misses, so it cannot assign that cost to the predictor alone.
 
 - 2026-12-22. [R265 Reverse a multiply to fold a read beside a large literal](benchmarks/meaning/README.md#r265-reverse-a-multiply-to-fold-a-read-beside-a-large-literal) (#150). Leave the current multiply lowering in place. Reversing the destructive operand shortens some sequences but extends the lifetime of the address. Keep the allocation counterexample with the results.

@@ -16369,3 +16369,58 @@ on each input.
 All three versions slow down Code, PDF and DVI with paired
 95% intervals above one. Periodic shows little change. Both
 also loses on Source and SQLite.
+
+## R267 Fold memory and narrow inputs into compound guards
+
+Use R266 Control. Retain the selected address and both tests.
+Look for a data equality, a second equality, a Boolean select
+and a branch in one block with one use per predicate. Apply
+the existing width-specific operand rules at the first test.
+
+Read folds an adjacent simple load into the first comparison.
+It still executes before the second test. Slice lets that
+comparison use a single-use low word of a wider register or
+spill slot. The truncation need not be adjacent to the test.
+Both enables both changes. Compare 6,000 frames, verify the
+streams and use R266's timing protocol with seeds starting
+at 268.
+
+| Policy | Folded loads | Slices | Function bytes | Executed instructions | Stack operand delta |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Control | 1,195 | 68 | 859,727 | 78,688,829 | 0 |
+| Read | 1,208 | 68 | 859,671 | 78,688,829 | 0 |
+| Slice | 1,195 | 69 | 859,727 | 78,508,415 | +297,264 |
+| Both | 1,208 | 69 | 859,671 | 78,508,415 | +297,264 |
+
+In the second probe Read exchanges a load followed by a
+stack comparison for a reload followed by a memory
+comparison. Slice removes a word copy but extends the life of
+the full register across a join. Static fold counts alone do
+not measure either effect.
+
+### Matched entry addresses
+
+| Input | Read | Slice | Both |
+| --- | ---: | ---: | ---: |
+| Source | 1.0023 [0.9942, 1.0074] | 0.9977 [0.9909, 1.0078] | 1.0070 [0.9969, 1.0172] |
+| Code | 1.0001 [0.9938, 1.0090] | 1.0025 [0.9923, 1.0112] | 1.0017 [0.9936, 1.0118] |
+| PDF | 0.9840 [0.9681, 1.0022] | 1.0225 [1.0038, 1.0357] | 0.9941 [0.9802, 1.0164] |
+| Periodic | 1.0100 [0.9905, 1.0235] | 1.0253 [1.0043, 1.0386] | 1.0056 [0.9935, 1.0184] |
+| DVI | 1.0032 [0.9908, 1.0102] | 1.0050 [0.9966, 1.0128] | 1.0063 [1.0000, 1.0140] |
+| SQLite | 0.9955 [0.9866, 1.0049] | 1.0001 [0.9931, 1.0118] | 1.0064 [0.9951, 1.0166] |
+| Geometric mean | 0.9992 | 1.0088 | 1.0035 |
+
+### Natural placement against Clang
+
+| Input | Control | Read | Slice | Both |
+| --- | ---: | ---: | ---: | ---: |
+| Source | 1.0679 [1.0492, 1.0932] | 1.0599 [1.0424, 1.0803] | 1.0801 [1.0553, 1.1036] | 1.0655 [1.0441, 1.0911] |
+| Code | 1.1013 [1.0847, 1.1234] | 1.1039 [1.0913, 1.1137] | 1.0971 [1.0813, 1.1277] | 1.1050 [1.0838, 1.1210] |
+| PDF | 1.1233 [1.0743, 1.2207] | 1.1121 [1.0669, 1.1743] | 1.1242 [1.0980, 1.1677] | 1.1354 [1.0456, 1.1763] |
+| Periodic | 1.1402 [1.1213, 1.1605] | 1.1330 [1.1096, 1.1722] | 1.1235 [1.0925, 1.1612] | 1.1253 [1.1068, 1.1541] |
+| DVI | 1.0734 [1.0626, 1.1025] | 1.0940 [1.0709, 1.1092] | 1.0899 [1.0785, 1.1058] | 1.0905 [1.0702, 1.1055] |
+| SQLite | 1.0685 [1.0404, 1.0858] | 1.0643 [1.0341, 1.0909] | 1.0680 [1.0443, 1.0855] | 1.0612 [1.0251, 1.0985] |
+| Geometric mean | 1.0954 | 1.0942 | 1.0969 | 1.0968 |
+
+None of the Read intervals excludes one. Both loses the small
+advantage of Read in the aggregate.

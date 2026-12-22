@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R267 Fold memory and narrow inputs into compound guards](benchmarks/meaning/README.md#r267-fold-memory-and-narrow-inputs-into-compound-guards)
+(#150) adds thirteen memory operands and one low word view in a trial. Folding reads alone changes matched Zstd time by less than 0.1%.
+
 [R266 Split guarded memory choices into control flow](benchmarks/meaning/README.md#r266-split-guarded-memory-choices-into-control-flow)
 (#150) finds an 18.11% Zstd slowdown despite removing 1.61 million instructions. PDF takes 1.86 times as long when both guarded reads use branches.
 
