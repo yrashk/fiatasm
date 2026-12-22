@@ -18094,3 +18094,37 @@ Fiat time by Clang time with paired 95% intervals.
 | Geometric mean | 1.0386 | 1.0519 | 1.0823 |
 
 Equal weight across 36 cells gives 1.0575.
+
+## R295 Compare the starting and integrated compilers in the same trials
+
+Can we attribute the net change to the compiler? Rebuild
+R225 and R293 objects, then run all three producers at the
+same addresses within each trial. In matched.py pass
+--previous build/llvm-placement223 and --previous-options
+with the original seven switches alongside R293's command.
+Reject mismatched functions, order, size or entry addresses
+after placement. Verify each natural object against the
+archived build and each relocated Fiat body against its own
+original. Reserve room for the largest of the three bodies.
+
+Use the same six inputs per release. Check outputs, shuffle
+versions within each placement and reverse both orders on
+the next trial. Start at seed 295 plus 1000 for 1.6.0 plus
+the zero-based input index. Take 48 trials at each of four
+placements on CPU 3. Compute each comparison independently
+as in R293. Count lower and higher R292/R223 ratios and
+paired 95% intervals entirely below or above one, without
+a multiple-comparison correction. For compile_pairs.py use
+48 paired builds on the same core, seed 295 or 1295.
+
+    Zstd    codec    R223/Clang R292/Clang R292/R223  faster slower clear +/-
+    1.5.7 LZ4          1.1003     1.0373     0.9412     5      1     5/0
+    1.5.7 zlib         1.0665     1.0462     0.9836     6      0     4/0
+    1.5.7 Zstd         1.0839     1.0579     0.9788     6      0     4/0
+    1.6.0 LZ4          1.1001     1.0400     0.9469     5      1     4/1
+    1.6.0 zlib         1.0574     1.0441     0.9875     5      1     4/1
+    1.6.0 Zstd         1.0866     1.0788     0.9932     5      1     1/0
+    Both  all          1.0824     1.0506     0.9717    32      4    22/2
+    1.5.7 ms R223 R292 392.08 407.77 ratio 1.0173 [0.9924, 1.0592]
+    1.6.0 ms R223 R292 407.89 408.36 ratio 1.0100 [0.9898, 1.0433]
+Each ratio is a median before geometric averaging, so the quotient of two Clang ratios need not equal the direct paired estimate. The two-compiler mode still produces the identical first placed Fiat executable on 1.6.0.

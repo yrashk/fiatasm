@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R295 Compare the starting and integrated compilers in the same trials](benchmarks/meaning/README.md#r295-compare-the-starting-and-integrated-compilers-in-the-same-trials)
+(#150) Runtime fell from 1.0824 to 1.0506 times Clang across 36 comparisons at matching addresses. R292 took 0.9717 times R223 in direct pairs and improved 32 of 36 cells.
+
 [R294 Measure frozen codec binaries on disjoint Silesia ranges](benchmarks/meaning/README.md#r294-measure-frozen-codec-binaries-on-disjoint-silesia-ranges)
 (#150) On twelve unused ranges of known files the R292 runtime was 1.0575 times Clang at matching function addresses. Zstd took 1.0823 times Clang.
 

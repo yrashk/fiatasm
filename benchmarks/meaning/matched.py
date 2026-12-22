@@ -49,7 +49,8 @@ def layout(fiat, clang, align, phase):
     return offsets, cursor + 64
 
 
-def build(root, bc, include, tool, options, driver="benchmarks/meaning/codec.c"):
+def build(root, bc, include, tool, options, driver="benchmarks/meaning/codec.c",
+          previous=None):
     root.mkdir(exist_ok=True, parents=True)
     link = [
         "clang",
@@ -77,18 +78,37 @@ def build(root, bc, include, tool, options, driver="benchmarks/meaning/codec.c")
     if not fiat or fiat.keys() != clang.keys():
         raise ValueError("function inventory differs")
     align = alignments(c, clang)
-    original = bodies(f, fiat)
+    # Keep the same entry offsets for Clang and both Fiat builds. Each
+    # placement compiler consumes offsets in its natural symbol order.
+    tables = [clang, fiat]
+    compilers = [(compiler, "fiat", bodies(f, fiat))]
+    reserve = fiat
+    if previous is not None:
+        tool, flags = previous
+        prior = [tool, *flags, "tools/llvm_covers.json", bc]
+        old = root / "previous.o"
+        run(*prior, old, env=dict(env, FIAT_NATURAL="1"), stderr=-1)
+        table = symbols(old)
+        if list(table) != list(fiat):
+            raise ValueError("previous compiler has different functions or order")
+        tables.append(table)
+        compilers.append((prior, "previous", bodies(old, table)))
+        reserve = {k: (0, max(fiat[k][1], table[k][1])) for k in fiat}
+        print("bytes previous", sum(size for _, size in table.values()))
     print("functions", len(fiat), "overaligned", sum(a > 16 for a in align.values()))
     print("bytes Clang Fiat", *(sum(size for _, size in t.values()) for t in [clang, fiat]))
     print("cold ms Clang Fiat", 1000 * (middle - start), 1000 * (end - middle))
     for phase in PHASES:
-        offsets, total = layout(fiat, clang, align, phase)
+        offsets, total = layout(reserve, clang, align, phase)
         data = "".join(f"{i}\n" for i in offsets.values()).encode()
-        out = root / f"fiat-{phase}.o"
-        run(*compiler, out, env=env, input=data, stderr=-1)
-        if bodies(out, symbols(out)) != original:
-            raise ValueError("Fiat function body changed")
-        for j, obj in enumerate((c, out)):
+        objects = [c]
+        for command, name, original in compilers:
+            out = root / f"{name}-{phase}.o"
+            run(*command, out, env=env, input=data, stderr=-1)
+            if bodies(out, symbols(out)) != original:
+                raise ValueError(f"{name} function body changed")
+            objects.append(out)
+        for j, obj in enumerate(objects):
             commands = [f"SECTIONS {{ .codec {BASE} : {{ FILL(0xcccccccc)"]
             if j:
                 commands.append(f"*{obj.name}(.text)")
@@ -102,7 +122,7 @@ def build(root, bc, include, tool, options, driver="benchmarks/meaning/codec.c")
             run(*link, obj, "-Wl,-T," + str(script), "-o", exe)
             placed = symbols(exe, fiat)
             expected = {
-                name: (BASE + off, (fiat if j else clang)[name][1]) for name, off in offsets.items()
+                name: (BASE + off, tables[j][name][1]) for name, off in offsets.items()
             }
             if placed != expected:
                 raise ValueError(
@@ -112,29 +132,42 @@ def build(root, bc, include, tool, options, driver="benchmarks/meaning/codec.c")
     print("entry points verified")
 
 
-def measure(root, data, seed, trials, log):
+def measure(root, data, seed, trials, log, previous=False):
     payload = data.read_bytes()
     if len(payload) != 262144:
         raise ValueError("expected 256 KiB")
-    bins = {(p, j): root / f"app-{p}-{j}" for p in PHASES for j in (0, 1)}
+    versions = (0, 1, 2) if previous else (0, 1)
+    bins = {(p, j): root / f"app-{p}-{j}" for p in PHASES for j in versions}
     if len({run(exe, input=payload) for exe in bins.values()}) != 1:
         raise ValueError("output mismatch")
     rng = random.Random(seed)
     with log.open("w") as dst:
         for i in range(trials):
             if i % 2 == 0:
-                order = [(p, rng.randrange(2)) for p in rng.sample(PHASES, 4)]
+                order = []
+                for p in rng.sample(PHASES, 4):
+                    if previous:
+                        group = rng.sample(versions, len(versions))
+                    else:
+                        first = rng.randrange(2)
+                        group = [first, 1 - first]
+                    order.append((p, group))
             else:
-                order = [(p, 1 - j) for p, j in reversed(order)]
-            for p, j in order:
+                order = [(p, group[::-1]) for p, group in reversed(order)]
+            for p, group in order:
                 row = {
                     k: list(map(float, run(bins[p, k], "1", input=payload).split()))
-                    for k in (j, 1 - j)
+                    for k in group
                 }
                 if any(len(times) != 3 or min(times) <= 0 for times in row.values()):
                     raise ValueError(row)
                 print("sample", i, p, row, file=dst, flush=True)
     report(log, 1, 0, True)
+    if previous:
+        print("current / previous")
+        report(log, 1, 2)
+        print("previous / Clang")
+        report(log, 2, 0)
 
 
 if __name__ == "__main__":
@@ -148,13 +181,19 @@ if __name__ == "__main__":
         type=shlex.split,
         default="--loop-spills --chain-blocks --split-guards --delay-reads --bitstream",
     )
+    parser.add_argument("--previous", help="also place a second Fiat compiler at the same entries")
+    parser.add_argument("--previous-options", type=shlex.split)
     parser.add_argument("--input", action="append", type=Path, default=[])
     parser.add_argument("--trials", type=int, default=48)
     parser.add_argument("--seed", type=int, default=204)
     args = parser.parse_args()
     if args.trials < 2 or args.trials % 2:
         parser.error("expected a positive even trial count")
-    build(args.directory, args.bc, args.include, args.compiler, args.options)
+    if (args.previous is None) != (args.previous_options is None):
+        parser.error("supply --previous and --previous-options together")
+    previous = (args.previous, args.previous_options) if args.previous else None
+    build(args.directory, args.bc, args.include, args.compiler, args.options, previous=previous)
     for j, path in enumerate(args.input):
         print("input", path)
-        measure(args.directory, path, args.seed + j, args.trials, args.directory / f"times-{j}")
+        measure(args.directory, path, args.seed + j, args.trials, args.directory / f"times-{j}",
+                previous=previous is not None)

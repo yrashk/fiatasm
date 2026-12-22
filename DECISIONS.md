@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R295 Compare the starting and integrated compilers in the same trials](benchmarks/meaning/README.md#r295-compare-the-starting-and-integrated-compilers-in-the-same-trials) (#150). Use the simultaneous comparison for cumulative claims. Build ratios include one in both intervals. The largest runtime improvement was on LZ4. Zstd 1.6.0 remains 7.88% behind Clang.
+
 - 2026-12-22. [R294 Measure frozen codec binaries on disjoint Silesia ranges](benchmarks/meaning/README.md#r294-measure-frozen-codec-binaries-on-disjoint-silesia-ranges) (#150). Keep the new ranges separate from earlier trials. The 5.75% gap agrees closely with R293 despite different data. It does not establish parity on unseen workloads.
 
 - 2026-12-22. [R293 Compare integrated code with Clang at matching function addresses](benchmarks/meaning/README.md#r293-compare-integrated-code-with-clang-at-matching-function-addresses) (#150). Keep the new loop option explicit. The change from R261 at 1.0568 is small across separate runs. Builds now take about 2.5% longer than R258. Use simultaneous placement trials to assess the cumulative changes since R223.
