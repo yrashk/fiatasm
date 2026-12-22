@@ -17932,3 +17932,82 @@ The median of the six control build medians was 413.2 ms.
 | SQLite | 0.9993 [0.9880, 1.0129] | 0.9890 [0.9699, 1.0080] | 0.9790 [0.9578, 0.9983] | 0.9850 [0.9689, 1.0065] | 0.9823 [0.9700, 1.0059] |
 
 The five implementations agreed on 198 query answers across 37 cases.
+
+## R292 Select loop memory updates and share narrow count results
+
+Rebuild four versions on the R279 module. Reuse combines
+R285's signed-read slot fact with a stricter count guard.
+A total x64 count is at most 64. A fallback scan on zero
+can leave arbitrary upper bits. Only alias its truncation
+for a single i32 sum with another variable or a logical
+right shift by 1 through 31. This keeps 77 of R280's 79
+sites. Index enables R283's loop updates alone. Both
+combines Index with Reuse. Compare the control object with
+R261 and Index with R283 byte for byte. Check Reuse and
+Both against separate builds without the experiment switch.
+
+The unary generator now records the memory alternatives
+from the vendored Intel XED data. A register-only discovery
+cannot authorize a memory destination. R151's array check
+proves 24 effects under the XED correspondence. All 32,768
+native updates match register sequences. The count driver
+checks 360,448 results against Clang in each of two modes.
+The update driver checks 1,920 return values and complete
+buffers per mode. Include unaligned addresses, wraparound,
+volatile accesses, a second store, a different destination,
+escaping results and an unsupported constant.
+
+Check 6,000 Zstd frames and 6,528 LZ4 blocks. Repeat R290
+with 64 trials per placement and seeds starting at 293.
+Compare runtime against Control with matching entries
+and separately against Clang at natural addresses for Zstd.
+Here are the work changes over six round trips per codec.
+
+| Policy | LZ4 instructions | LZ4 stack | zlib instructions | zlib stack | Zstd instructions | Zstd stack |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Reuse | -33,177 | 0 | -11,063 | -7,670 | -240,831 | -240,870 |
+| Index | 0 | 0 | -1,842,880 | 0 | -2,628,411 | -209,756 |
+| Both | -33,177 | 0 | -1,853,943 | -7,670 | -2,869,242 | -450,626 |
+
+| Variant | Build ms | Zstd | LZ4 | zlib | Natural Zstd / Clang |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Reuse | 393.3 | 0.9973 | 0.9949 | 0.9967 | 1.0728 |
+| Index | 394.6 | 0.9917 | 1.0037 | 0.9961 | 1.0702 |
+| Both | 410.2 | 0.9936 | 0.9899 | 1.0013 | 1.0794 |
+
+The median of the six control build medians was 396.9 ms.
+
+### Zstd
+
+| Input | Reuse | Index | Both |
+| --- | ---: | ---: | ---: |
+| Source | 0.9978 [0.9853, 1.0055] | 0.9929 [0.9838, 1.0038] | 0.9993 [0.9872, 1.0064] |
+| Code | 0.9934 [0.9814, 1.0026] | 0.9899 [0.9815, 0.9969] | 0.9891 [0.9794, 0.9974] |
+| PDF | 1.0009 [0.9920, 1.0109] | 0.9579 [0.9501, 0.9676] | 0.9631 [0.9540, 0.9759] |
+| Periodic | 0.9934 [0.9752, 1.0173] | 1.0179 [1.0010, 1.0418] | 1.0228 [1.0032, 1.0447] |
+| DVI | 1.0041 [0.9893, 1.0136] | 0.9958 [0.9830, 1.0070] | 0.9920 [0.9807, 1.0045] |
+| SQLite | 0.9943 [0.9881, 1.0060] | 0.9968 [0.9871, 1.0052] | 0.9963 [0.9885, 1.0033] |
+
+### LZ4
+
+| Input | Reuse | Index | Both |
+| --- | ---: | ---: | ---: |
+| Source | 0.9953 [0.9880, 1.0044] | 0.9920 [0.9836, 1.0017] | 0.9914 [0.9834, 0.9974] |
+| Code | 0.9913 [0.9796, 1.0026] | 1.0066 [0.9938, 1.0162] | 0.9961 [0.9776, 1.0159] |
+| PDF | 0.9980 [0.9697, 1.0183] | 1.0104 [0.9835, 1.0266] | 0.9773 [0.9477, 1.0188] |
+| Periodic | 0.9857 [0.9662, 1.0030] | 1.0070 [0.9937, 1.0227] | 0.9794 [0.9616, 0.9947] |
+| DVI | 1.0006 [0.9885, 1.0157] | 1.0022 [0.9931, 1.0141] | 1.0066 [0.9897, 1.0197] |
+| SQLite | 0.9987 [0.9866, 1.0062] | 1.0042 [0.9947, 1.0137] | 0.9890 [0.9795, 0.9993] |
+
+### zlib
+
+| Input | Reuse | Index | Both |
+| --- | ---: | ---: | ---: |
+| Source | 0.9972 [0.9876, 1.0135] | 1.0010 [0.9930, 1.0123] | 1.0081 [0.9982, 1.0209] |
+| Code | 0.9901 [0.9778, 1.0047] | 0.9895 [0.9771, 1.0021] | 1.0000 [0.9861, 1.0087] |
+| PDF | 0.9999 [0.9868, 1.0104] | 0.9937 [0.9830, 1.0111] | 1.0004 [0.9883, 1.0093] |
+| Periodic | 0.9906 [0.9672, 1.0110] | 0.9953 [0.9817, 1.0179] | 1.0009 [0.9769, 1.0222] |
+| DVI | 0.9993 [0.9861, 1.0111] | 1.0004 [0.9862, 1.0120] | 0.9992 [0.9876, 1.0135] |
+| SQLite | 1.0034 [0.9924, 1.0104] | 0.9969 [0.9907, 1.0091] | 0.9995 [0.9906, 1.0093] |
+
+Regenerate tools/fm/function_dag.h after the R291 instruction inventory change. All 75,136 DAG comparisons and make llvm-object-check passed. The carry test now reads the three carry counters by name so count views stay independent.

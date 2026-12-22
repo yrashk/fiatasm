@@ -1389,12 +1389,17 @@ struct Emitter : Native {
   }
   void signedRead(unsigned width, int dst, int base, int disp, int index = -1,
                   int scale = 0) {
+    // Just like rawAccess, a read into a different register preserves
+    // the last frame slot. bind invalidates the fact at a label.
+    bool keep = stackEnd == code.size() && dst != sp && dst != stackReg;
     auto op = signedReads[std::countr_zero(width / 8)];
     rex(dst, base, true, false, std::max(0, index));
     if (op > 255)
       byte(op >> 8);
     byte(op & 255);
     mem(dst, base, disp, index, scale);
+    if (keep)
+      stackEnd = code.size();
   }
   // The native frame is fixed between the prologue and epilogue.
   // Materialize escaping arguments at the call. Keep other pointer
@@ -1901,7 +1906,8 @@ struct Emitter : Native {
       if (terms.size() != 1 || !off.isSignedIntN(32))
         return;
       auto &[idx, scale] = terms.front();
-      if (scale.ugt(8) || (!g.hasOneUse() && indices.contains(idx)))
+      if (scale.ugt(8) || (!g.hasOneUse() && indices.contains(idx) &&
+                           !(loopUpdates && updateAddresses.contains(&g))))
         return;
       int shift = byteShifts[scale.getZExtValue()];
       if (shift < 0)
@@ -2319,6 +2325,8 @@ struct Emitter : Native {
     return rule;
   }
   bool fold(const Instruction *i) {
+    if (loopUpdates && updateInputs.contains(i))
+      return true;
     if (x && isa<AllocaInst>(i))
       return frameAddress(*cast<AllocaInst>(i));
     if (x && isa<LoadInst>(i))
@@ -2915,6 +2923,65 @@ struct Emitter : Native {
   }
 #include "llvm_bitstream_match.h"
 #include "llvm_count_forms.h"
+  bool loopUpdates = false;
+  unsigned memoryUpdates = 0;
+  DenseMap<const StoreInst *, UnaryForm> updates;
+  SmallPtrSet<V, 16> updateInputs, updateAddresses;
+
+  // The load, operation and store become one memory instruction.
+  // No other consumer may need the old value or the arithmetic result.
+  void planUpdates(Function &f) {
+    updates.clear();
+    updateInputs.clear();
+    updateAddresses.clear();
+    if (loops.info.empty())
+      return;
+    for (auto &bb : f) {
+      if (!loopFor(&bb))
+        continue;
+      for (auto &i : bb) {
+        auto *st = dyn_cast<StoreInst>(&i);
+        if (!st || !st->isSimple() || st->getPointerAddressSpace())
+          continue;
+        auto *op = dyn_cast_or_null<BinaryOperator>(st->getPrevNode());
+        if (!op || !op->hasOneUse() || st->getValueOperand() != op ||
+            (!op->getType()->isIntegerTy(32) && !op->getType()->isIntegerTy(64)))
+          continue;
+        auto *ld = dyn_cast_or_null<LoadInst>(op->getPrevNode());
+        auto *ptr = st->getPointerOperand();
+        if (!ld || !ld->isSimple() || !ld->hasOneUse() || ld->getPointerOperand() != ptr)
+          continue;
+        unsigned side = op->getOperand(0) == ld ? 1 : 0;
+        auto *k = dyn_cast<ConstantInt>(op->getOperand(side));
+        if (!k || op->getOperand(1 - side) != ld)
+          continue;
+        auto form = unaryForm(op->getOpcode(), side, k->getSExtValue());
+        if (!form.memory)
+          continue;
+        updates[st] = form;
+        updateInputs.insert(ld);
+        updateInputs.insert(op);
+        // Both uses now resolve to the same store in the liveness walk.
+        if (ptr->hasNUses(2))
+          updateAddresses.insert(ptr);
+      }
+    }
+  }
+
+  bool emitUpdate(StoreInst *st) {
+    auto it = updates.find(st);
+    if (it == updates.end())
+      return false;
+    auto [mode, base, index] = addressMode(st->getPointerOperand());
+    auto form = it->second;
+    bool wide = st->getValueOperand()->getType()->isIntegerTy(64);
+    rex(form.ext, base, wide, false, std::max(index, 0));
+    byte(form.opcode);
+    mem(form.ext, base, mode.disp, index, mode.scale);
+    ++memoryUpdates;
+    return true;
+  }
+
   unsigned countFeatures = 0, countSelected = 0;
   void enableCounts(Function &f) {
     countFeatures = 0;
@@ -2942,6 +3009,34 @@ struct Emitter : Native {
         return &form;
     }
     return nullptr;
+  }
+  unsigned countViews = 0;
+  bool countView(Instruction &i) {
+    if (!x || bitMode != 4 || !isa<TruncInst>(i) || !i.getType()->isIntegerTy(32))
+      return false;
+    auto *c = dyn_cast<CallInst>(i.getOperand(0));
+    if (!c || !c->getType()->isIntegerTy(64))
+      return false;
+    // A total count is at most 64. The fallback scans can leave an
+    // arbitrary destination on a zero (poison) input. Share those
+    // only into a word consumer which discards the upper half itself.
+    if (!countForm(*c)) {
+      auto id = c->getIntrinsicID();
+      if ((id != Intrinsic::cttz && id != Intrinsic::ctlz) ||
+          !registerIntrinsic(*c) || !i.hasOneUse())
+        return false;
+      auto *op = dyn_cast<BinaryOperator>(*i.user_begin());
+      if (!op || op->getOperand(0) != &i)
+        return false;
+      auto *k = dyn_cast<ConstantInt>(op->getOperand(1));
+      bool wordSum = op->getOpcode() == Instruction::Add && !isa<Constant>(op->getOperand(1));
+      bool wordShift = op->getOpcode() == Instruction::LShr && k &&
+                       !k->isZero() && k->getZExtValue() < 32;
+      if (!wordSum && !wordShift)
+        return false;
+    }
+    ++countViews;
+    return true;
   }
   bool registerIntrinsic(CallInst &c) const {
     if (countForm(c))
@@ -3564,6 +3659,8 @@ struct Emitter : Native {
         memory(false, w, out, v(0), 0, a && useDemand && signedLoad(l));
     } else if (auto *s = dyn_cast<StoreInst>(&i)) {
       require(scalarAccess(*s, v(0)->getType()), "unsupported ordered store");
+      if (loopUpdates && emitUpdate(s))
+        return;
       V data = v(0);
       if (auto *t = dyn_cast<TruncInst>(data); t && directStore(t)) {
         data = t->getOperand(0);
@@ -4095,7 +4192,7 @@ struct Emitter : Native {
           }
         }
         if (!i.getType()->isVoidTy() && !fold(&i)) {
-          if (sameBits(i) ||
+          if (sameBits(i) || countView(i) ||
               (r && useMixed && isa<SExtInst>(i) &&
                mixedSign(dyn_cast<Instruction>(i.getOperand(0)))) ||
               ((x || (a && useDemand)) && isa<SExtInst>(i) &&
@@ -6389,6 +6486,8 @@ struct Emitter : Native {
     if (x && sinkPolicy)
       sinkWindows(f);
 #endif
+    if (loopUpdates)
+      planUpdates(f);
     planJoint(f);
     slot.clear();
     storage.clear();
@@ -6840,6 +6939,11 @@ int main(int argc, char **argv) try {
     ++argv;
     --argc;
   }
+  bool updates = argc > 1 && StringRef(argv[1]) == "--loop-updates";
+  if (updates) {
+    ++argv;
+    --argc;
+  }
   bool guards = argc > 1 && StringRef(argv[1]) == "--split-guards";
   if (guards) {
     ++argv;
@@ -6933,7 +7037,7 @@ int main(int argc, char **argv) try {
     --argc;
   }
   require(argc >= 4 && argc % 2 == 0,
-          "usage: llvm-object [--loop-spills] [--chain-blocks [--pair-cycles]] [--split-guards] [--private-fields|--delay-reads] [--simd-regions] [--vector-blocks] [--bit-shifts|--bit-fields|--bit-priority|--bitstream|--no-scan|--vector-only|--packed-copies|--no-packed|--timed-values|--block-values|--carry|--cfg-regions|--no-observers|--no-graphs|--no-fusion|--ssa-reps|--no-emission|--no-compat|--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
+          "usage: llvm-object [--loop-spills] [--chain-blocks [--pair-cycles]] [--loop-updates] [--split-guards] [--private-fields|--delay-reads] [--simd-regions] [--vector-blocks] [--bit-shifts|--bit-fields|--bit-priority|--bitstream|--no-scan|--vector-only|--packed-copies|--no-packed|--timed-values|--block-values|--carry|--cfg-regions|--no-observers|--no-graphs|--no-fusion|--ssa-reps|--no-emission|--no-compat|--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
           "--schedule-candidates|--schedule-learned|"
           "--joint=forms|ties|both|learned|chains|loops|loop-ranges|paths|path-ranges|local-paths|priced|priced-ranges|budget|hot|hot-ranges|hot-spills|abi|entry|wrap|bind] "
           "tools/llvm_covers.json input.bc "
@@ -6968,6 +7072,7 @@ int main(int argc, char **argv) try {
     e.useRegions = regions;
     e.usePacked = !noPacked;
     e.loopSpills = spills && e.x;
+    e.loopUpdates = updates && e.x;
     e.chainBlocks = chains && e.x;
     e.useGuards = guards && e.x;
     e.privateFields = fields && e.x;
@@ -7108,7 +7213,7 @@ int main(int argc, char **argv) try {
         << e.unaryCounts << " unary counts, " << e.bitTables << " bit tables, " << e.bitPairs << " bit pairs, " << e.bitHomes << " bit homes, "
         << e.loops.addressViews << " carried addresses, " << e.deadQueries << " dead queries, "
         << e.triangles << " grouped loops, "
-        << e.loops.pairedCycles << " paired cycles, " << e.countSelected << " direct counts, " << e.scanCount << " scans, " << e.blockCount << " SIMD blocks, " << e.regionCount << " SIMD regions, " << e.packedCopies << " packed copies, " << e.packedCount << " packed stores, " << e.maskCount << " SIMD masks, " << e.reusedBroadcasts << " reused broadcasts, "
+        << e.loops.pairedCycles << " paired cycles, " << e.memoryUpdates << " memory updates, " << e.countViews << " count views, " << e.countSelected << " direct counts, " << e.scanCount << " scans, " << e.blockCount << " SIMD blocks, " << e.regionCount << " SIMD regions, " << e.packedCopies << " packed copies, " << e.packedCount << " packed stores, " << e.maskCount << " SIMD masks, " << e.reusedBroadcasts << " reused broadcasts, "
         << e.inherited.size() << " inherited bounds, " << e.rebuilt
         << " rebuilt addresses, " << e.splits << " resident splits, "
         << e.residentUses << " resident uses, " << e.chains << " chains, "

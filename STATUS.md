@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R292 Select loop memory updates and share narrow count results](benchmarks/meaning/README.md#r292-select-loop-memory-updates-and-share-narrow-count-results)
+(#150) The x64 backend can select indexed unary memory updates with --loop-updates. It retains disjoint frame facts through signed loads and reuses guarded count results under --bitstream. The combined build took 0.9936, 0.9899 and 1.0013 times control runtime for Zstd, LZ4 and zlib.
+
 [R291 Discover low word arithmetic across destructive operands](benchmarks/meaning/README.md#r291-discover-low-word-arithmetic-across-destructive-operands)
 (#150) Z3 found six x64 binary operations whose complete register results match projected LLVM arithmetic. The new 32-bit IMUL rule passed tied and distinct operand tests.
 

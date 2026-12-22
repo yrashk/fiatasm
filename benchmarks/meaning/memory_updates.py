@@ -10,7 +10,6 @@ import ctypes
 from pathlib import Path
 import platform
 import random
-import re
 import subprocess
 import tempfile
 
@@ -21,29 +20,7 @@ from function_folds import run
 from llvm_memory import BASE, MEM, means
 from llvm_predicates import X, Y, binary_domains
 from llvm_strength import prove
-from llvm_unary import encoding, solve, unary
-
-
-def twins(spec):
-    """Accept only matched BASE operand alternatives with no LOCK."""
-    found = set()
-    for record in re.findall(r"(?ms)^\{\s*$(.*?)^\}", spec):
-        pairs = re.findall(r"(?m)^([A-Z_]+)[ \t]*:[ \t]*([^\n]*?)[ \t]*$", record)
-        rows = dict(pairs)
-        if len(rows) != len(pairs):
-            continue
-        if rows.get("EXTENSION") != "BASE":
-            continue
-        sig = rows.get("PATTERN", "")
-        match = re.fullmatch(r"0x([0-9A-F]{2}) (.+) REG\[0b([01]{3})\] RM\[nnn\](.*)", sig)
-        if not match:
-            continue
-        key = rows["ICLASS"].lower(), int(match[1], 16), int(match[3], 2)
-        found.add((key, match[2], match[4], rows.get("OPERANDS")))
-    for key, mod, suffix, operands in sorted(found):
-        if ((mod, suffix, operands) == ("MOD[0b11] MOD=3", "", "REG0=GPRv_B():rw")
-                and (key, "MOD[mm] MOD!=3", " MODRM() nolock_prefix", "MEM0:rw:v") in found):
-            yield key
+from llvm_unary import encoding, solve, twins, unary
 
 
 def access(lib, width):

@@ -37,6 +37,28 @@ def module():
                         lines.append("  %wide = zext i32 %n to i64")
                         out = "%wide"
                     lines.extend([f"  ret i64 {out}", "}"])
+    # Truncated 64-bit counts can share their input home with a word use.
+    # Keep the non-feature scan result separate when its truncation escapes.
+    for op, feature in (("ctlz", "+lzcnt"), ("cttz", "+bmi"), ("ctpop", "+popcnt")):
+        for use in ("shift", "add", "escape"):
+            for direct in (False, True):
+                name = f"view{len(names)}"
+                names.append(name)
+                attr = f' "target-features"="{feature}"' if direct else ""
+                lines.append(f"define i64 @{name}(i64 %x){attr} {{")
+                lines.append("  %input = or i64 %x, 4294967296")
+                arg = ", i1 true" if op != "ctpop" else ""
+                lines.append(f"  %v = call i64 @llvm.{op}.i64(i64 %input{arg})")
+                lines.append("  %word = trunc i64 %v to i32")
+                out = "%word"
+                if use == "add":
+                    lines.append("  %other = trunc i64 %x to i32")
+                    lines.append("  %sum = add i32 %word, %other")
+                    out = "%sum"
+                elif use == "shift":
+                    lines.append("  %shift = lshr i32 %word, 3")
+                    out = "%shift"
+                lines.extend([f"  %wide = zext i32 {out} to i64", "  ret i64 %wide", "}"])
     return "\n".join(lines) + "\n", names
 
 
@@ -72,7 +94,9 @@ def check(root):
             flags = ["--bitstream"] if mode == "direct" else []
             log = sp.check_output(["build/llvm-object", *flags, "tools/llvm_covers.json", bc, obj],
                                   stderr=sp.STDOUT, text=True)
-            if int(re.search(r"(\d+) direct counts", log)[1]) != (18 if flags else 0):
+            if int(re.search(r"(\d+) direct counts", log)[1]) != (27 if flags else 0):
+                raise ValueError(log)
+            if int(re.search(r"(\d+) count views", log)[1]) != (13 if flags else 0):
                 raise ValueError(log)
         sp.run(["clang", "-O2", "-static", "-fuse-ld=lld", src, obj, "-o", exe], check=True)
         data = sp.check_output(["qemu-x86_64", "-cpu", "max", exe], timeout=30)

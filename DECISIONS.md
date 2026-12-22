@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R292 Select loop memory updates and share narrow count results](benchmarks/meaning/README.md#r292-select-loop-memory-updates-and-share-narrow-count-results) (#150). Keep loop updates optional. The combined policy removed 2.87 million Zstd instructions but saved less than 1% there. Retest against Clang on both releases before attributing the small gains to the compiler.
+
 - 2026-12-22. [R291 Discover low word arithmetic across destructive operands](benchmarks/meaning/README.md#r291-discover-low-word-arithmetic-across-destructive-operands) (#150). Keep projected arithmetic offline. Narrow subtraction reduced LZ4 work but increased Zstd stack traffic by 549,494 accesses. Count alone was faster than combining it with arithmetic on two of three codecs.
 
 - 2026-12-22. [R290 Measure interactions between address selection and reuse](benchmarks/meaning/README.md#r290-measure-interactions-between-address-selection-and-reuse) (#150). Separate indexed updates from reuse in the integration trial. The largest instruction reduction did not predict the fastest combination across codecs. Keep the independent byte and address experiments out of that comparison to isolate their contributions.

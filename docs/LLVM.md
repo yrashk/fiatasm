@@ -470,6 +470,29 @@ and branches that need phi copies still emit them. The diagnostic
 report](../benchmarks/meaning/README.md#r145-chain-loop-blocks-by-edge-weight)
 to check executed jumps and the hot code footprint.
 
+## Fold loop memory updates
+
+On x86-64, place `--loop-updates` before `--split-guards`
+and after any block layout options. It also works on its own.
+Inside a loop, the selector looks for three adjacent operations.
+An ordinary load feeds a binary operation with a constant, then
+a store writes the result to the same pointer. Both intermediate
+values must have a single use. Only i32 and i64 in address
+space zero qualify. Ordered, volatile and atomic accesses stay
+separate. The resulting read-modify-write has no LOCK prefix.
+It provides no synchronization.
+
+The offline [unary search](../tools/llvm_unary.py) solves for
+literals under the LLVM and x64 register meanings. It allows
+a memory destination only for a matching BASE read/write
+alternative with the same opcode and ModRM extension in the
+vendored Intel XED data. The [memory check](../benchmarks/meaning/memory_updates.py)
+verifies the projected array effect under that correspondence.
+Run it with `PYTHONPATH=tools` and `--native` on Linux x86-64
+to compare against register sequences. The compiler counts
+`memory updates` and can use a scaled index when both pointer
+uses collapse into one access.
+
 ## Split compound guards
 
 Prefix the x64 options with `--split-guards` to try two conditional
@@ -550,6 +573,14 @@ keeps the existing lowering. For example, `+bmi2` alone enables
 none of these forms. The log records static `direct counts`.
 Regenerate the table with `python3 tools/llvm_count_forms.py`
 and compare stdout to `tools/llvm_count_forms.h`.
+
+In the same mode a truncation of a register count from i64 to
+i32 can share the original home. The total forms produce at
+most 64. For a scan that allows poison on zero, require one
+consumer that discards the high half itself. The current
+consumers are a word addition with a variable second operand
+and a constant logical right shift by 1 through 31. The log
+counts these aliases as `count views`.
 
 For the BMI2 operations below, the function must explicitly
 list `+bmi2` in `target-features`. An absent feature or any

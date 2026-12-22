@@ -2188,7 +2188,7 @@ def carry_check(cc, runner, header, root):
     build_demand_driver(cc, root, names, ir)
     log = sp.run(["build/llvm-object", "--carry", "tools/llvm_covers.json", root/"demand.bc",
                   root/"demand.o"], check=True, text=True, capture_output=True).stderr
-    assert list(map(int, re.findall(r"(\d+) \w+ views,", log))) == [
+    assert list(map(int, re.findall(r"(\d+) (?:carried|paired|retained) views,", log))) == [
         len(rows) + paired, 2 * paired, paired], log
     sp.check_call(["ld.lld", "-static", root/"driver.o", root/"ref.o",
                    root/"demand.o", "-o", root/"test"])
