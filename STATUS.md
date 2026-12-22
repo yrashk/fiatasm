@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R258 Pair two loop visits while preserving early exits](benchmarks/meaning/README.md#r258-pair-two-loop-visits-while-preserving-early-exits)
+(#150) adds an optional x64 two-iteration layout. On the Silesia prefixes it reduces matched LZ4 time by 2.30% and increases the xml time by 2.66%.
+
 [R257 Repeat indexed low byte reads on twelve inputs](benchmarks/meaning/README.md#r257-repeat-indexed-low-byte-reads-on-twelve-inputs)
 (#150) measures a 0.74% reduction in matched zlib time for a separate low byte address, about half the reduction in R253.
 

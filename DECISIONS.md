@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R258 Pair two loop visits while preserving early exits](benchmarks/meaning/README.md#r258-pair-two-loop-visits-while-preserving-early-exits) (#150). Keep cycle pairing opt-in. It improves the six opening inputs and both Silesia samples, but the xml regression repeats and the five affected functions grow by 1,734 bytes in total.
+
 - 2026-12-22. [R257 Repeat indexed low byte reads on twelve inputs](benchmarks/meaning/README.md#r257-repeat-indexed-low-byte-reads-on-twelve-inputs) (#150). Test the interaction with other changes before considering deployment. Three of twelve matched intervals favor Low. We still need to account for the same pattern in the Zstd decoder.
 
 - 2026-12-22. [R256 Schedule reads around a selected pointer](benchmarks/meaning/README.md#r256-schedule-reads-around-a-selected-pointer) (#150). Leave pointer scheduling unchanged. Only SQLite consistently favors delaying the address and the natural results do not separate the best two variants.

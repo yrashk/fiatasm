@@ -447,8 +447,24 @@ three in the chain order determines where this group begins.
 Explicit branch weights on the header or the side block disable
 grouping. The log reports the number of `grouped loops`.
 
+On x86-64, pass `--pair-cycles` immediately after `--chain-blocks`
+to try two iterations per backedge before allocation. The second
+iteration starts only when the first latch would jump back. Each
+copy still has both exit tests. The emitter places the two groups
+of three blocks next to each other. This option increases code
+size and can slow down some inputs. It is off by default.
+
+The matcher requires an innermost triangle with a preheader, a
+private side exit and at most 48 instructions. Any values exported
+from the body must leave through the side exit. A phi on the other
+exit may take a loop-invariant value from the latch. Calls, volatile
+or atomic accesses and weights on the first two branches exclude
+the loop. The pass skips size-optimized functions and SSA
+representation mode. It copies at most eight loops per function.
+The log reports the number of `paired cycles`.
+
 Before grouping, each chain connects a tail to another chain's head.
-The entry stays first. The allocator sees the original graph,
+The entry stays first. Allocation uses the graph after any pairing,
 and branches that need phi copies still emit them. The diagnostic
 `chain edges` counts joins. Use the [R145 trace
 report](../benchmarks/meaning/README.md#r145-chain-loop-blocks-by-edge-weight)

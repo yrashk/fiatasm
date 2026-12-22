@@ -15830,3 +15830,88 @@ Low wins on nine files by point estimate. The paired 95%
 intervals exclude one on mozilla, webster and x-ray. The
 natural-placement improvement looks larger. The matching
 protocol gives the more conservative estimate.
+
+## R258 Pair two loop visits while preserving early exits
+
+Run the R245 command with `--pair-cycles` immediately after
+`--chain-blocks`. See the [layout options](../../docs/LLVM.md#chain-loop-blocks)
+for the restrictions. The two modes share the same test
+for an unweighted three-block triangle. Pairing also requires
+a private exit, a restricted instruction set and no changing
+outputs on the latch exit. It stops after eight copies per
+function. Check each exported value at the actual use edge.
+Rebuild dominance after each copy and verify the modified
+function before continuing with loop optimization.
+
+### Correctness
+
+The new loop test found a bug in the initial prototype. When
+two phis swapped values, redirecting uses of the second also
+redirected an input of a newly created exit phi. The verifier
+caught this dominance violation. Now the pass installs all
+exit inputs after redirecting the original uses. The test
+compares both the result and memory for six functions on
+16,384 inputs each with and without pairing. It covers a
+swap, both exit paths, a shared invariant exit, volatile
+reads, size optimization, explicit weights, a changing
+latch output and a phi at the join.
+
+The test passed against Clang under QEMU with LLVM 18 and 23.
+The object suite passed. In normal and placement builds the
+opening module produced the R245 bytes by default and the
+R250 Adjacent bytes when requested. Fourteen cycles changed.
+All 3,000 Zstd frame comparisons and the stream checks passed.
+
+### LZ4 on Silesia prefixes
+
+Use the R249 inputs and the R257 timing protocol, with seeds
+starting at 259. Eight of twelve paired 95% intervals favor
+the change and one favors Control. Removing x-ray changes the
+matched mean to 0.9834.
+
+### Matched entry addresses
+
+| Input | Adjacent |
+| --- | ---: |
+| dickens | 0.9788 [0.9592, 0.9952] |
+| mozilla | 0.9699 [0.9450, 0.9882] |
+| mr | 0.9866 [0.9715, 1.0006] |
+| nci | 1.0156 [0.9998, 1.0323] |
+| ooffice | 0.9727 [0.9597, 0.9836] |
+| osdb | 0.9806 [0.9657, 0.9949] |
+| reymont | 0.9988 [0.9857, 1.0123] |
+| samba | 0.9714 [0.9618, 0.9863] |
+| sao | 0.9317 [0.9212, 0.9423] |
+| webster | 0.9884 [0.9772, 0.9990] |
+| x-ray | 0.9084 [0.8821, 0.9268] |
+| xml | 1.0266 [1.0119, 1.0401] |
+| Geometric mean | 0.9770 |
+
+### Natural placement against Clang
+
+| Input | Control | Adjacent |
+| --- | ---: | ---: |
+| dickens | 1.0905 [1.0680, 1.1272] | 1.0680 [1.0481, 1.0910] |
+| mozilla | 1.0458 [1.0141, 1.1044] | 1.0116 [0.9911, 1.0340] |
+| mr | 1.0750 [1.0363, 1.0924] | 1.0536 [1.0341, 1.1055] |
+| nci | 1.0412 [1.0252, 1.0677] | 1.0530 [1.0165, 1.0932] |
+| ooffice | 1.0993 [1.0733, 1.1196] | 1.0838 [1.0640, 1.1116] |
+| osdb | 1.0701 [1.0347, 1.1120] | 1.0780 [1.0560, 1.1000] |
+| reymont | 1.0814 [1.0599, 1.1110] | 1.0771 [1.0545, 1.1048] |
+| samba | 1.0701 [1.0365, 1.0998] | 1.0401 [0.9974, 1.0619] |
+| sao | 1.1096 [1.0648, 1.1321] | 1.0250 [1.0097, 1.0446] |
+| webster | 1.1049 [1.0764, 1.1241] | 1.0799 [1.0606, 1.1131] |
+| x-ray | 1.0402 [1.0190, 1.0847] | 0.9106 [0.8784, 0.9268] |
+| xml | 1.0373 [1.0224, 1.0637] | 1.0684 [1.0463, 1.0958] |
+| Geometric mean | 1.0718 | 1.0447 |
+
+### Compilation
+
+Run 48 pairs against the R245 executable, verifying both
+object digests, using [compile_pairs.py](compile_pairs.py).
+With a shared CPU the ratio is 0.9968 [0.9803, 1.0233].
+On a separate logical CPU, seed 1258, medians are 567.3 and
+580.9 ms and the paired ratio is 1.0316 [0.9925, 1.0647].
+Other tests were running on the machine. Neither interval
+establishes a change. Repeat against Clang with the release
+comparison.

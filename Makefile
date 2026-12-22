@@ -547,7 +547,7 @@ llvm-leaf-check: build/llvm-leaf build/llvm-leaf-rv64
 
 build/llvm-placement: benchmarks/meaning/backedges.h benchmarks/meaning/windows.h
 build/llvm-placement: EXTRA_PLACEMENT = -DFIAT_PLACEMENT_BENCH
-build/llvm-object build/llvm-placement: tools/llvm_object.cpp tools/llvm_count_forms.h build/libmeaning.so tools/llvm_elf.h tools/llvm_native.h tools/llvm_spills.h tools/llvm_private.h tools/llvm_guards.h tools/llvm_post.h tools/llvm_abi.h tools/llvm_fp.h tools/llvm_fp_forms.h tools/llvm_vector.h tools/llvm_packed.h tools/llvm_bitstream_match.h tools/llvm_bitstream.h tools/llvm_unary.h tools/llvm_simd_blocks.h tools/llvm_simd_regions.h tools/llvm_simd.h tools/llvm_masks.h tools/fm/register_forms.h tools/llvm_strength.h tools/llvm_memory.h tools/llvm_address_graphs.h tools/llvm_strides.h tools/llvm_regions.h tools/llvm_grammar.h tools/llvm_regional.h tools/llvm_mixed.h tools/llvm_demand.h tools/llvm_compat_match.h tools/llvm_compat.h tools/llvm_emit_reps.h tools/llvm_regional_match.h tools/llvm_parameters.h tools/llvm_observers.h tools/llvm_machine.h tools/llvm_layout.h tools/llvm_outputs.h tools/llvm_representations.h tools/llvm_compact.h tools/llvm_flexible.h tools/llvm_loops.h tools/llvm_carry.h tools/llvm_schedule.h tools/llvm_joint.h tools/llvm_loop_plan.h
+build/llvm-object build/llvm-placement: tools/llvm_object.cpp tools/llvm_count_forms.h build/libmeaning.so tools/llvm_elf.h tools/llvm_native.h tools/llvm_spills.h tools/llvm_private.h tools/llvm_guards.h tools/llvm_post.h tools/llvm_abi.h tools/llvm_fp.h tools/llvm_fp_forms.h tools/llvm_vector.h tools/llvm_packed.h tools/llvm_bitstream_match.h tools/llvm_bitstream.h tools/llvm_unary.h tools/llvm_simd_blocks.h tools/llvm_simd_regions.h tools/llvm_simd.h tools/llvm_masks.h tools/fm/register_forms.h tools/llvm_strength.h tools/llvm_memory.h tools/llvm_address_graphs.h tools/llvm_strides.h tools/llvm_regions.h tools/llvm_grammar.h tools/llvm_regional.h tools/llvm_mixed.h tools/llvm_demand.h tools/llvm_compat_match.h tools/llvm_compat.h tools/llvm_emit_reps.h tools/llvm_regional_match.h tools/llvm_parameters.h tools/llvm_observers.h tools/llvm_machine.h tools/llvm_layout.h tools/llvm_outputs.h tools/llvm_representations.h tools/llvm_compact.h tools/llvm_flexible.h tools/llvm_loops.h tools/llvm_cycles.h tools/llvm_carry.h tools/llvm_schedule.h tools/llvm_joint.h tools/llvm_loop_plan.h
 	$(CXX) $$($(LLVM_CONFIG) --cxxflags) -std=c++20 -pthread -fexceptions -O2 -Iports/c/include $(EXTRA_PLACEMENT) $< \
 	  -Lbuild -lmeaning -Wl,-rpath,'$$ORIGIN' $$($(LLVM_CONFIG) --ldflags --libs --link-shared core bitreader analysis) -o $@
 # Optional x86-64 allocation experiment. Only this binary links CodeGen.
@@ -568,6 +568,7 @@ llvm-object-check: build/llvm-object llvm-leaf-check
 	python3 spikes/llvm_address_views_check.py
 	python3 spikes/llvm_cpuid_check.py
 	python3 spikes/llvm_triangle_check.py
+	python3 spikes/llvm_cycles_check.py
 	python3 spikes/llvm_private_check.py
 	python3 spikes/llvm_guard_check.py
 

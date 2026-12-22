@@ -1,4 +1,4 @@
-// Scalar IR rewrites before allocation. No change to edges or block order.
+// Scalar IR rewrites before allocation. Optional cycle pairing changes the CFG.
 #pragma once
 #include "llvm_schedule.h"
 #include "llvm_carry.h"
@@ -854,8 +854,11 @@ struct LoopRewrites {
     }
   }
 
+#include "llvm_cycles.h"
+
   template <class Finish>
   void optimize(Function &f, unsigned regs, bool pairSchedule, bool collect, Finish finish) {
+    cycleOrder.clear();
     ++functionIndex;
     info.releaseMemory();
     bool hasPhi = false;
@@ -873,6 +876,7 @@ struct LoopRewrites {
       return;
     DominatorTree dt(f);
     info.analyze(dt);
+    repeatCycles(f, dt);
     auto order = info.getLoopsInPreorder();
     for (auto *loop : reverse(order)) {
       auto *pre = loop->getLoopPreheader();

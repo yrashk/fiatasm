@@ -806,49 +806,13 @@ struct Emitter : Native {
   // loops. Preserve the chain order for explicitly weighted paths.
   unsigned triangles = 0;
   void groupTriangles(SmallVectorImpl<BasicBlock *> &order) {
-    DenseMap<BasicBlock *, unsigned> group;
     SmallVector<BasicBlock *, 12> members;
-    for (auto *loop : loops.info.getLoopsInPreorder()) {
-      if (!loop->isInnermost() || loop->getNumBlocks() != 3 ||
-          !loop->getLoopPreheader())
-        continue;
-      auto *head = loop->getHeader(), *latch = loop->getLoopLatch();
-      if (!latch || latch == head ||
-          !llvm::all_of(loop->blocks(), [latch](BasicBlock *bb) {
-            auto *t = bb->getTerminator();
-            return StringRef(t->getOpcodeName()) == "br" &&
-                   t->getNumSuccessors() == 2 &&
-                   (bb == latch || !t->getMetadata(LLVMContext::MD_prof));
-          }))
-        continue;
-      auto *branch = head->getTerminator();
-      auto *side = branch->getSuccessor(branch->getSuccessor(0) == latch ? 1 : 0);
-      if (side == head || side == latch || !loop->contains(side) ||
-          !is_contained(successors(head), latch) ||
-          side->getSinglePredecessor() != head ||
-          !is_contained(successors(side), latch) ||
-          !side->phis().empty() || !latch->phis().empty())
-        continue;
-      for (auto *bb : {head, side, latch})
-        group[bb] = members.size();
-      members.append({head, side, latch});
-      ++triangles;
-    }
-    if (members.empty())
-      return;
-    SmallVector<BasicBlock *, 32> out;
-    for (auto *bb : order) {
-      auto it = group.find(bb);
-      if (it == group.end()) {
-        out.push_back(bb);
-      } else if (unsigned k = it->second; members[k]) {
-        out.append(members.begin() + k, members.begin() + k + 3);
-        members[k] = nullptr;
+    for (auto *loop : loops.info.getLoopsInPreorder())
+      if (auto *side = LoopRewrites::triangleSide(*loop)) {
+        members.append({loop->getHeader(), side, loop->getLoopLatch()});
+        ++triangles;
       }
-    }
-    require(out.size() == order.size() && out.front() == order.front(),
-            "invalid loop grouping");
-    order.swap(out);
+    LoopRewrites::groupCycles(order, members, 3);
   }
 
   unsigned chained = 0;
@@ -6480,6 +6444,7 @@ struct Emitter : Native {
     else
       allocate(f, bytes, count);
     planStreams();
+    LoopRewrites::groupCycles(order, loops.cycleOrder, 6);
     for (auto &bb : f)
       for (auto &i : bb)
         if (!i.getType()->isVoidTy()) {
@@ -6870,6 +6835,11 @@ int main(int argc, char **argv) try {
     ++argv;
     --argc;
   }
+  bool pair = chains && argc > 1 && StringRef(argv[1]) == "--pair-cycles";
+  if (pair) {
+    ++argv;
+    --argc;
+  }
   bool guards = argc > 1 && StringRef(argv[1]) == "--split-guards";
   if (guards) {
     ++argv;
@@ -6963,7 +6933,7 @@ int main(int argc, char **argv) try {
     --argc;
   }
   require(argc >= 4 && argc % 2 == 0,
-          "usage: llvm-object [--loop-spills] [--chain-blocks] [--split-guards] [--private-fields|--delay-reads] [--simd-regions] [--vector-blocks] [--bit-shifts|--bit-fields|--bit-priority|--bitstream|--no-scan|--vector-only|--packed-copies|--no-packed|--timed-values|--block-values|--carry|--cfg-regions|--no-observers|--no-graphs|--no-fusion|--ssa-reps|--no-emission|--no-compat|--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
+          "usage: llvm-object [--loop-spills] [--chain-blocks [--pair-cycles]] [--split-guards] [--private-fields|--delay-reads] [--simd-regions] [--vector-blocks] [--bit-shifts|--bit-fields|--bit-priority|--bitstream|--no-scan|--vector-only|--packed-copies|--no-packed|--timed-values|--block-values|--carry|--cfg-regions|--no-observers|--no-graphs|--no-fusion|--ssa-reps|--no-emission|--no-compat|--no-demand|--no-mixed|--no-partial|--no-regional|--leaf-only|--no-outputs|--no-layout|--no-machine-plans|--i64-grammar|--no-representations|--no-parameters|--no-grammar|--page-reads|--schedule-source|"
           "--schedule-candidates|--schedule-learned|"
           "--joint=forms|ties|both|learned|chains|loops|loop-ranges|paths|path-ranges|local-paths|priced|priced-ranges|budget|hot|hot-ranges|hot-spills|abi|entry|wrap|bind] "
           "tools/llvm_covers.json input.bc "
@@ -7012,6 +6982,7 @@ int main(int argc, char **argv) try {
     e.pageReads = pageReads;
     e.useRepresentations = !noOperands;
     e.useSSA = ssaReps || noCompat;
+    e.loops.pairCycles = e.x && chains && pair && !e.useSSA;
     e.loops.useViews = e.loopSpills && e.bitMode == 4 && !e.useSSA;
     e.useEmission = !(e.useSSA || noEmission || noDemand);
     e.useCompat = !noCompat;
@@ -7137,7 +7108,7 @@ int main(int argc, char **argv) try {
         << e.unaryCounts << " unary counts, " << e.bitTables << " bit tables, " << e.bitPairs << " bit pairs, " << e.bitHomes << " bit homes, "
         << e.loops.addressViews << " carried addresses, " << e.deadQueries << " dead queries, "
         << e.triangles << " grouped loops, "
-        << e.countSelected << " direct counts, " << e.scanCount << " scans, " << e.blockCount << " SIMD blocks, " << e.regionCount << " SIMD regions, " << e.packedCopies << " packed copies, " << e.packedCount << " packed stores, " << e.maskCount << " SIMD masks, " << e.reusedBroadcasts << " reused broadcasts, "
+        << e.loops.pairedCycles << " paired cycles, " << e.countSelected << " direct counts, " << e.scanCount << " scans, " << e.blockCount << " SIMD blocks, " << e.regionCount << " SIMD regions, " << e.packedCopies << " packed copies, " << e.packedCount << " packed stores, " << e.maskCount << " SIMD masks, " << e.reusedBroadcasts << " reused broadcasts, "
         << e.inherited.size() << " inherited bounds, " << e.rebuilt
         << " rebuilt addresses, " << e.splits << " resident splits, "
         << e.residentUses << " resident uses, " << e.chains << " chains, "
