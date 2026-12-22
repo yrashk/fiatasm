@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R270 Combine paired pointer and data equalities before allocation](benchmarks/meaning/README.md#r270-combine-paired-pointer-and-data-equalities-before-allocation)
+(#150) measures two ways to replace pairs of branches. Applying either to all eight sites slows Zstd by 1.33% to 3.31%.
+
 [R269 Move a product and a shift across the loop backedge](benchmarks/meaning/README.md#r269-move-a-product-and-a-shift-across-the-loop-backedge)
 (#150) tests six ways to carry a derived value. The best matched Zstd mean is 0.9996 times Control and the slowest is 1.0232.
 

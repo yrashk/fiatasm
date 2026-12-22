@@ -16537,3 +16537,61 @@ ReadMul and EndMul have equal dynamic counts but different
 objects. Moving the shift to the end of the read block adds
 516,628 stack operands relative to ReadShift. No placement
 produces a useful gain at matched entry addresses.
+
+## R270 Combine paired pointer and data equalities before allocation
+
+Keep R266's pointer selection. Try two ways to combine the
+two equalities that guard a branch. And forms the conjunction
+of the comparisons. Xor takes the bitwise difference of each
+pair, zero extends the data difference when needed, ORs
+the two differences and compares against zero. Two and One
+denote R266's two groups of four cases. Both changes all
+eight. Apply these changes to the IR before allocation and
+verify its structure.
+
+This experiment assumes defined operands and ordinary x64
+pointer representations. In general a select can mask a
+poison value that an AND would propagate. The timing result
+does not establish legality for arbitrary LLVM inputs.
+
+Use the R269 control, stream checks, 10,500 frames and
+64 trials per placement with seeds starting at 271. Here
+are changes over six Zstd round trips.
+
+| Variant | Instructions | Stack operands | Copies | LEAs | Jumps | Executed bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| AndTwo | +1,988,612 | +219,364 | +258,314 | 0 | -38,950 | +7,837,598 |
+| AndOne | +1,627,584 | +155,700 | +219,364 | 0 | -63,664 | +5,696,544 |
+| AndBoth | +3,616,196 | +375,064 | +477,678 | 0 | -102,614 | +13,534,142 |
+| XorTwo | +1,213,670 | +219,364 | +516,628 | 0 | -38,950 | +4,996,144 |
+| XorOne | +530,764 | -283,028 | +438,728 | 0 | -63,664 | +1,089,900 |
+| XorBoth | +1,744,434 | -63,664 | +955,356 | 0 | -102,614 | +6,086,044 |
+
+### Matched entry addresses
+
+| Input | AndTwo | AndOne | AndBoth | XorTwo | XorOne | XorBoth |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Source | 1.0129 [1.0013, 1.0257] | 1.0082 [0.9964, 1.0214] | 1.0192 [1.0107, 1.0315] | 0.9988 [0.9873, 1.0189] | 1.0025 [0.9887, 1.0133] | 1.0108 [0.9953, 1.0235] |
+| Code | 1.0124 [1.0013, 1.0281] | 1.0129 [0.9980, 1.0337] | 1.0385 [1.0290, 1.0529] | 1.0109 [0.9917, 1.0187] | 0.9967 [0.9882, 1.0071] | 1.0070 [0.9977, 1.0187] |
+| PDF | 1.0551 [1.0378, 1.0745] | 1.0781 [1.0437, 1.0961] | 1.1033 [1.0814, 1.1268] | 1.0351 [1.0056, 1.0632] | 1.0232 [0.9972, 1.0460] | 1.0618 [1.0340, 1.0883] |
+| Periodic | 0.9888 [0.9708, 1.0166] | 0.9891 [0.9687, 1.0058] | 0.9956 [0.9694, 1.0252] | 0.9850 [0.9610, 1.0080] | 0.9932 [0.9660, 1.0220] | 0.9926 [0.9681, 1.0186] |
+| DVI | 1.0080 [0.9992, 1.0178] | 1.0137 [1.0017, 1.0256] | 1.0233 [1.0137, 1.0331] | 1.0113 [1.0029, 1.0189] | 0.9855 [0.9771, 0.9986] | 1.0010 [0.9917, 1.0161] |
+| SQLite | 1.0170 [1.0112, 1.0306] | 1.0032 [0.9940, 1.0158] | 1.0222 [1.0115, 1.0303] | 1.0104 [1.0006, 1.0238] | 0.9969 [0.9859, 1.0126] | 1.0082 [0.9933, 1.0202] |
+| Geometric mean | 1.0155 | 1.0171 | 1.0331 | 1.0085 | 0.9996 | 1.0133 |
+
+### Natural placement against Clang
+
+| Input | Control | AndTwo | AndOne | AndBoth | XorTwo | XorOne | XorBoth |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Source | 1.0577 [1.0350, 1.0985] | 1.0900 [1.0712, 1.1209] | 1.0954 [1.0715, 1.1300] | 1.1031 [1.0726, 1.1327] | 1.0973 [1.0607, 1.1130] | 1.0821 [1.0548, 1.1085] | 1.0761 [1.0581, 1.1331] |
+| Code | 1.0751 [1.0600, 1.1166] | 1.1250 [1.0817, 1.1504] | 1.1244 [1.0905, 1.1343] | 1.1206 [1.0936, 1.1533] | 1.1059 [1.0773, 1.1518] | 1.0997 [1.0711, 1.1376] | 1.1091 [1.0842, 1.1282] |
+| PDF | 1.0834 [1.0208, 1.1341] | 1.1793 [1.1470, 1.2265] | 1.1956 [1.1303, 1.2428] | 1.1903 [1.1620, 1.2628] | 1.1191 [1.0968, 1.1664] | 1.1189 [1.0746, 1.1390] | 1.1633 [1.1197, 1.1909] |
+| Periodic | 1.1201 [1.0621, 1.1687] | 1.1065 [1.0543, 1.1639] | 1.1315 [1.0724, 1.1591] | 1.0754 [1.0253, 1.1525] | 1.0812 [1.0396, 1.1451] | 1.1012 [1.0487, 1.1467] | 1.0962 [1.0580, 1.1522] |
+| DVI | 1.1012 [1.0511, 1.1196] | 1.1162 [1.0942, 1.1512] | 1.1295 [1.0884, 1.1452] | 1.1282 [1.1173, 1.1471] | 1.1184 [1.1056, 1.1346] | 1.0906 [1.0614, 1.1056] | 1.1077 [1.0909, 1.1259] |
+| SQLite | 1.0966 [1.0726, 1.1231] | 1.0817 [1.0685, 1.0943] | 1.0790 [1.0566, 1.0953] | 1.1066 [1.0925, 1.1308] | 1.0945 [1.0731, 1.1187] | 1.0862 [1.0524, 1.1024] | 1.0979 [1.0614, 1.1182] |
+| Geometric mean | 1.0888 | 1.1160 | 1.1253 | 1.1201 | 1.1027 | 1.0964 | 1.1081 |
+
+XorOne cuts 283,028 stack operands, but costs 438,728 extra
+copies. Its 0.04% matched advantage disappears at natural
+placement. AndBoth removes the same number of jumps as
+XorBoth and adds more than twice as many instructions.

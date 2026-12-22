@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R270 Combine paired pointer and data equalities before allocation](benchmarks/meaning/README.md#r270-combine-paired-pointer-and-data-equalities-before-allocation) (#150). Keep the separate branches. Neither combined form pays for the extra operations. Test a direct machine implementation with the original allocation next.
+
 - 2026-12-22. [R269 Move a product and a shift across the loop backedge](benchmarks/meaning/README.md#r269-move-a-product-and-a-shift-across-the-loop-backedge) (#150). Keep the original value on the backedge. The latch product saves 414,006 copies but adds 307,838 stack operands and takes 1.18% longer.
 
 - 2026-12-22. [R268 Repeat narrow reads at a successor comparison](benchmarks/meaning/README.md#r268-repeat-narrow-reads-at-a-successor-comparison) (#150). Keep the original read. The best mean saves 0.21% at matched addresses and loses at natural placement. The extra read also requires a proof that the bytes cannot change.
