@@ -15567,3 +15567,74 @@ The first full run stopped at the RV64 oracle with QEMU
 10.0.13. QEMU 8.2.2 passed the same RV64 checks, including
 187 fault cases. The full rerun with that emulator and all
 five ports was pending at publication.
+
+## R253 Separate scaled addresses for two consumers of a table entry
+
+Use the R245 compiler. Find loop reads from a shared address
+with one variable index scaled by two, four or eight. Require
+simple byte reads of the second and then first bytes, with
+remaining consumers in other blocks. Four cases occur in
+inflate_fast and 52 in two HUF decompression functions.
+
+High clones the address for the second byte. Low clones it for
+the first. Both clones it for each read. DelayHigh also sinks
+the original address to the first-byte read and DelayBoth sinks
+it past that read. Do not change the load order. The new GEPs
+let the emitter fold an index into a memory instruction. They
+also lengthen the lifetime of the input registers.
+
+Use 48 trials per placement, seeds starting at 254, and the
+R231 inputs. Check the streams on all three codecs and 9,000
+Zstd frames separately. The first three timing columns use
+ratios against Control at matched entries. The last column is
+the natural Zstd ratio to Clang. Build samples in this run
+include only the placement harness measurements.
+
+| Variant | Build ms | Zstd | LZ4 | zlib | Natural Zstd / Clang |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| High | 428.8 | 1.0017 | 0.9942 | 0.9916 | 1.0623 |
+| Low | 421.8 | 0.9981 | 0.9935 | 0.9851 | 1.0652 |
+| Both | 410.5 | 1.0076 | 0.9964 | 0.9927 | 1.0735 |
+| DelayHigh | 414.9 | 1.0084 | 0.9984 | 0.9887 | 1.0649 |
+| DelayBoth | 408.8 | 1.0068 | 0.9934 | 0.9910 | 1.0811 |
+
+The median of the six control build medians was 422.8 ms.
+
+### Zstd
+
+| Input | High | Low | Both | DelayHigh | DelayBoth |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Source | 1.0006 [0.9850, 1.0146] | 1.0095 [0.9936, 1.0264] | 1.0170 [0.9996, 1.0286] | 1.0145 [0.9998, 1.0284] | 1.0065 [0.9954, 1.0263] |
+| Code | 1.0028 [0.9898, 1.0194] | 1.0052 [0.9839, 1.0181] | 1.0026 [0.9853, 1.0198] | 0.9995 [0.9904, 1.0072] | 1.0059 [0.9937, 1.0356] |
+| PDF | 0.9854 [0.9667, 1.0033] | 0.9883 [0.9659, 1.0081] | 1.0004 [0.9748, 1.0314] | 0.9828 [0.9642, 1.0057] | 1.0011 [0.9790, 1.0170] |
+| Periodic | 1.0150 [0.9760, 1.0567] | 0.9796 [0.9248, 1.0351] | 1.0199 [0.9824, 1.0558] | 1.0462 [0.9929, 1.0978] | 1.0198 [0.9705, 1.0697] |
+| DVI | 1.0136 [0.9999, 1.0288] | 1.0045 [0.9913, 1.0187] | 1.0032 [0.9871, 1.0153] | 1.0040 [0.9903, 1.0149] | 1.0089 [0.9940, 1.0262] |
+| SQLite | 0.9929 [0.9758, 1.0122] | 1.0018 [0.9898, 1.0147] | 1.0028 [0.9870, 1.0277] | 1.0045 [0.9912, 1.0161] | 0.9988 [0.9872, 1.0111] |
+
+### LZ4
+
+| Input | High | Low | Both | DelayHigh | DelayBoth |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Source | 0.9957 [0.9742, 1.0067] | 0.9871 [0.9666, 1.0037] | 1.0003 [0.9836, 1.0152] | 0.9912 [0.9677, 1.0087] | 0.9963 [0.9777, 1.0138] |
+| Code | 0.9817 [0.9618, 1.0062] | 0.9920 [0.9708, 1.0169] | 0.9952 [0.9725, 1.0184] | 0.9896 [0.9645, 1.0074] | 0.9814 [0.9647, 1.0006] |
+| PDF | 0.9802 [0.9633, 1.0074] | 1.0025 [0.9823, 1.0236] | 0.9887 [0.9607, 1.0251] | 1.0264 [0.9789, 1.0538] | 0.9825 [0.9501, 1.0088] |
+| Periodic | 1.0059 [0.9429, 1.0514] | 0.9711 [0.9320, 1.0155] | 0.9900 [0.9435, 1.0489] | 0.9728 [0.9362, 1.0336] | 1.0092 [0.9670, 1.0640] |
+| DVI | 1.0120 [0.9857, 1.0334] | 1.0077 [0.9838, 1.0253] | 1.0040 [0.9847, 1.0133] | 1.0072 [0.9852, 1.0198] | 1.0012 [0.9864, 1.0205] |
+| SQLite | 0.9902 [0.9708, 1.0086] | 1.0011 [0.9812, 1.0115] | 1.0001 [0.9772, 1.0103] | 1.0040 [0.9746, 1.0253] | 0.9899 [0.9744, 1.0078] |
+
+### zlib
+
+| Input | High | Low | Both | DelayHigh | DelayBoth |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Source | 0.9832 [0.9696, 1.0011] | 0.9965 [0.9858, 1.0153] | 0.9877 [0.9733, 1.0041] | 0.9843 [0.9751, 1.0002] | 0.9916 [0.9794, 1.0101] |
+| Code | 0.9848 [0.9608, 1.0051] | 0.9860 [0.9652, 1.0023] | 0.9953 [0.9813, 1.0107] | 0.9893 [0.9713, 1.0112] | 0.9991 [0.9868, 1.0142] |
+| PDF | 0.9485 [0.9249, 0.9737] | 0.9663 [0.9504, 0.9839] | 0.9607 [0.9400, 0.9740] | 0.9781 [0.9481, 1.0003] | 0.9540 [0.9340, 0.9693] |
+| Periodic | 1.0217 [0.9819, 1.0677] | 0.9664 [0.9179, 1.0102] | 1.0175 [0.9624, 1.0610] | 0.9989 [0.9534, 1.0496] | 0.9993 [0.9480, 1.0454] |
+| DVI | 1.0099 [0.9890, 1.0299] | 0.9946 [0.9793, 1.0071] | 0.9900 [0.9799, 1.0045] | 0.9879 [0.9749, 1.0005] | 0.9995 [0.9841, 1.0142] |
+| SQLite | 1.0033 [0.9857, 1.0205] | 1.0011 [0.9825, 1.0216] | 1.0059 [0.9905, 1.0213] | 0.9937 [0.9786, 1.0076] | 1.0036 [0.9833, 1.0209] |
+
+Low increases static function bytes from 855,230 to 855,483.
+On zlib its only individual interval entirely below one is
+PDF. With no matching sites, LZ4 serves as a noise check.
+Do not subtract its timing difference from zlib or attribute
+that difference to the compiler.

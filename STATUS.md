@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R253 Separate scaled addresses for two consumers of a table entry](benchmarks/meaning/README.md#r253-separate-scaled-addresses-for-two-consumers-of-a-table-entry)
+(#150) finds 56 shared addresses with a high byte read followed by a low byte read. Giving the low byte its own address reduces the zlib mean by 1.49% in the first trial.
+
 [R252 Discover exact-width reads with related shift counts](benchmarks/meaning/README.md#r252-discover-exact-width-reads-with-related-shift-counts)
 (#150) adds the x64 word read with zero extension and finds 16 proved ways to combine reads feeding a shifted accumulator. Neither placement improves measured zlib time.
 

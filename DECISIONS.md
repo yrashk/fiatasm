@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R253 Separate scaled addresses for two consumers of a table entry](benchmarks/meaning/README.md#r253-separate-scaled-addresses-for-two-consumers-of-a-table-entry) (#150). Repeat Low in isolation. The unchanged LZ4 code also appears faster, so the observed zlib difference overstates the evidence for the transformation.
+
 - 2026-12-22. [R252 Discover exact-width reads with related shift counts](benchmarks/meaning/README.md#r252-discover-exact-width-reads-with-related-shift-counts) (#150). Keep the missing MOVZX form and reproducible search. Leave the loop rewrite out of the compiler. Fewer shifts do not justify joining the reads in the measured decoder.
 
 - 2026-12-22. [R251 Cross carried computations with loop grouping](benchmarks/meaning/README.md#r251-cross-carried-computations-with-loop-grouping) (#150). Keep R245 alone. All twelve direct paired intervals for adding End2 to Header include one. The two independent gains do not add up when used together.
