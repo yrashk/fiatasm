@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R265 Reverse a multiply to fold a read beside a large literal](benchmarks/meaning/README.md#r265-reverse-a-multiply-to-fold-a-read-beside-a-large-literal) (#150). Leave the current multiply lowering in place. Reversing the destructive operand shortens some sequences but extends the lifetime of the address. Keep the allocation counterexample with the results.
+
 - 2026-12-22. [R264 Change the physical roles of scratch registers](benchmarks/meaning/README.md#r264-change-the-physical-roles-of-scratch-registers) (#150). Keep the fixed scratch roles. Only one of twelve paired intervals favors a change. The added complexity would affect every instruction in an extended live range.
 
 - 2026-12-22. [R263 Profile the paired compiler on the newer release](benchmarks/meaning/README.md#r263-profile-the-paired-compiler-on-the-newer-release) (#150). Prioritize the dependent reads, pointer choices and live table values in compression. The decoder is also behind on this release. Do not transfer the earlier decoder advantage to the new module.

@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R265 Reverse a multiply to fold a read beside a large literal](benchmarks/meaning/README.md#r265-reverse-a-multiply-to-fold-a-read-beside-a-large-literal)
+(#150) tests 443 multiply inputs from memory and 11 from spill slots. Folding both removes 210,417 executed LZ4 instructions without improving matched LZ4 time.
+
 [R264 Change the physical roles of scratch registers](benchmarks/meaning/README.md#r264-change-the-physical-roles-of-scratch-registers)
 (#150) checks temporary lifetimes with flexible scratch registers. Swapping input roles saves 365,534 stack operands but improves matched Zstd time by just 0.45%.
 

@@ -16236,3 +16236,76 @@ starting at 265. Dynamic counts cover one round trip per input.
 Only Inputs on Code excludes one. The natural placement
 numbers suggest a larger reduction. The matched test does
 not support that size of effect.
+
+## R265 Reverse a multiply to fold a read beside a large literal
+
+Start from the R245 switches on 1.5.7. Use the existing
+`memoryRules` for 64-bit multiplication. When the literal
+does not fit a signed 32-bit immediate, load it into the
+destination and multiply by a memory source. Read folds an
+adjacent single-use simple load. Spill uses a stack slot.
+Both permits either.
+
+The first experimental Read build failed the very first
+frame run. It accepted `movabs r9, K` followed by
+`imul r9, [r9]`. The old multiply could share its result
+register with a dying input because it wrote after all
+reads. The new order overwrote the address. Disable that
+late write for this cover and reject any remaining destination
+overlap with the base or index. Discard the broken objects.
+
+With that correction, all streams and 6,000 Zstd frames
+matched. Read and Both change 84 functions and reduce total
+function bytes from 855,230 to 853,739. Spill changes three
+without reducing total bytes. Across the six R225 inputs,
+Both cuts LZ4 instructions from 22,748,493 to 22,538,076.
+
+Run 64 trials per placement, seeds starting at 266. The
+three codec columns divide the treatment by Control at
+matched addresses. The last column uses Clang at natural
+placement. Brackets give paired 95% intervals.
+
+| Variant | Build ms | Zstd | LZ4 | zlib | Natural Zstd / Clang |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Read | 388.1 | 0.9939 | 1.0001 | 0.9987 | 1.0743 |
+| Spill | 385.7 | 1.0009 | 0.9961 | 1.0004 | 1.0738 |
+| Both | 394.3 | 0.9983 | 1.0051 | 0.9962 | 1.0591 |
+
+The median of the six control build medians was 389.3 ms.
+
+### Zstd
+
+| Input | Read | Spill | Both |
+| --- | ---: | ---: | ---: |
+| Source | 0.9893 [0.9778, 1.0033] | 1.0004 [0.9864, 1.0148] | 1.0004 [0.9877, 1.0142] |
+| Code | 0.9960 [0.9856, 1.0174] | 1.0107 [0.9996, 1.0224] | 1.0006 [0.9891, 1.0162] |
+| PDF | 1.0034 [0.9879, 1.0219] | 1.0097 [0.9932, 1.0362] | 0.9943 [0.9801, 1.0155] |
+| Periodic | 0.9980 [0.9752, 1.0146] | 0.9966 [0.9758, 1.0141] | 0.9883 [0.9659, 1.0117] |
+| DVI | 0.9988 [0.9895, 1.0080] | 0.9969 [0.9889, 1.0067] | 1.0037 [0.9926, 1.0118] |
+| SQLite | 0.9779 [0.9631, 0.9996] | 0.9915 [0.9708, 1.0112] | 1.0027 [0.9790, 1.0229] |
+
+### LZ4
+
+| Input | Read | Spill | Both |
+| --- | ---: | ---: | ---: |
+| Source | 0.9927 [0.9808, 1.0138] | 1.0021 [0.9912, 1.0158] | 1.0035 [0.9889, 1.0153] |
+| Code | 1.0022 [0.9901, 1.0150] | 0.9984 [0.9893, 1.0206] | 1.0123 [0.9970, 1.0315] |
+| PDF | 0.9877 [0.9736, 1.0148] | 0.9861 [0.9626, 1.0138] | 1.0097 [0.9856, 1.0340] |
+| Periodic | 0.9899 [0.9822, 1.0050] | 1.0011 [0.9824, 1.0161] | 1.0001 [0.9845, 1.0212] |
+| DVI | 1.0071 [0.9947, 1.0157] | 1.0017 [0.9912, 1.0169] | 1.0019 [0.9877, 1.0181] |
+| SQLite | 1.0211 [0.9904, 1.0400] | 0.9872 [0.9667, 1.0112] | 1.0031 [0.9767, 1.0261] |
+
+### zlib
+
+| Input | Read | Spill | Both |
+| --- | ---: | ---: | ---: |
+| Source | 0.9997 [0.9797, 1.0139] | 0.9944 [0.9709, 1.0077] | 0.9828 [0.9665, 0.9997] |
+| Code | 1.0029 [0.9893, 1.0172] | 1.0012 [0.9859, 1.0225] | 1.0081 [0.9953, 1.0229] |
+| PDF | 0.9905 [0.9771, 1.0105] | 0.9925 [0.9748, 1.0116] | 0.9868 [0.9712, 1.0041] |
+| Periodic | 1.0006 [0.9780, 1.0189] | 0.9883 [0.9690, 1.0110] | 0.9993 [0.9818, 1.0259] |
+| DVI | 1.0032 [0.9908, 1.0168] | 1.0058 [0.9908, 1.0154] | 0.9970 [0.9817, 1.0118] |
+| SQLite | 0.9953 [0.9676, 1.0128] | 1.0201 [0.9923, 1.0429] | 1.0032 [0.9789, 1.0279] |
+
+The best Zstd ratio at natural placement comes from Both.
+Read alone gives the best matched Zstd mean. None of the
+three matched LZ4 means differs from one by more than 0.6%.
