@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R281 Compare early reads with conditional memory tests](benchmarks/meaning/README.md#r281-compare-early-reads-with-conditional-memory-tests)
+(#150) finds that keeping the original Boolean operation costs 1.61% in Zstd. Putting the loaded data first saves 258,314 branches and 258,314 stack operands but takes 1.0006 times Control.
+
 [R280 Cross count projection and composed addresses with byte updates](benchmarks/meaning/README.md#r280-cross-count-projection-and-composed-addresses-with-byte-updates)
 (#150) measures a 1.62% reduction in LZ4 time at matching addresses when count projections and byte updates run together. This pair removes 443,466 executed instructions.
 

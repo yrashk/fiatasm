@@ -17206,3 +17206,54 @@ the changes over six LZ4 round trips.
 | DVI | 1.0782 [1.0610, 1.0934] | 1.0855 [1.0592, 1.0946] | 1.0704 [1.0574, 1.0848] | 1.0669 [1.0507, 1.0802] | 1.0876 [1.0687, 1.0981] | 1.0678 [1.0489, 1.0829] | 1.0792 [1.0684, 1.0963] | 1.0633 [1.0396, 1.0779] |
 | SQLite | 1.0661 [1.0351, 1.0918] | 1.0632 [1.0491, 1.0848] | 1.0611 [1.0419, 1.0743] | 1.0862 [1.0524, 1.1127] | 1.0739 [1.0488, 1.0981] | 1.0637 [1.0423, 1.0805] | 1.0769 [1.0406, 1.1101] | 1.0815 [1.0661, 1.0988] |
 | Geometric mean | 1.0400 | 1.0484 | 1.0512 | 1.0505 | 1.0360 | 1.0482 | 1.0524 | 1.0411 |
+
+## R281 Compare early reads with conditional memory tests
+
+The R136 transform splits a Boolean operation into branches
+when one value can decide the outcome. Focus on the four
+cases where an earlier block defines a comparison and the
+other comparison consumes two adjacent private reads.
+All four occur in `ZSTD_compressBlock_doubleFast`.
+
+Keep retains the original LLVM operation. Eager splits
+the tests and keeps both reads ahead of the first branch.
+DataFirst tests the loaded data before the earlier predicate.
+The reads in both variants were unconditional in the input.
+Check the transformed IR and compare 10,500 frames. Moving
+the first predicate into the data continuation produced
+DataFirst's exact object. Attempts to sink more address
+operations produced the control object. Drop those three
+duplicates before timing.
+
+Use 96 trials per placement on Zstd with seeds starting
+at 282. Count changes over six round trips.
+
+| Variant | Instructions | Stack operands | Copies | LEAs | Jumps | Executed bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Keep | +1,662,326 | +297,796 | +119,721 | 0 | -18,116 | +6,823,704 |
+| Eager | +274,747 | 0 | 0 | 0 | 0 | +824,241 |
+| DataFirst | -348,289 | -258,314 | +49,299 | 0 | -258,314 | -2,252,568 |
+
+### Matched entry addresses
+
+| Input | Keep | Eager | DataFirst |
+| --- | ---: | ---: | ---: |
+| Source | 1.0146 [1.0087, 1.0241] | 0.9905 [0.9816, 1.0038] | 1.0010 [0.9942, 1.0102] |
+| Code | 1.0090 [1.0038, 1.0139] | 0.9954 [0.9895, 1.0029] | 0.9968 [0.9905, 1.0036] |
+| PDF | 1.0441 [1.0266, 1.0607] | 1.0017 [0.9897, 1.0127] | 0.9931 [0.9726, 1.0083] |
+| Periodic | 1.0099 [0.9980, 1.0173] | 1.0021 [0.9913, 1.0167] | 1.0072 [1.0002, 1.0163] |
+| DVI | 1.0123 [1.0053, 1.0177] | 1.0040 [0.9983, 1.0098] | 1.0006 [0.9947, 1.0068] |
+| SQLite | 1.0072 [1.0017, 1.0139] | 0.9981 [0.9915, 1.0060] | 1.0052 [0.9960, 1.0114] |
+| Geometric mean | 1.0161 | 0.9986 | 1.0006 |
+
+### Natural placement against Clang
+
+| Input | Control | Keep | Eager | DataFirst |
+| --- | ---: | ---: | ---: | ---: |
+| Source | 1.0727 [1.0523, 1.1034] | 1.0829 [1.0580, 1.1152] | 1.0739 [1.0440, 1.0880] | 1.0693 [1.0500, 1.0985] |
+| Code | 1.1156 [1.0965, 1.1226] | 1.1240 [1.1051, 1.1417] | 1.1063 [1.0928, 1.1335] | 1.1075 [1.0924, 1.1222] |
+| PDF | 1.1772 [1.1346, 1.1919] | 1.2094 [1.1695, 1.2467] | 1.1423 [1.1339, 1.1744] | 1.1378 [1.1181, 1.1662] |
+| Periodic | 1.1914 [1.1662, 1.2382] | 1.2319 [1.1976, 1.2616] | 1.2252 [1.1973, 1.2564] | 1.2290 [1.1796, 1.2504] |
+| DVI | 1.1115 [1.0933, 1.1279] | 1.1177 [1.1046, 1.1304] | 1.1151 [1.1045, 1.1296] | 1.1038 [1.0979, 1.1178] |
+| SQLite | 1.1122 [1.1032, 1.1296] | 1.1158 [1.1057, 1.1359] | 1.1150 [1.1063, 1.1297] | 1.1188 [1.1061, 1.1324] |
+| Geometric mean | 1.1294 | 1.1457 | 1.1287 | 1.1266 |
