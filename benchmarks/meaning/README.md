@@ -14998,3 +14998,53 @@ byte with the corresponding isolated treatment or unchanged
 control. Compile time against R239 is 0.9949 [0.9737, 1.0088]
 in 48 paired trials with seed 242. The LLVM object suite passed.
 The CPUID cases passed on LLVM 18 and 23.
+
+## R243 Change the order of equally scaled address inputs
+
+Start with the isolated R225 control, before R239 and R242.
+Find a simple read through two nested one-use GEPs with the
+same element type and 64-bit indices. The second index comes
+from extending a 32-bit load that precedes the computation of
+the first index. Restrict the search to one block in a loop.
+Three cases occur in ZSTD_encodeSequences and four in
+FSE_compress_usingCTable_generic.
+
+Compare exchanging the two offsets (Swap) with computing one
+wrapping index sum before scaling (Sum). EarlySwap places the
+extension and first address at the early read. EarlySum moves
+only the extension. Use plain GEPs. Sum and EarlySum produce
+identical objects, so their separate measurements provide a
+timing control. Use R231 on Zstd, 64 trials per placement and
+seeds starting at 244. The streams and 7,500 frame checks agree.
+
+### Matched entry addresses
+
+| Input | Swap | Sum | EarlySwap | EarlySum |
+| --- | ---: | ---: | ---: | ---: |
+| Source | 0.9991 [0.9944, 1.0055] | 0.9979 [0.9925, 1.0041] | 1.0032 [0.9979, 1.0072] | 0.9988 [0.9937, 1.0054] |
+| Code | 1.0034 [0.9998, 1.0066] | 1.0007 [0.9948, 1.0043] | 1.0030 [0.9981, 1.0062] | 1.0008 [0.9965, 1.0045] |
+| PDF | 1.0025 [0.9966, 1.0075] | 0.9978 [0.9905, 1.0044] | 1.0005 [0.9944, 1.0048] | 0.9980 [0.9905, 1.0020] |
+| Periodic | 0.9946 [0.9895, 1.0031] | 1.0015 [0.9924, 1.0082] | 1.0017 [0.9954, 1.0077] | 0.9967 [0.9909, 1.0054] |
+| DVI | 0.9976 [0.9929, 1.0011] | 0.9955 [0.9917, 1.0007] | 0.9983 [0.9934, 1.0026] | 0.9977 [0.9935, 1.0002] |
+| SQLite | 1.0021 [0.9912, 1.0129] | 1.0016 [0.9945, 1.0082] | 1.0007 [0.9933, 1.0085] | 0.9989 [0.9924, 1.0077] |
+| Geometric mean | 0.9999 | 0.9992 | 1.0012 | 0.9985 |
+
+### Natural placement against Clang
+
+| Input | Control | Swap | Sum | EarlySwap | EarlySum |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Source | 1.0688 [1.0569, 1.0753] | 1.0689 [1.0546, 1.0804] | 1.0637 [1.0544, 1.0828] | 1.0614 [1.0468, 1.0777] | 1.0719 [1.0593, 1.0845] |
+| Code | 1.0815 [1.0768, 1.0914] | 1.0921 [1.0798, 1.1044] | 1.0916 [1.0810, 1.1017] | 1.0935 [1.0821, 1.1024] | 1.0966 [1.0820, 1.1042] |
+| PDF | 1.0912 [1.0823, 1.1044] | 1.0866 [1.0761, 1.0951] | 1.0976 [1.0805, 1.1105] | 1.1052 [1.0910, 1.1117] | 1.1004 [1.0889, 1.1201] |
+| Periodic | 1.0887 [1.0737, 1.1131] | 1.0811 [1.0705, 1.0984] | 1.1029 [1.0741, 1.1179] | 1.0934 [1.0761, 1.1040] | 1.0900 [1.0737, 1.1107] |
+| DVI | 1.0577 [1.0455, 1.0718] | 1.0584 [1.0504, 1.0676] | 1.0594 [1.0511, 1.0650] | 1.0686 [1.0557, 1.0771] | 1.0607 [1.0491, 1.0673] |
+| SQLite | 1.0517 [1.0348, 1.0730] | 1.0590 [1.0449, 1.0762] | 1.0563 [1.0468, 1.0673] | 1.0487 [1.0288, 1.0682] | 1.0664 [1.0370, 1.0806] |
+| Geometric mean | 1.0732 | 1.0743 | 1.0784 | 1.0783 | 1.0809 |
+
+Sum saves 61 static bytes. With codec_work.py, instructions
+fall from 79,623,406 to 79,382,110. There are 120,858 fewer
+stack operands, 120,858 fewer LEAs and 120,874 fewer register
+copies. Swap leaves these totals unchanged. EarlySwap adds
+905 instructions. All 24 individual matched intervals contain
+one. The two runs of identical code differ by 0.07 percentage
+points on the matched mean.

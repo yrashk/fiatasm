@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R243 Change the order of equally scaled address inputs](benchmarks/meaning/README.md#r243-change-the-order-of-equally-scaled-address-inputs) (#150). Leave index reassociation out of the emitter. The load still waits for the late shift. A smaller instruction count does not establish a shorter dependency chain.
+
 - 2026-12-22. [R242 Skip unused register-only CPU queries](benchmarks/meaning/README.md#r242-skip-unused-register-only-cpu-queries) (#150). Omit only validated queries with no side effects or users. Keep serializing barriers and calls lacking the required memory or exception guarantees. The benefit depends on virtualization and how frequently callers create a context.
 
 - 2026-12-22. [R241 Reserve a register on a short loop cycle](benchmarks/meaning/README.md#r241-reserve-a-register-on-a-short-loop-cycle) (#150). Leave the short-cycle register policy experimental. On top of the carried address only one of six paired intervals excludes no change. The extra edge paths and executed padding make register availability alone a poor acceptance test.
