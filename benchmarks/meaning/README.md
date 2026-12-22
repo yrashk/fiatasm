@@ -15638,3 +15638,55 @@ On zlib its only individual interval entirely below one is
 PDF. With no matching sites, LZ4 serves as a noise check.
 Do not subtract its timing difference from zlib or attribute
 that difference to the compiler.
+
+## R254 Repeat the two-iteration cycle on Silesia
+
+Use the R240 center samples and frozen R250 objects. Run the
+same LZ4 checks with 80 trials per placement and seeds starting
+at 255. Chain and Adjacent use identical IR. Adjacent places
+two header, side and latch groups next to one another. The
+original Control already uses the R245 layout for one group.
+All stream checks passed.
+
+### Matched entry addresses
+
+| Input | Chain | Adjacent |
+| --- | ---: | ---: |
+| dickens | 0.9949 [0.9724, 1.0143] | 0.9913 [0.9760, 1.0058] |
+| mozilla | 0.9777 [0.9586, 0.9972] | 0.9716 [0.9515, 0.9921] |
+| mr | 0.9756 [0.9637, 0.9852] | 0.9576 [0.9477, 0.9740] |
+| nci | 1.0124 [1.0021, 1.0256] | 0.9939 [0.9843, 1.0039] |
+| ooffice | 0.9890 [0.9758, 1.0014] | 0.9710 [0.9571, 0.9799] |
+| osdb | 0.9979 [0.9885, 1.0103] | 0.9749 [0.9694, 0.9883] |
+| reymont | 1.0004 [0.9919, 1.0099] | 0.9990 [0.9868, 1.0089] |
+| samba | 0.9931 [0.9696, 1.0110] | 0.9985 [0.9879, 1.0095] |
+| sao | 0.9852 [0.9693, 1.0022] | 0.9481 [0.9347, 0.9598] |
+| webster | 1.0121 [0.9956, 1.0212] | 1.0014 [0.9920, 1.0116] |
+| x-ray | 0.9955 [0.9767, 1.0182] | 0.7543 [0.7419, 0.7701] |
+| xml | 1.0156 [1.0012, 1.0304] | 1.0213 [1.0031, 1.0389] |
+| Geometric mean | 0.9957 | 0.9626 |
+
+### Natural placement against Clang
+
+| Input | Control | Chain | Adjacent |
+| --- | ---: | ---: | ---: |
+| dickens | 1.1277 [1.0690, 1.1937] | 1.1136 [1.0721, 1.1913] | 1.1091 [1.0839, 1.1537] |
+| mozilla | 1.0602 [1.0347, 1.1761] | 1.0904 [1.0347, 1.1522] | 1.0681 [0.9839, 1.1321] |
+| mr | 1.0787 [1.0540, 1.0941] | 1.0906 [1.0605, 1.1205] | 1.0549 [1.0142, 1.0718] |
+| nci | 1.0549 [1.0362, 1.0703] | 1.0761 [1.0541, 1.1094] | 1.0856 [1.0515, 1.1221] |
+| ooffice | 1.1307 [1.1100, 1.1524] | 1.1474 [1.1035, 1.1682] | 1.0945 [1.0648, 1.1175] |
+| osdb | 1.0797 [1.0534, 1.1166] | 1.0819 [1.0588, 1.0954] | 1.0561 [1.0387, 1.0973] |
+| reymont | 1.0709 [1.0570, 1.0940] | 1.0753 [1.0540, 1.0950] | 1.0737 [1.0539, 1.0921] |
+| samba | 1.0434 [1.0291, 1.0771] | 1.0800 [1.0497, 1.0953] | 1.0826 [1.0469, 1.1017] |
+| sao | 1.0849 [1.0615, 1.1205] | 1.1229 [1.1028, 1.1508] | 1.0123 [0.9702, 1.0298] |
+| webster | 1.0624 [1.0375, 1.0952] | 1.0801 [1.0625, 1.1046] | 1.0773 [1.0535, 1.0916] |
+| x-ray | 1.0621 [1.0378, 1.0933] | 1.1584 [1.1076, 1.2138] | 0.7864 [0.7594, 0.8298] |
+| xml | 0.9912 [0.9736, 1.0222] | 1.0208 [0.9934, 1.0690] | 1.0423 [0.9959, 1.0845] |
+| Geometric mean | 1.0700 | 1.0942 | 1.0415 |
+
+Six of twelve individual intervals favor Adjacent and one
+favors Control. For sensitivity, dropping x-ray changes the
+matched mean from 0.9626 to about 0.9842. Include x-ray in
+the primary estimate. Natural time against Clang moves from
+1.0700 to 1.0415. This is the second input set where the
+largest gain comes from a single file.

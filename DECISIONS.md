@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R254 Repeat the two-iteration cycle on Silesia](benchmarks/meaning/README.md#r254-repeat-the-two-iteration-cycle-on-silesia) (#150). Prepare a guarded implementation of Adjacent for differential testing. The gain remains around 1.6% after removing x-ray. The xml regression and larger loop body warrant more validation before deployment.
+
 - 2026-12-22. [R253 Separate scaled addresses for two consumers of a table entry](benchmarks/meaning/README.md#r253-separate-scaled-addresses-for-two-consumers-of-a-table-entry) (#150). Repeat Low in isolation. The unchanged LZ4 code also appears faster, so the observed zlib difference overstates the evidence for the transformation.
 
 - 2026-12-22. [R252 Discover exact-width reads with related shift counts](benchmarks/meaning/README.md#r252-discover-exact-width-reads-with-related-shift-counts) (#150). Keep the missing MOVZX form and reproducible search. Leave the loop rewrite out of the compiler. Fewer shifts do not justify joining the reads in the measured decoder.

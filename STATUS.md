@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R254 Repeat the two-iteration cycle on Silesia](benchmarks/meaning/README.md#r254-repeat-the-two-iteration-cycle-on-silesia)
+(#150) measures 3.74% lower matched LZ4 time with adjacent copies on the Silesia center set. The largest change is a 24.6% reduction on x-ray.
+
 [R253 Separate scaled addresses for two consumers of a table entry](benchmarks/meaning/README.md#r253-separate-scaled-addresses-for-two-consumers-of-a-table-entry)
 (#150) finds 56 shared addresses with a high byte read followed by a low byte read. Giving the low byte its own address reduces the zlib mean by 1.49% in the first trial.
 
