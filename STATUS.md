@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R268 Repeat narrow reads at a successor comparison](benchmarks/meaning/README.md#r268-repeat-narrow-reads-at-a-successor-comparison)
+(#150) cuts 438,728 stack operands in the late read experiment. None of the 24 matched Zstd intervals excludes one.
+
 [R267 Fold memory and narrow inputs into compound guards](benchmarks/meaning/README.md#r267-fold-memory-and-narrow-inputs-into-compound-guards)
 (#150) adds thirteen memory operands and one low word view in a trial. Folding reads alone changes matched Zstd time by less than 0.1%.
 

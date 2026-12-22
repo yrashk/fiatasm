@@ -16424,3 +16424,57 @@ not measure either effect.
 
 None of the Read intervals excludes one. Both loses the small
 advantage of Read in the aggregate.
+
+## R268 Repeat narrow reads at a successor comparison
+
+Start with R267 Control. Look for a simple 64-bit load with
+two uses, one a truncation to 32 bits in the only successor
+under consideration. Require one predecessor for that block
+and a single equality use for the truncation. Check a path of
+at most 40 intervening instructions in the same loop. Reject
+writes, fences, exceptional transfers and unrecognized calls.
+Use little endian ordinary memory with no concurrent writes.
+
+On that path issue a second read from the same pointer,
+this time for four bytes. Early places it at the truncation.
+Late places it just before the test. Fold adds R267 Read to
+each policy. The extra read occurs in one block of
+`ZSTD_compressBlock_doubleFast`. Compare 7,500 frames, check
+all streams and time Zstd as in R266 with seeds starting at
+269. Deltas below cover six round trips against Control.
+
+| Variant | Instructions | Stack operands | Copies | LEAs | Jumps | Executed bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Early | +270,287 | 0 | -90,948 | 0 | +67,402 | +1,080,960 |
+| Late | +50,923 | -438,728 | -90,948 | 0 | +67,402 | -454,588 |
+| EarlyFold | +11,973 | 0 | -90,948 | 0 | +67,402 | +306,018 |
+| LateFold | -426,755 | -438,728 | -90,948 | 0 | +67,402 | -1,887,622 |
+
+### Matched entry addresses
+
+| Input | Early | Late | EarlyFold | LateFold |
+| --- | ---: | ---: | ---: | ---: |
+| Source | 1.0049 [0.9926, 1.0178] | 0.9984 [0.9845, 1.0118] | 1.0022 [0.9939, 1.0159] | 1.0101 [0.9991, 1.0215] |
+| Code | 0.9947 [0.9824, 1.0040] | 0.9933 [0.9830, 1.0038] | 1.0031 [0.9875, 1.0170] | 0.9914 [0.9812, 1.0075] |
+| PDF | 1.0172 [0.9958, 1.0444] | 1.0066 [0.9797, 1.0350] | 1.0003 [0.9801, 1.0209] | 0.9804 [0.9616, 1.0014] |
+| Periodic | 1.0088 [0.9958, 1.0213] | 0.9979 [0.9853, 1.0163] | 1.0002 [0.9858, 1.0167] | 1.0028 [0.9892, 1.0153] |
+| DVI | 0.9976 [0.9920, 1.0028] | 1.0065 [0.9972, 1.0147] | 0.9973 [0.9908, 1.0022] | 0.9997 [0.9931, 1.0064] |
+| SQLite | 0.9985 [0.9907, 1.0074] | 0.9995 [0.9913, 1.0079] | 1.0066 [0.9980, 1.0119] | 1.0036 [0.9943, 1.0116] |
+| Geometric mean | 1.0036 | 1.0003 | 1.0016 | 0.9979 |
+
+### Natural placement against Clang
+
+| Input | Control | Early | Late | EarlyFold | LateFold |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Source | 1.0950 [1.0702, 1.1335] | 1.0795 [1.0624, 1.1047] | 1.0826 [1.0641, 1.1041] | 1.0927 [1.0665, 1.1240] | 1.0974 [1.0762, 1.1250] |
+| Code | 1.0718 [1.0621, 1.1026] | 1.0887 [1.0651, 1.1129] | 1.0926 [1.0780, 1.1172] | 1.0897 [1.0657, 1.1149] | 1.0944 [1.0813, 1.1082] |
+| PDF | 1.0806 [1.0580, 1.1457] | 1.1176 [1.0800, 1.1413] | 1.0892 [1.0401, 1.1230] | 1.0894 [1.0555, 1.1141] | 1.0909 [1.0415, 1.1370] |
+| Periodic | 1.0797 [1.0410, 1.1314] | 1.0920 [1.0629, 1.1249] | 1.0912 [1.0573, 1.1140] | 1.0815 [1.0490, 1.1324] | 1.0989 [1.0660, 1.1243] |
+| DVI | 1.0723 [1.0603, 1.0925] | 1.0930 [1.0780, 1.1136] | 1.0966 [1.0781, 1.1122] | 1.0937 [1.0696, 1.1064] | 1.0841 [1.0691, 1.1030] |
+| SQLite | 1.0736 [1.0612, 1.0901] | 1.0807 [1.0630, 1.1000] | 1.0822 [1.0548, 1.1017] | 1.0931 [1.0661, 1.1041] | 1.0769 [1.0620, 1.0993] |
+| Geometric mean | 1.0788 | 1.0919 | 1.0891 | 1.0900 | 1.0904 |
+
+Delaying the second read until the comparison removes a spill
+and reload. Folding it into the comparison also saves a load
+instruction. The reductions in executed work do not yield a
+clear timing improvement.

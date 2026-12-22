@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R268 Repeat narrow reads at a successor comparison](benchmarks/meaning/README.md#r268-repeat-narrow-reads-at-a-successor-comparison) (#150). Keep the original read. The best mean saves 0.21% at matched addresses and loses at natural placement. The extra read also requires a proof that the bytes cannot change.
+
 - 2026-12-22. [R267 Fold memory and narrow inputs into compound guards](benchmarks/meaning/README.md#r267-fold-memory-and-narrow-inputs-into-compound-guards) (#150). Retain the current guard lowering. The one additional slice costs 297,264 stack accesses and increases time on PDF and Periodic.
 
 - 2026-12-22. [R266 Split guarded memory choices into control flow](benchmarks/meaning/README.md#r266-split-guarded-memory-choices-into-control-flow) (#150). Keep the conditional moves. The extra branches cost more time than the saved work on five inputs. The experiment did not measure branch misses, so it cannot assign that cost to the predictor alone.
