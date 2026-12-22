@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R271 Combine condition bytes after allocation](benchmarks/meaning/README.md#r271-combine-condition-bytes-after-allocation)
+(#150) finds that capturing both condition bytes still slows Zstd. Testing the pointer first takes 2.01% longer across all sites and testing the data first takes 2.51% longer.
+
 [R270 Combine paired pointer and data equalities before allocation](benchmarks/meaning/README.md#r270-combine-paired-pointer-and-data-equalities-before-allocation)
 (#150) measures two ways to replace pairs of branches. Applying either to all eight sites slows Zstd by 1.33% to 3.31%.
 

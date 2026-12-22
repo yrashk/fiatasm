@@ -16595,3 +16595,58 @@ XorOne cuts 283,028 stack operands, but costs 438,728 extra
 copies. Its 0.04% matched advantage disappears at natural
 placement. AndBoth removes the same number of jumps as
 XorBoth and adds more than twice as many instructions.
+
+## R271 Combine condition bytes after allocation
+
+Reuse R270's two groups. Keep the IR and allocation fixed.
+At the branch, capture the first equality in AL and the
+second in SIL with SETE. Test their low bytes against each
+other and branch on nonzero for a match. Data computes
+the data equality first. Ptr reverses the comparisons.
+
+Reject cases where an assigned input register collides with
+the return register or either of the first two argument
+registers. A shipping rule would also need to certify late
+scratch lifetimes and the exact TEST flag contract.
+
+Check all three streams and 10,500 frames, then time Zstd as
+in R270 with seeds starting at 272. Count changes against
+Control over six round trips.
+
+| Variant | Instructions | Stack operands | Copies | LEAs | Jumps | Executed bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| DataTwo | +955,356 | +219,364 | 0 | 0 | -38,950 | +4,479,516 |
+| DataOne | +750,128 | +155,700 | 0 | 0 | -63,664 | +2,844,812 |
+| DataBoth | +1,705,484 | +375,064 | 0 | 0 | -102,614 | +7,324,328 |
+| PtrTwo | +955,356 | +219,364 | 0 | 0 | -38,950 | +4,479,516 |
+| PtrOne | +750,128 | +155,700 | 0 | 0 | -63,664 | +2,844,812 |
+| PtrBoth | +1,705,484 | +375,064 | 0 | 0 | -102,614 | +7,324,328 |
+
+### Matched entry addresses
+
+| Input | DataTwo | DataOne | DataBoth | PtrTwo | PtrOne | PtrBoth |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Source | 1.0160 [1.0003, 1.0311] | 0.9993 [0.9815, 1.0147] | 1.0083 [0.9944, 1.0241] | 0.9919 [0.9817, 1.0069] | 0.9960 [0.9836, 1.0104] | 1.0083 [0.9979, 1.0187] |
+| Code | 1.0060 [0.9945, 1.0168] | 1.0098 [0.9980, 1.0205] | 1.0193 [1.0069, 1.0279] | 1.0001 [0.9900, 1.0083] | 1.0058 [0.9930, 1.0183] | 1.0192 [1.0069, 1.0349] |
+| PDF | 1.0583 [1.0241, 1.0776] | 1.0778 [1.0602, 1.1046] | 1.1092 [1.0871, 1.1327] | 1.0502 [1.0292, 1.0759] | 1.0520 [1.0371, 1.0636] | 1.0901 [1.0654, 1.1150] |
+| Periodic | 0.9960 [0.9808, 1.0133] | 0.9944 [0.9787, 1.0121] | 1.0052 [0.9903, 1.0205] | 1.0004 [0.9841, 1.0185] | 0.9863 [0.9713, 1.0117] | 1.0026 [0.9875, 1.0204] |
+| DVI | 1.0019 [0.9917, 1.0111] | 1.0075 [0.9971, 1.0205] | 1.0112 [1.0000, 1.0211] | 0.9985 [0.9883, 1.0118] | 1.0051 [0.9928, 1.0177] | 1.0062 [0.9957, 1.0221] |
+| SQLite | 1.0022 [0.9911, 1.0124] | 0.9934 [0.9845, 1.0114] | 1.0013 [0.9875, 1.0134] | 1.0087 [0.9953, 1.0218] | 1.0030 [0.9836, 1.0171] | 0.9974 [0.9851, 1.0122] |
+| Geometric mean | 1.0132 | 1.0133 | 1.0251 | 1.0081 | 1.0078 | 1.0201 |
+
+### Natural placement against Clang
+
+| Input | Control | DataTwo | DataOne | DataBoth | PtrTwo | PtrOne | PtrBoth |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Source | 1.0857 [1.0691, 1.0988] | 1.1045 [1.0713, 1.1212] | 1.0788 [1.0519, 1.0922] | 1.0835 [1.0586, 1.0975] | 1.0759 [1.0541, 1.1026] | 1.0778 [1.0553, 1.1149] | 1.0876 [1.0753, 1.1069] |
+| Code | 1.0926 [1.0669, 1.1200] | 1.1058 [1.0816, 1.1265] | 1.0943 [1.0903, 1.1230] | 1.1194 [1.0933, 1.1378] | 1.1036 [1.0818, 1.1282] | 1.0961 [1.0733, 1.1156] | 1.1112 [1.0963, 1.1382] |
+| PDF | 1.0880 [1.0131, 1.1420] | 1.1394 [1.0780, 1.1879] | 1.1642 [1.1159, 1.2301] | 1.1989 [1.1414, 1.2611] | 1.1220 [1.0919, 1.1888] | 1.1659 [1.1370, 1.1974] | 1.2044 [1.1629, 1.2728] |
+| Periodic | 1.1192 [1.1008, 1.1550] | 1.1205 [1.0851, 1.1546] | 1.1607 [1.1197, 1.2268] | 1.1044 [1.0701, 1.1468] | 1.1492 [1.1063, 1.2248] | 1.0953 [1.0599, 1.1437] | 1.1023 [1.0348, 1.1782] |
+| DVI | 1.0693 [1.0519, 1.1092] | 1.0887 [1.0574, 1.1048] | 1.0902 [1.0557, 1.1231] | 1.0888 [1.0763, 1.1153] | 1.0791 [1.0625, 1.1160] | 1.0833 [1.0526, 1.1147] | 1.0870 [1.0645, 1.1052] |
+| SQLite | 1.0670 [1.0273, 1.0962] | 1.0871 [1.0462, 1.1251] | 1.0620 [1.0385, 1.1227] | 1.0831 [1.0392, 1.1033] | 1.0394 [1.0231, 1.0768] | 1.0816 [1.0542, 1.1047] | 1.0506 [1.0308, 1.0846] |
+| Geometric mean | 1.0868 | 1.1075 | 1.1077 | 1.1123 | 1.0943 | 1.0996 | 1.1062 |
+
+Reversing the comparison order leaves the aggregate work
+counts unchanged. Both orders take longer on the geometric
+mean for every group. Neither justifies adding these machine
+forms for guard fusion.
