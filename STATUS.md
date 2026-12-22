@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R251 Cross carried computations with loop grouping](benchmarks/meaning/README.md#r251-cross-carried-computations-with-loop-grouping)
+(#150) repeats the R247 placement on 12 unseen Silesia suffixes. Adding it to R245 saves about 1% in direct matched pairs but raises natural time.
+
 [R250 Duplicate a short loop cycle while retaining both exits](benchmarks/meaning/README.md#r250-duplicate-a-short-loop-cycle-while-retaining-both-exits)
 (#150) tests executing two iterations per backedge without speculating memory. The fastest order reduces matched LZ4 time by 2.66%, mostly on PDF.
 

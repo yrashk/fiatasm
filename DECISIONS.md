@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R251 Cross carried computations with loop grouping](benchmarks/meaning/README.md#r251-cross-carried-computations-with-loop-grouping) (#150). Keep R245 alone. All twelve direct paired intervals for adding End2 to Header include one. The two independent gains do not add up when used together.
+
 - 2026-12-22. [R250 Duplicate a short loop cycle while retaining both exits](benchmarks/meaning/README.md#r250-duplicate-a-short-loop-cycle-while-retaining-both-exits) (#150). Repeat the two leading layouts on other inputs before adding CFG duplication. Removing over a million executed instructions does not ensure a speedup when the static loop grows.
 
 - 2026-12-22. [R249 Check matched execution on unseen Silesia prefixes](benchmarks/meaning/README.md#r249-check-matched-execution-on-unseen-silesia-prefixes) (#150). The new samples support the R248 gap estimates. Only one of the 36 individual intervals lies entirely below one. Continue to judge changes by complete codec time on fixed inputs.

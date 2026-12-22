@@ -15414,3 +15414,57 @@ and seeds starting at 251. Streams and 7,500 frame checks agree.
 Removing PDF from the Adjacent result changes 0.9734 to 0.9955.
 The PDF interval favors the change and the SQLite point estimate
 moves the other way. Retain all inputs in the main comparison.
+
+## R251 Cross carried computations with loop grouping
+
+Freeze Control at R242, Header at R245 and End2 at R247.
+Both applies the R247 end-of-header computation before R245
+groups the emitted loop blocks. The first three objects each
+match their previous builds. Use the R240 archive with
+`--position last`. Check that every offset exceeds its center
+offset and that each digest differs. Use the alphabetical order
+and R231 protocol on LZ4 with 48 trials per placement and seeds
+starting at 252. All streams and 6,000 Zstd frame checks agree.
+
+### Matched entry addresses
+
+| Input | Header | End2 | Both |
+| --- | ---: | ---: | ---: |
+| dickens | 0.9862 [0.9695, 1.0045] | 0.9709 [0.9565, 0.9839] | 0.9651 [0.9495, 0.9829] |
+| mozilla | 0.9770 [0.9511, 0.9924] | 0.9737 [0.9563, 0.9941] | 0.9668 [0.9440, 0.9885] |
+| mr | 0.9760 [0.9270, 1.0130] | 1.0045 [0.9395, 1.0534] | 0.9933 [0.9270, 1.0332] |
+| nci | 0.9682 [0.9353, 1.0217] | 0.9507 [0.9150, 0.9922] | 0.9659 [0.9312, 1.0011] |
+| ooffice | 0.9508 [0.9193, 0.9956] | 1.0041 [0.9785, 1.0466] | 0.9900 [0.9512, 1.0368] |
+| osdb | 0.9698 [0.9373, 0.9946] | 0.9746 [0.9548, 0.9929] | 0.9635 [0.9420, 0.9915] |
+| reymont | 0.9795 [0.9640, 1.0034] | 0.9674 [0.9436, 1.0045] | 0.9743 [0.9451, 1.0046] |
+| samba | 0.9978 [0.9699, 1.0420] | 0.9811 [0.9606, 1.0059] | 0.9966 [0.9639, 1.0267] |
+| sao | 0.9452 [0.9129, 0.9733] | 1.0011 [0.9787, 1.0348] | 0.9195 [0.8824, 0.9519] |
+| webster | 0.9778 [0.9634, 0.9978] | 0.9829 [0.9549, 1.0038] | 0.9640 [0.9384, 0.9878] |
+| x-ray | 0.9250 [0.8956, 0.9664] | 0.9655 [0.9411, 1.0120] | 0.9227 [0.8915, 0.9516] |
+| xml | 0.9946 [0.9693, 1.0185] | 0.9817 [0.9599, 1.0078] | 0.9753 [0.9448, 1.0003] |
+| Geometric mean | 0.9704 | 0.9797 | 0.9661 |
+
+### Natural placement against Clang
+
+| Input | Control | Header | End2 | Both |
+| --- | ---: | ---: | ---: | ---: |
+| dickens | 1.0883 [1.0779, 1.1441] | 1.0891 [1.0562, 1.1090] | 1.0867 [1.0495, 1.1195] | 1.0745 [1.0421, 1.1103] |
+| mozilla | 1.0510 [1.0280, 1.1041] | 1.0525 [1.0092, 1.1043] | 1.0630 [1.0025, 1.0833] | 1.0442 [0.9995, 1.0668] |
+| mr | 1.2366 [1.1343, 1.3423] | 1.0481 [0.9917, 1.2032] | 1.1464 [1.0807, 1.1993] | 1.1261 [0.9833, 1.2725] |
+| nci | 1.0866 [0.9957, 1.1610] | 1.0428 [1.0028, 1.1044] | 1.0009 [0.9054, 1.0900] | 1.0251 [0.9758, 1.1615] |
+| ooffice | 1.0450 [0.9778, 1.1479] | 1.0007 [0.9265, 1.0829] | 1.0269 [0.9597, 1.1010] | 1.0266 [0.9845, 1.0713] |
+| osdb | 1.0792 [1.0331, 1.1309] | 1.0652 [1.0120, 1.1009] | 1.0492 [1.0069, 1.1446] | 1.1045 [1.0214, 1.1475] |
+| reymont | 1.0773 [1.0115, 1.1373] | 1.0750 [0.9960, 1.1180] | 1.0496 [1.0189, 1.1045] | 1.0850 [1.0293, 1.1306] |
+| samba | 1.0249 [0.9719, 1.0862] | 1.0645 [0.9768, 1.1633] | 1.0240 [0.9454, 1.0835] | 1.0204 [0.9906, 1.0626] |
+| sao | 1.2260 [1.1276, 1.2840] | 1.0613 [1.0242, 1.1320] | 1.1398 [1.0428, 1.1823] | 1.0995 [1.0309, 1.1902] |
+| webster | 1.1341 [1.0962, 1.1720] | 1.1497 [1.0891, 1.1918] | 1.1146 [1.0719, 1.1688] | 1.1190 [1.0454, 1.1771] |
+| x-ray | 1.1827 [1.0978, 1.2852] | 1.0618 [1.0098, 1.1295] | 1.1430 [1.0222, 1.2270] | 1.0871 [1.0312, 1.1717] |
+| xml | 1.0946 [1.0630, 1.1352] | 1.0793 [1.0470, 1.1241] | 1.0848 [1.0260, 1.1566] | 1.0818 [1.0536, 1.1260] |
+| Geometric mean | 1.1086 | 1.0653 | 1.0763 | 1.0739 |
+
+Pairing Both directly with Header yields 0.9895. This measures
+the median of paired ratios for each placement, so dividing
+the two medians against Control need not give the same result.
+None of the twelve direct intervals excludes one. At natural
+placement Header alone takes 1.0653 times Clang and Both takes
+1.0739. Preserve the simpler layout pending a stronger result.
