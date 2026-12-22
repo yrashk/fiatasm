@@ -18128,3 +18128,35 @@ a multiple-comparison correction. For compile_pairs.py use
     1.5.7 ms R223 R292 392.08 407.77 ratio 1.0173 [0.9924, 1.0592]
     1.6.0 ms R223 R292 407.89 408.36 ratio 1.0100 [0.9898, 1.0433]
 Each ratio is a median before geometric averaging, so the quotient of two Clang ratios need not equal the direct paired estimate. The two-compiler mode still produces the identical first placed Fiat executable on 1.6.0.
+
+## R296 Time ordinary links and separate encoding from decoding
+
+Use the [natural layout driver](natural.py) on the R295
+1.6.0 directory. Link all three unplaced objects and a
+second Clang build without -ffunction-sections. Keep the
+other backend options and optimized bitcode fixed. Compare
+streams before timing and verify the restored buffer.
+Use codec.c --phases to time encode and decode separately.
+
+Give the six R293 inputs in order followed by the twelve
+R294 ranges alphabetically. Start at seed 296, add one
+per input and use 48 trials with reversed orders in pairs.
+Sum encode and decode within each trial before dividing
+times. Take the median ratio per input, then geometric
+means across inputs and codecs. This measures a single
+link layout. It also groups repeated operations by direction,
+so compare the results with R295 only qualitatively.
+
+| Phase | Sectioned / plain Clang | Current / plain Clang | Current / previous |
+| --- | ---: | ---: | ---: |
+| LZ4 encode | 0.9587 | 1.0136 | 0.9234 |
+| LZ4 decode | 0.9874 | 1.1011 | 1.0823 |
+| zlib encode | 0.9829 | 1.0185 | 0.9797 |
+| zlib decode | 1.0320 | 1.1682 | 1.0192 |
+| Zstd encode | 1.0045 | 1.0884 | 0.9944 |
+| Zstd decode | 1.0036 | 1.0778 | 1.0047 |
+| LZ4 sum | 0.9645 | 1.0216 | 0.9399 |
+| zlib sum | 0.9862 | 1.0335 | 0.9826 |
+| Zstd sum | 1.0024 | 1.0861 | 0.9977 |
+| Overall sum | 0.9843 | 1.0467 | 0.9731 |
+The sum weights each direction by its elapsed time on the input. A faster encoder can conceal a slower decoder.

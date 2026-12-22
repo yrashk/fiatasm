@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R296 Time ordinary links and separate encoding from decoding](benchmarks/meaning/README.md#r296-time-ordinary-links-and-separate-encoding-from-decoding)
+(#150) Across 18 inputs the sum of encode and decode took 1.0467 times plain Clang with ordinary static linking. LZ4 encode improved against R223 but decode took 1.0823 times as long.
+
 [R295 Compare the starting and integrated compilers in the same trials](benchmarks/meaning/README.md#r295-compare-the-starting-and-integrated-compilers-in-the-same-trials)
 (#150) Runtime fell from 1.0824 to 1.0506 times Clang across 36 comparisons at matching addresses. R292 took 0.9717 times R223 in direct pairs and improved 32 of 36 cells.
 
