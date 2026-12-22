@@ -186,6 +186,12 @@ def _synth_cases_from_gen(isa, gen_rel=None):
             ps, gs = ('p1.z', 'p1/z') if is_z else ('p1', 'p1')
             cases.append((f'{head} z1.{arr_l}, {ps}, [x3]', f'{head} {{ z1.{arr_l} }}, {gs}, [x3]', head))
             continue
+        if base_isa == 'x64' and ops == ['t']:
+            cases.append((f'{head} $', f'1:\n{head} 1b', head))
+            continue
+        if base_isa == 'x64' and head.startswith('set') and ops == ['d:reg8']:
+            cases.append((f'{head} sil', f'{head} sil', head))
+            continue
         if base_isa == 'a64' and head in ('adr', 'adrp'):
             cases.append((f'{head} x5, $', f'{head} x5, .', head))
             continue

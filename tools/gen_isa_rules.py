@@ -5186,7 +5186,7 @@ def generate_x64(cache_dir, online=False):
                 continue
             mnem = ic_m.group(1).lower()
             ext = ex_m.group(1)
-            if mnem not in usable_base_allow or mnem in existing:
+            if mnem not in usable_base_allow or mnem in existing or mnem in {m for m, _ in isa_core_meta.X64_CORE_META}:
                 continue
 
             cur_pat = None
@@ -5432,6 +5432,172 @@ def generate_x64(cache_dir, online=False):
                             sr.append('3')
                         stmt = f'{mnem} ' + ', '.join(sr)
                         test_cases.append((stmt, stmt, 'base'))
+
+    # ---- Core 64-bit Base, CMOVcc, SETcc, Jcc & SSE2 rules from vendored Intel XED ----
+    x64_core_meta = isa_core_meta.X64_CORE_META
+    xed_to_fiat = {
+        'ret_near': 'ret',
+        'cmovz': 'cmove', 'cmovnz': 'cmovne', 'cmovnb': 'cmovae', 'cmovnbe': 'cmova',
+        'cmovnl': 'cmovge', 'cmovnle': 'cmovg',
+        'setz': 'sete', 'setnz': 'setne', 'setnb': 'setae', 'setnbe': 'seta',
+        'setnl': 'setge', 'setnle': 'setg',
+        'jz': 'je', 'jnz': 'jne', 'jnb': 'jae', 'jnbe': 'ja', 'jnl': 'jge', 'jnle': 'jg',
+    }
+    x64_core_heads = {m for m, _ in x64_core_meta if m not in existing}
+    if x64_core_heads:
+        xed_txt = read_spec(
+            'x64/datafiles/xed-isa.txt', f'{XED_BASE_URL}/xed-isa.txt',
+            os.path.join(cache_dir, 'x64', 'xed-isa.txt') if cache_dir else None,
+            online=online,
+        ).decode('utf-8', errors='replace')
+        core_lines = []
+        core_emitted = set()
+
+        def _emit_x64_core(mnem, pat, ext, body_lines, fiat_s, gas_s):
+            if (mnem, pat) in core_emitted or (mnem, pat) not in x64_core_meta:
+                return
+            core_emitted.add((mnem, pat))
+            base_rules_seen.add((mnem, pat))
+            meta = x64_core_meta[(mnem, pat)]
+            core_lines.extend(meta['says'])
+            core_lines.append(f'@from "Intel SDM Vol 2A–2B ({mnem.upper()}, Intel XED {ext})"')
+            core_lines.extend(meta['props'])
+            if meta['cost']:
+                core_lines.append(meta['cost'])
+            if len(body_lines) == 1 and not body_lines[0].startswith(('assert ', 'x.require_imm ')):
+                core_lines.append(f'rule {mnem} {pat} => {body_lines[0]}' if pat else f'rule {mnem} => {body_lines[0]}')
+            else:
+                core_lines.append(f'rule {mnem} {pat}' if pat else f'rule {mnem}')
+                core_lines.extend(f'    {b}' for b in body_lines)
+                core_lines.append('end')
+            mnem_set.add(mnem)
+            test_cases.append((fiat_s, gas_s, 'base'))
+
+        for blk in xed_txt.split('\n{\n')[1:]:
+            body = blk.split('\n}', 1)[0]
+            ic_m = re.search(r'^ICLASS\s*:\s*(\S+)', body, re.M)
+            ex_m = re.search(r'^EXTENSION\s*:\s*(\S+)', body, re.M)
+            if not ic_m or not ex_m:
+                continue
+            ic_low = ic_m.group(1).lower()
+            mnem = xed_to_fiat.get(ic_low, ic_low)
+            if mnem not in x64_core_heads:
+                continue
+            ext = ex_m.group(1)
+            cur_pat = None
+            for raw_line in body.splitlines():
+                s = raw_line.strip()
+                if s.startswith('PATTERN'):
+                    cur_pat = s.split(':', 1)[1].split('#', 1)[0].strip()
+                elif s.startswith('OPERANDS') and cur_pat:
+                    ops_str = s.split(':', 1)[1].split('#', 1)[0].strip()
+                    toks = cur_pat.split()
+                    cur_pat = None
+                    if any(t in toks for t in ('not64', 'mode16', 'mode32')) or 'MEM0' in ops_str or 'MEM1' in ops_str:
+                        continue
+                    if any(t.startswith(('REP=', 'LOCK=')) for t in toks):
+                        continue
+                    hexes = [int(t, 16) for t in toks if re.match(r'^0x[0-9A-Fa-f]{2}$', t)]
+                    if mnem == 'nop' and '0b1001_0' in toks and 'SRM[0b000]' in toks and 'not_refining_f3' in toks:
+                        hexes = [0x90]
+                    if not hexes:
+                        continue
+
+                    # 1. Zero-operand instructions (nop, ret, syscall, ud2, cdq, cqo, mfence, lfence, sfence)
+                    if (mnem, '') in x64_core_meta:
+                        if mnem == 'nop' and hexes != [0x90]:
+                            continue
+                        if mnem == 'ret' and hexes != [0xC3]:
+                            continue
+                        if mnem == 'cdq' and any(t in toks for t in ('rexw_prefix', 'REXW_PREFIX', 'W1', 'osz_prefix', 'EOSZ=1')):
+                            continue
+                        if mnem == 'cqo' and not any(t in toks for t in ('rexw_prefix', 'REXW_PREFIX', 'W1')):
+                            continue
+                        bs = []
+                        if any(t in toks for t in ('rexw_prefix', 'REXW_PREFIX', 'W1')):
+                            bs.append(0x48)
+                        bs.extend(hexes)
+                        if 'MOD=3' in toks:
+                            rm_m = next((re.match(r'^RM\[0b([01]{3})\]$', t) for t in toks if t.startswith('RM[0b')), None)
+                            rg_m = next((re.match(r'^REG\[0b([01]{3})\]$', t) for t in toks if t.startswith('REG[0b')), None)
+                            if rm_m and rg_m:
+                                bs.append(0xC0 | (int(rg_m.group(1), 2) << 3) | int(rm_m.group(1), 2))
+                            elif rg_m and 'RM[nnn]' in toks:
+                                bs.append(0xC0 | (int(rg_m.group(1), 2) << 3))
+                            else:
+                                continue
+                        b_csv = ', '.join(f'0x{b:02X}' for b in bs)
+                        _emit_x64_core(mnem, '', ext, [f'emit 1, {b_csv}'], mnem, mnem)
+                        continue
+
+                    # 2. Jcc (0x70..0x7F -> x.jcc cc, t)
+                    if (mnem, 't') in x64_core_meta and len(hexes) == 1 and 0x70 <= hexes[0] <= 0x7F:
+                        cc = hexes[0] & 0xF
+                        _emit_x64_core(mnem, 't', ext, ['x.require_imm t', f'x.jcc {cc}, t'], f'{mnem} $', f'{mnem} .')
+                        continue
+
+                    # 3. SETcc (0x0F 0x90..0x9F -> x.setcc cc, d)
+                    if (mnem, 'd:reg8') in x64_core_meta and len(hexes) == 2 and hexes[0] == 0x0F and 0x90 <= hexes[1] <= 0x9F:
+                        cc = hexes[1] & 0xF
+                        _emit_x64_core(mnem, 'd:reg8', ext, [f'x.setcc {cc}, d'], f'{mnem} al', f'{mnem} al')
+                        continue
+
+                    # 4. Unary GPR64 (not, neg -> d:reg; div -> s:reg; 0xF7 /reg)
+                    unary_pat = 'd:reg' if (mnem, 'd:reg') in x64_core_meta else ('s:reg' if (mnem, 's:reg') in x64_core_meta else None)
+                    if unary_pat and 'MOD=3' in toks and 'RM[nnn]' in toks and hexes == [0xF7]:
+                        rg_m = next((re.match(r'^REG\[0b([01]{3})\]$', t) for t in toks if t.startswith('REG[0b')), None)
+                        if rg_m:
+                            reg_ext = int(rg_m.group(1), 2)
+                            var = unary_pat.split(':', 1)[0]
+                            _emit_x64_core(mnem, unary_pat, ext, [f'x.leg 0, 1, 0, 0xF7, {reg_ext}, {var}'], f'{mnem} rax', f'{mnem} rax')
+                        continue
+
+                    # 5. Rotates by imm8 (rol, ror -> 0xC1 /reg imm8)
+                    if (mnem, 'd:reg, n') in x64_core_meta and 'MOD=3' in toks and 'RM[nnn]' in toks and hexes == [0xC1] and 'UIMM8()' in toks:
+                        rg_m = next((re.match(r'^REG\[0b([01]{3})\]$', t) for t in toks if t.startswith('REG[0b')), None)
+                        if rg_m:
+                            reg_ext = int(rg_m.group(1), 2)
+                            _emit_x64_core(mnem, 'd:reg, n', ext, [
+                                'x.require_imm n',
+                                f'x.leg.i8 0, 1, 0, 0xC1, {reg_ext}, d, n',
+                            ], f'{mnem} rax, 3', f'{mnem} rax, 3')
+                        continue
+
+                    # 6. 2-op MOD=3 reg-reg (0x0F map: cmovcc, bsf, bsr, popcnt, bt/bts/btr/btc, SSE2)
+                    if 'MOD=3' not in toks or 'REG[rrr]' not in toks or 'RM[nnn]' not in toks:
+                        continue
+                    if not (len(hexes) == 2 and hexes[0] == 0x0F):
+                        continue
+                    op = hexes[1]
+                    pp = 0
+                    if 'f3_refining_prefix' in toks or 'refining_f3' in toks:
+                        pp = 2
+                    elif 'f2_refining_prefix' in toks or 'refining_f2' in toks:
+                        pp = 3
+                    elif 'osz_refining_prefix' in toks or 'REFINING66()' in toks:
+                        pp = 1
+
+                    if (mnem, 'd:reg, s:reg') in x64_core_meta:
+                        if mnem in ('bt', 'bts', 'btr', 'btc'):
+                            _emit_x64_core(mnem, 'd:reg, s:reg', ext, [f'x.leg 1, 1, {pp}, 0x{op:02X}, s, d'], f'{mnem} rax, rcx', f'{mnem} rax, rcx')
+                        else:
+                            _emit_x64_core(mnem, 'd:reg, s:reg', ext, [f'x.leg 1, 1, {pp}, 0x{op:02X}, d, s'], f'{mnem} rax, rcx', f'{mnem} rax, rcx')
+                        continue
+                    if (mnem, 'd:xmm, s:xmm') in x64_core_meta:
+                        _emit_x64_core(mnem, 'd:xmm, s:xmm', ext, [f'x.leg 1, 0, {pp}, 0x{op:02X}, d, s'], f'{mnem} xmm0, xmm1', f'{mnem} xmm0, xmm1')
+                        continue
+                    if (mnem, 'd:xmm, s:reg') in x64_core_meta and any(t in toks for t in ('rexw_prefix', 'REXW_PREFIX', 'W1', 'GPRv_B()')):
+                        _emit_x64_core(mnem, 'd:xmm, s:reg', ext, [f'x.leg 1, 1, {pp}, 0x{op:02X}, d, s'], f'{mnem} xmm0, rax', f'{mnem} xmm0, rax')
+                        continue
+                    if (mnem, 'd:reg, s:xmm') in x64_core_meta and any(t in toks for t in ('rexw_prefix', 'REXW_PREFIX', 'W1', 'GPRv_R()')):
+                        _emit_x64_core(mnem, 'd:reg, s:xmm', ext, [f'x.leg 1, 1, {pp}, 0x{op:02X}, d, s'], f'{mnem} rax, xmm0', f'{mnem} rax, xmm0')
+                        continue
+
+        if core_lines:
+            out.append('; ---- Core 64-bit Base, CMOVcc, SETcc, Jcc & SSE2 (Intel XED) ----')
+            out.append('')
+            out.extend(core_lines)
+            out.append('')
 
     if base_lines:
         out.append('; ---- Usable 64-bit Base, Bitmanip (LZCNT/TZCNT) & CRC32 ----')

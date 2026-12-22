@@ -621,3 +621,1215 @@ A64_CORE_META = {('adr', 'd:reg, t'): {'cost': '@cost 1',
                                              '@when udiv x0, x0, xzr',
                                              '@ensure x0 == 0'],
                                    'says': []}}
+
+
+X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
+                             'means': '\n'
+                                      'rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15\n'
+                                      'ah = xmmh[idx(d)]\n'
+                                      'bh = xmmh[idx(s)]\n'
+                                      'if fisnan(64, d) | fisnan(64, s)\n'
+                                      '    if fisnan(64, d)\n'
+                                      '        r = d | 0x8000000000000\n'
+                                      '    else\n'
+                                      '        r = s | 0x8000000000000\n'
+                                      '    end\n'
+                                      'else\n'
+                                      '    r = fadd(64, d, s, rm)\n'
+                                      '    if fisnan(64, r)\n'
+                                      '        r = 0xFFF8000000000000\n'
+                                      '    end\n'
+                                      'end\n'
+                                      'e = fexc(fadd(64, d, s, rm))\n'
+                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) '
+                                      '<< 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)\n'
+                                      'if fisnan(64, ah) | fisnan(64, bh)\n'
+                                      '    if fisnan(64, ah)\n'
+                                      '        rh = ah | 0x8000000000000\n'
+                                      '    else\n'
+                                      '        rh = bh | 0x8000000000000\n'
+                                      '    end\n'
+                                      'else\n'
+                                      '    rh = fadd(64, ah, bh, rm)\n'
+                                      '    if fisnan(64, rh)\n'
+                                      '        rh = 0xFFF8000000000000\n'
+                                      '    end\n'
+                                      'end\n'
+                                      'eh = fexc(fadd(64, ah, bh, rm))\n'
+                                      'mxcsr = mxcsr | (lshr(eh, 4) & 1) | ((lshr(eh, 3) & 1) << 2) | ((lshr(eh, 2) & '
+                                      '1) << 3) | ((lshr(eh, 1) & 1) << 4) | ((eh & 1) << 5)\n'
+                                      'd = r\n'
+                                      'xmmh[idx(d)] = rh',
+                             'props': ['@property extra_addpd concrete-x64',
+                                       '@given rax, rcx',
+                                       '@memory rdx pair',
+                                       '@when movq xmm1, rax',
+                                       '@when movq xmm2, rcx',
+                                       '@when lea r10, [rdx + 8]',
+                                       '@when movhps xmm1, [rdx]',
+                                       '@when movhps xmm2, [r10]',
+                                       '@when addpd xmm1, xmm2',
+                                       '@when movq rax, xmm1',
+                                       '@when movhps [rdx], xmm1',
+                                       '@ensure fp_canon(64, mem1) == fp_add(64, 0, old(mem1), old(mem2))',
+                                       '@ensure fp_canon(64, rax) == fp_add(64, 0, old(rax), old(rcx))'],
+                             'says': []},
+ ('addsd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
+                             'means': '\n'
+                                      'rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15\n'
+                                      'if fisnan(64, d) | fisnan(64, s)\n'
+                                      '    if fisnan(64, d)\n'
+                                      '        r = d | 0x8000000000000\n'
+                                      '    else\n'
+                                      '        r = s | 0x8000000000000\n'
+                                      '    end\n'
+                                      'else\n'
+                                      '    r = fadd(64, d, s, rm)\n'
+                                      '    if fisnan(64, r)\n'
+                                      '        r = 0xFFF8000000000000\n'
+                                      '    end\n'
+                                      'end\n'
+                                      'e = fexc(fadd(64, d, s, rm))\n'
+                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) '
+                                      '<< 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)\n'
+                                      'd = r',
+                             'props': ['@property extra_addsd concrete-x64',
+                                       '@given rax, rcx',
+                                       '@when movq xmm1, rax',
+                                       '@when movq xmm2, rcx',
+                                       '@when addsd xmm1, xmm2',
+                                       '@when movq rax, xmm1',
+                                       '@ensure fp_canon(64, rax) == fp_add(64, 0, old(rax), old(rcx))'],
+                             'says': []},
+ ('addss', 'd:xmm, s:xmm'): {'cost': '@cost 4',
+                             'means': '\n'
+                                      'rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15\n'
+                                      'a = d & 0xFFFFFFFF\n'
+                                      'b = s & 0xFFFFFFFF\n'
+                                      'if fisnan(32, a) | fisnan(32, b)\n'
+                                      '    if fisnan(32, a)\n'
+                                      '        r = a | 0x400000\n'
+                                      '    else\n'
+                                      '        r = b | 0x400000\n'
+                                      '    end\n'
+                                      'else\n'
+                                      '    r = fadd(32, a, b, rm)\n'
+                                      '    if fisnan(32, r)\n'
+                                      '        r = 0xFFC00000\n'
+                                      '    end\n'
+                                      'end\n'
+                                      'e = fexc(fadd(32, a, b, rm))\n'
+                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) '
+                                      '<< 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)\n'
+                                      'd = (d & 0xFFFFFFFF00000000) | (r & 0xFFFFFFFF)',
+                             'props': ['@property extra_addss concrete-x64',
+                                       '@given rax, rcx',
+                                       '@when movq xmm1, rax',
+                                       '@when movq xmm2, rcx',
+                                       '@when addss xmm1, xmm2',
+                                       '@when movq rax, xmm1',
+                                       '@ensure fp_canon(32, rax) == fp_add(32, 0, old(rax), old(rcx)) | (old(rax) & '
+                                       '0xffffffff00000000)'],
+                             'says': []},
+ ('andpd', 'd:xmm, s:xmm'): {'cost': '@cost 1',
+                             'means': '\nd = d & s\nxmmh[idx(d)] = xmmh[idx(d)] & xmmh[idx(s)]',
+                             'props': ['@property andpd_bits',
+                                       '@given r8, r9',
+                                       '@when movq xmm15, r8',
+                                       '@when movq xmm1, r9',
+                                       '@when andpd xmm15, xmm1',
+                                       '@when movq r8, xmm15',
+                                       '@ensure r8 == old(r8) & old(r9)',
+                                       '@ensure r9 == old(r9)'],
+                             'says': []},
+ ('bsf', 'd:reg, s:reg'): {'cost': '@cost 3',
+                           'means': '\n'
+                                    'if s == 0\n'
+                                    '    zf = 1\n'
+                                    '    d = undefined\n'
+                                    'else\n'
+                                    '    zf = 0\n'
+                                    '    d = ctz(s)\n'
+                                    'end\n'
+                                    'cf = undefined\n'
+                                    'of = undefined\n'
+                                    'sf = undefined\n'
+                                    'af = undefined\n'
+                                    'pf = undefined',
+                           'props': ['@property bsf_word',
+                                     '@given rdi, rsi',
+                                     '@assume rsi != 0',
+                                     '@when bsf rdi, rsi',
+                                     '@ensure rdi == ctz(old(rsi))',
+                                     '@ensure rsi == old(rsi)'],
+                           'says': []},
+ ('bsr', 'd:reg, s:reg'): {'cost': '@cost 3',
+                           'means': '\n'
+                                    'if s == 0\n'
+                                    '    zf = 1\n'
+                                    '    d = undefined\n'
+                                    'else\n'
+                                    '    zf = 0\n'
+                                    '    d = 63 - clz(s)\n'
+                                    'end\n'
+                                    'cf = undefined\n'
+                                    'of = undefined\n'
+                                    'sf = undefined\n'
+                                    'af = undefined\n'
+                                    'pf = undefined',
+                           'props': ['@property bsr_word',
+                                     '@given rdi, rsi',
+                                     '@assume rsi != 0',
+                                     '@when bsr rdi, rsi',
+                                     '@ensure rdi == 63 - clz(old(rsi))',
+                                     '@ensure rsi == old(rsi)'],
+                           'says': []},
+ ('bt', 'd:reg, s:reg'): {'cost': '@cost 1',
+                          'means': '\n'
+                                   'k = s & 63\n'
+                                   'cf = lshr(d, k) & 1\n'
+                                   'of = undefined\n'
+                                   'sf = undefined\n'
+                                   'af = undefined\n'
+                                   'pf = undefined',
+                          'props': ['@property extra_bt_64_reg',
+                                    '@given rax, rcx, rdx',
+                                    '@when bt rax, rcx',
+                                    '@when setb dl',
+                                    '@ensure rdx == (old(rdx) & -256) | ((old(rax) >> old(rcx)) & 1)'],
+                          'says': []},
+ ('btc', 'd:reg, s:reg'): {'cost': '@cost 1',
+                           'means': '\n'
+                                    'k = s & 63\n'
+                                    'cf = lshr(d, k) & 1\n'
+                                    'of = undefined\n'
+                                    'sf = undefined\n'
+                                    'af = undefined\n'
+                                    'pf = undefined\n'
+                                    'd = d ^ (1 << k)',
+                           'props': ['@property btc_bit',
+                                     '@given rdi, rsi',
+                                     '@when btc rdi, rsi',
+                                     '@ensure rdi == old(rdi) ^ ((1 << (old(rsi) & 63)))',
+                                     '@ensure rsi == old(rsi)'],
+                           'says': []},
+ ('btr', 'd:reg, s:reg'): {'cost': '@cost 1',
+                           'means': '\n'
+                                    'k = s & 63\n'
+                                    'cf = lshr(d, k) & 1\n'
+                                    'of = undefined\n'
+                                    'sf = undefined\n'
+                                    'af = undefined\n'
+                                    'pf = undefined\n'
+                                    'd = d & ~(1 << k)',
+                           'props': ['@property btr_bit',
+                                     '@given rdi, rsi',
+                                     '@when btr rdi, rsi',
+                                     '@ensure rdi == old(rdi) & ((1 << (old(rsi) & 63)) ^ -1)',
+                                     '@ensure rsi == old(rsi)'],
+                           'says': []},
+ ('bts', 'd:reg, s:reg'): {'cost': '@cost 1',
+                           'means': '\n'
+                                    'k = s & 63\n'
+                                    'cf = lshr(d, k) & 1\n'
+                                    'of = undefined\n'
+                                    'sf = undefined\n'
+                                    'af = undefined\n'
+                                    'pf = undefined\n'
+                                    'd = d | (1 << k)',
+                           'props': ['@property bts_bit',
+                                     '@given rdi, rsi',
+                                     '@when bts rdi, rsi',
+                                     '@ensure rdi == old(rdi) | ((1 << (old(rsi) & 63)))',
+                                     '@ensure rsi == old(rsi)'],
+                           'says': []},
+ ('cdq', ''): {'cost': '@cost 1',
+               'means': 'edx = sext(32, eax) >> 63',
+               'props': ['@property extra_cdq',
+                         '@given rax, rdx',
+                         '@when cdq',
+                         '@ensure rdx == asr(old(rax) << 32, 63) & 0xffffffff'],
+               'says': []},
+ ('cmova', 'd:reg, s:reg'): {'cost': '@cost 1',
+                             'means': '\nif (cf | zf) == 0\n    d = s\nend',
+                             'props': ['@property cmova_select',
+                                       '@given rdi, rsi',
+                                       '@when cmp rdi, rsi',
+                                       '@when cmova rdi, rsi',
+                                       '@ensure rdi == select(sltu(old(rsi), old(rdi)), old(rsi), old(rdi))',
+                                       '@ensure rsi == old(rsi)'],
+                             'says': []},
+ ('cmovae', 'd:reg, s:reg'): {'cost': '@cost 1',
+                              'means': '\nif cf == 0\n    d = s\nend',
+                              'props': ['@property cmovae_select',
+                                        '@given rdi, rsi',
+                                        '@when cmp rdi, rsi',
+                                        '@when cmovae rdi, rsi',
+                                        '@ensure rdi == select((1 - sltu(old(rdi), old(rsi))), old(rsi), old(rdi))',
+                                        '@ensure rsi == old(rsi)'],
+                              'says': []},
+ ('cmovb', 'd:reg, s:reg'): {'cost': '@cost 1',
+                             'means': '\nif cf\n    d = s\nend',
+                             'props': ['@property cmovb_select',
+                                       '@given rdi, rsi',
+                                       '@when cmp rdi, rsi',
+                                       '@when cmovb rdi, rsi',
+                                       '@ensure rdi == select(sltu(old(rdi), old(rsi)), old(rsi), old(rdi))',
+                                       '@ensure rsi == old(rsi)'],
+                             'says': []},
+ ('cmovbe', 'd:reg, s:reg'): {'cost': '@cost 1',
+                              'means': '\nif (cf | zf) != 0\n    d = s\nend',
+                              'props': ['@property cmovbe_select',
+                                        '@given rdi, rsi',
+                                        '@when cmp rdi, rsi',
+                                        '@when cmovbe rdi, rsi',
+                                        '@ensure rdi == select((1 - sltu(old(rsi), old(rdi))), old(rsi), old(rdi))',
+                                        '@ensure rsi == old(rsi)'],
+                              'says': []},
+ ('cmove', 'd:reg, s:reg'): {'cost': '@cost 1',
+                             'means': '\nif zf\n    d = s\nend',
+                             'props': ['@property cmove_select',
+                                       '@given rdi, rsi',
+                                       '@when cmp rdi, rsi',
+                                       '@when cmove rdi, rsi',
+                                       '@ensure rdi == select((1 - sltu(old(rdi), old(rsi)) - sltu(old(rsi), '
+                                       'old(rdi))), old(rsi), old(rdi))',
+                                       '@ensure rsi == old(rsi)'],
+                             'says': []},
+ ('cmovg', 'd:reg, s:reg'): {'cost': '@cost 1',
+                             'means': '\nif (zf == 0) & (sf == of)\n    d = s\nend',
+                             'props': ['@property cmovg_select',
+                                       '@given rdi, rsi',
+                                       '@when cmp rdi, rsi',
+                                       '@when cmovg rdi, rsi',
+                                       '@ensure rdi == select(slt(old(rsi), old(rdi)), old(rsi), old(rdi))',
+                                       '@ensure rsi == old(rsi)'],
+                             'says': []},
+ ('cmovge', 'd:reg, s:reg'): {'cost': '@cost 1',
+                              'means': '\nif sf == of\n    d = s\nend',
+                              'props': ['@property cmovge_select',
+                                        '@given rdi, rsi',
+                                        '@when cmp rdi, rsi',
+                                        '@when cmovge rdi, rsi',
+                                        '@ensure rdi == select((1 - slt(old(rdi), old(rsi))), old(rsi), old(rdi))',
+                                        '@ensure rsi == old(rsi)'],
+                              'says': []},
+ ('cmovl', 'd:reg, s:reg'): {'cost': '@cost 1',
+                             'means': '\nif sf != of\n    d = s\nend',
+                             'props': ['@property cmovl_select',
+                                       '@given rdi, rsi',
+                                       '@when cmp rdi, rsi',
+                                       '@when cmovl rdi, rsi',
+                                       '@ensure rdi == select(slt(old(rdi), old(rsi)), old(rsi), old(rdi))',
+                                       '@ensure rsi == old(rsi)'],
+                             'says': []},
+ ('cmovle', 'd:reg, s:reg'): {'cost': '@cost 1',
+                              'means': '\nif (zf != 0) | (sf != of)\n    d = s\nend',
+                              'props': ['@property cmovle_select',
+                                        '@given rdi, rsi',
+                                        '@when cmp rdi, rsi',
+                                        '@when cmovle rdi, rsi',
+                                        '@ensure rdi == select((1 - slt(old(rsi), old(rdi))), old(rsi), old(rdi))',
+                                        '@ensure rsi == old(rsi)'],
+                              'says': []},
+ ('cmovne', 'd:reg, s:reg'): {'cost': '@cost 1',
+                              'means': '\nif zf == 0\n    d = s\nend',
+                              'props': ['@property cmovne_select',
+                                        '@given rdi, rsi',
+                                        '@when cmp rdi, rsi',
+                                        '@when cmovne rdi, rsi',
+                                        '@ensure rdi == select((1 - (1 - sltu(old(rdi), old(rsi)) - sltu(old(rsi), '
+                                        'old(rdi)))), old(rsi), old(rdi))',
+                                        '@ensure rsi == old(rsi)'],
+                              'says': []},
+ ('cqo', ''): {'cost': '@cost 1',
+               'means': 'rdx = rax >> 63',
+               'props': ['@property extra_cqo', '@given rax, rdx', '@when cqo', '@ensure rdx == asr(old(rax), 63)'],
+               'says': []},
+ ('cvtsi2sd', 'd:xmm, s:reg'): {'cost': '@cost 5',
+                                'means': '\n'
+                                         'rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15\n'
+                                         'd = i2f(64, s, 64, 1, rm)\n'
+                                         'e = fexc(i2f(64, s, 64, 1, rm))\n'
+                                         'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & '
+                                         '1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)',
+                                'props': ['@property extra_cvtsi2sd concrete-x64',
+                                          '@given rax',
+                                          '@when cvtsi2sd xmm1, rax',
+                                          '@when movq rax, xmm1',
+                                          '@ensure rax == fp_from_int(64, 0, 64, 1, old(rax))'],
+                                'says': []},
+ ('cvttsd2si', 'd:reg, s:xmm'): {'cost': '@cost 5',
+                                 'means': '\n'
+                                          'e = fexc(f2i(64, s, 64, 1, 1))\n'
+                                          'if e & 16\n'
+                                          '    r = 0x8000000000000000\n'
+                                          'else\n'
+                                          '    r = f2i(64, s, 64, 1, 1)\n'
+                                          'end\n'
+                                          'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & '
+                                          '1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)\n'
+                                          'd = r',
+                                 'props': ['@property extra_cvttsd2si concrete-x64',
+                                           '@given rax',
+                                           '@when movq xmm1, rax',
+                                           '@when cvttsd2si rax, xmm1',
+                                           '@ensure rax == fp_to_x64(64, 1, 64, 1, old(rax))'],
+                                 'says': []},
+ ('div', 's:reg'): {'cost': '@cost 20 uops=32',
+                    'means': '\n'
+                             'if (s == 0) | !ult(rdx, s)\n'
+                             '    trap "divide"\n'
+                             'end\n'
+                             'q = udiv128(rdx, rax, s)\n'
+                             'm = urem128(rdx, rax, s)\n'
+                             'cf = undefined\n'
+                             'of = undefined\n'
+                             'sf = undefined\n'
+                             'zf = undefined\n'
+                             'af = undefined\n'
+                             'pf = undefined\n'
+                             'rax = q\n'
+                             'rdx = m',
+                    'props': ['@clobbers rax, rdx',
+                              '@property divide',
+                              '@given rax, rdx, rsi',
+                              '@assume rsi != 0',
+                              '@when xor rdx, rdx',
+                              '@when div rsi',
+                              '@ensure rax == udiv(old(rax), old(rsi))',
+                              '@ensure rdx == urem(old(rax), old(rsi))',
+                              '@ensure rsi == old(rsi)',
+                              '@property zero_trap',
+                              '@given rax, rdx, rsi',
+                              '@assume rsi == 0',
+                              '@when div rsi',
+                              '@trap divide'],
+                    'says': ['@says "unsigned divide RDX:RAX by s -> quotient RAX, remainder RDX"']},
+ ('divpd', 'd:xmm, s:xmm'): {'cost': '@cost 15',
+                             'means': '\n'
+                                      'rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15\n'
+                                      'ah = xmmh[idx(d)]\n'
+                                      'bh = xmmh[idx(s)]\n'
+                                      'if fisnan(64, d) | fisnan(64, s)\n'
+                                      '    if fisnan(64, d)\n'
+                                      '        r = d | 0x8000000000000\n'
+                                      '    else\n'
+                                      '        r = s | 0x8000000000000\n'
+                                      '    end\n'
+                                      'else\n'
+                                      '    r = fdiv(64, d, s, rm)\n'
+                                      '    if fisnan(64, r)\n'
+                                      '        r = 0xFFF8000000000000\n'
+                                      '    end\n'
+                                      'end\n'
+                                      'e = fexc(fdiv(64, d, s, rm))\n'
+                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) '
+                                      '<< 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)\n'
+                                      'if fisnan(64, ah) | fisnan(64, bh)\n'
+                                      '    if fisnan(64, ah)\n'
+                                      '        rh = ah | 0x8000000000000\n'
+                                      '    else\n'
+                                      '        rh = bh | 0x8000000000000\n'
+                                      '    end\n'
+                                      'else\n'
+                                      '    rh = fdiv(64, ah, bh, rm)\n'
+                                      '    if fisnan(64, rh)\n'
+                                      '        rh = 0xFFF8000000000000\n'
+                                      '    end\n'
+                                      'end\n'
+                                      'eh = fexc(fdiv(64, ah, bh, rm))\n'
+                                      'mxcsr = mxcsr | (lshr(eh, 4) & 1) | ((lshr(eh, 3) & 1) << 2) | ((lshr(eh, 2) & '
+                                      '1) << 3) | ((lshr(eh, 1) & 1) << 4) | ((eh & 1) << 5)\n'
+                                      'd = r\n'
+                                      'xmmh[idx(d)] = rh',
+                             'props': ['@property extra_divpd concrete-x64',
+                                       '@given rax, rcx',
+                                       '@memory rdx pair',
+                                       '@when movq xmm1, rax',
+                                       '@when movq xmm2, rcx',
+                                       '@when lea r10, [rdx + 8]',
+                                       '@when movhps xmm1, [rdx]',
+                                       '@when movhps xmm2, [r10]',
+                                       '@when divpd xmm1, xmm2',
+                                       '@when movq rax, xmm1',
+                                       '@when movhps [rdx], xmm1',
+                                       '@ensure fp_canon(64, mem1) == fp_div(64, 0, old(mem1), old(mem2))',
+                                       '@ensure fp_canon(64, rax) == fp_div(64, 0, old(rax), old(rcx))'],
+                             'says': []},
+ ('divsd', 'd:xmm, s:xmm'): {'cost': '@cost 15',
+                             'means': '\n'
+                                      'rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15\n'
+                                      'if fisnan(64, d) | fisnan(64, s)\n'
+                                      '    if fisnan(64, d)\n'
+                                      '        r = d | 0x8000000000000\n'
+                                      '    else\n'
+                                      '        r = s | 0x8000000000000\n'
+                                      '    end\n'
+                                      'else\n'
+                                      '    r = fdiv(64, d, s, rm)\n'
+                                      '    if fisnan(64, r)\n'
+                                      '        r = 0xFFF8000000000000\n'
+                                      '    end\n'
+                                      'end\n'
+                                      'e = fexc(fdiv(64, d, s, rm))\n'
+                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) '
+                                      '<< 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)\n'
+                                      'd = r',
+                             'props': ['@property extra_divsd concrete-x64',
+                                       '@given rax, rcx',
+                                       '@when movq xmm1, rax',
+                                       '@when movq xmm2, rcx',
+                                       '@when divsd xmm1, xmm2',
+                                       '@when movq rax, xmm1',
+                                       '@ensure fp_canon(64, rax) == fp_div(64, 0, old(rax), old(rcx))'],
+                             'says': []},
+ ('divss', 'd:xmm, s:xmm'): {'cost': '@cost 10',
+                             'means': '\n'
+                                      'rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15\n'
+                                      'a = d & 0xFFFFFFFF\n'
+                                      'b = s & 0xFFFFFFFF\n'
+                                      'if fisnan(32, a) | fisnan(32, b)\n'
+                                      '    if fisnan(32, a)\n'
+                                      '        r = a | 0x400000\n'
+                                      '    else\n'
+                                      '        r = b | 0x400000\n'
+                                      '    end\n'
+                                      'else\n'
+                                      '    r = fdiv(32, a, b, rm)\n'
+                                      '    if fisnan(32, r)\n'
+                                      '        r = 0xFFC00000\n'
+                                      '    end\n'
+                                      'end\n'
+                                      'e = fexc(fdiv(32, a, b, rm))\n'
+                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) '
+                                      '<< 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)\n'
+                                      'd = (d & 0xFFFFFFFF00000000) | (r & 0xFFFFFFFF)',
+                             'props': ['@property extra_divss concrete-x64',
+                                       '@given rax, rcx',
+                                       '@when movq xmm1, rax',
+                                       '@when movq xmm2, rcx',
+                                       '@when divss xmm1, xmm2',
+                                       '@when movq rax, xmm1',
+                                       '@ensure fp_canon(32, rax) == fp_div(32, 0, old(rax), old(rcx)) | (old(rax) & '
+                                       '0xffffffff00000000)'],
+                             'says': []},
+ ('ja', 't'): {'cost': '@cost 1',
+               'means': '\nif (cf | zf) == 0\n    pc = t\nend',
+               'props': ['@property branch_ja',
+                         '@given rax, rcx',
+                         '@exit taken',
+                         '@when cmp rax, rcx',
+                         '@when ja taken',
+                         '@ensure taken == (1 ^ sltu(old(rcx), old(rax))) ^ 1'],
+               'says': []},
+ ('jae', 't'): {'cost': '@cost 1',
+                'means': '\nif cf == 0\n    pc = t\nend',
+                'props': ['@property branch_jae',
+                          '@given rax, rcx',
+                          '@exit taken',
+                          '@when cmp rax, rcx',
+                          '@when jae taken',
+                          '@ensure taken == sltu(old(rax), old(rcx)) ^ 1'],
+                'says': []},
+ ('jb', 't'): {'cost': '@cost 1',
+               'means': '\nif cf\n    pc = t\nend',
+               'props': ['@property branch_jb',
+                         '@given rax, rcx',
+                         '@exit taken',
+                         '@when cmp rax, rcx',
+                         '@when jb taken',
+                         '@ensure taken == sltu(old(rax), old(rcx))'],
+               'says': []},
+ ('jbe', 't'): {'cost': '@cost 1',
+                'means': '\nif (cf | zf) != 0\n    pc = t\nend',
+                'props': ['@property branch_jbe',
+                          '@given rax, rcx',
+                          '@exit taken',
+                          '@when cmp rax, rcx',
+                          '@when jbe taken',
+                          '@ensure taken == (1 ^ sltu(old(rcx), old(rax)))'],
+                'says': []},
+ ('je', 't'): {'cost': '@cost 1',
+               'means': '\nif zf\n    pc = t\nend',
+               'props': ['@property branch_je',
+                         '@given rax, rcx',
+                         '@exit taken',
+                         '@when cmp rax, rcx',
+                         '@when je taken',
+                         '@ensure taken == select((old(rax) - old(rcx)), 0, 1)'],
+               'says': []},
+ ('jg', 't'): {'cost': '@cost 1',
+               'means': '\nif (zf == 0) & (sf == of)\n    pc = t\nend',
+               'props': ['@property branch_jg',
+                         '@given rax, rcx',
+                         '@exit taken',
+                         '@when cmp rax, rcx',
+                         '@when jg taken',
+                         '@ensure taken == (1 ^ slt(old(rcx), old(rax))) ^ 1'],
+               'says': []},
+ ('jge', 't'): {'cost': '@cost 1',
+                'means': '\nif sf == of\n    pc = t\nend',
+                'props': ['@property branch_jge',
+                          '@given rax, rcx',
+                          '@exit taken',
+                          '@when cmp rax, rcx',
+                          '@when jge taken',
+                          '@ensure taken == slt(old(rax), old(rcx)) ^ 1'],
+                'says': []},
+ ('jl', 't'): {'cost': '@cost 1',
+               'means': '\nif sf != of\n    pc = t\nend',
+               'props': ['@property branch_jl',
+                         '@given rax, rcx',
+                         '@exit taken',
+                         '@when cmp rax, rcx',
+                         '@when jl taken',
+                         '@ensure taken == slt(old(rax), old(rcx))'],
+               'says': []},
+ ('jle', 't'): {'cost': '@cost 1',
+                'means': '\nif (zf != 0) | (sf != of)\n    pc = t\nend',
+                'props': ['@property branch_jle',
+                          '@given rax, rcx',
+                          '@exit taken',
+                          '@when cmp rax, rcx',
+                          '@when jle taken',
+                          '@ensure taken == (1 ^ slt(old(rcx), old(rax)))'],
+                'says': []},
+ ('jne', 't'): {'cost': '@cost 1',
+                'means': '\nif zf == 0\n    pc = t\nend',
+                'props': ['@property branch_jne',
+                          '@given rax, rcx',
+                          '@exit taken',
+                          '@when cmp rax, rcx',
+                          '@when jne taken',
+                          '@ensure taken == select((old(rax) - old(rcx)), 0, 1) ^ 1'],
+                'says': []},
+ ('jno', 't'): {'cost': '@cost 1',
+                'means': '\nif of == 0\n    pc = t\nend',
+                'props': ['@property branch_jno',
+                          '@given rax, rcx',
+                          '@exit taken',
+                          '@when cmp rax, rcx',
+                          '@when jno taken',
+                          '@ensure taken == (((old(rax) ^ old(rcx)) & (old(rax) ^ (old(rax) - old(rcx)))) >> 63) ^ 1'],
+                'says': []},
+ ('jnp', 't'): {'cost': '@cost 1',
+                'means': '\nif pf == 0\n    pc = t\nend',
+                'props': ['@property branch_jnp',
+                          '@given rax, rcx',
+                          '@exit taken',
+                          '@when cmp rax, rcx',
+                          '@when jnp taken',
+                          '@ensure taken == (1 ^ (popcount((old(rax) - old(rcx)) & 255) & 1)) ^ 1'],
+                'says': []},
+ ('jns', 't'): {'cost': '@cost 1',
+                'means': '\nif sf == 0\n    pc = t\nend',
+                'props': ['@property branch_jns',
+                          '@given rax, rcx',
+                          '@exit taken',
+                          '@when cmp rax, rcx',
+                          '@when jns taken',
+                          '@ensure taken == ((old(rax) - old(rcx)) >> 63) ^ 1'],
+                'says': []},
+ ('jo', 't'): {'cost': '@cost 1',
+               'means': '\nif of\n    pc = t\nend',
+               'props': ['@property branch_jo',
+                         '@given rax, rcx',
+                         '@exit taken',
+                         '@when cmp rax, rcx',
+                         '@when jo taken',
+                         '@ensure taken == (((old(rax) ^ old(rcx)) & (old(rax) ^ (old(rax) - old(rcx)))) >> 63)'],
+               'says': []},
+ ('jp', 't'): {'cost': '@cost 1',
+               'means': '\nif pf\n    pc = t\nend',
+               'props': ['@property branch_jp',
+                         '@given rax, rcx',
+                         '@exit taken',
+                         '@when cmp rax, rcx',
+                         '@when jp taken',
+                         '@ensure taken == (1 ^ (popcount((old(rax) - old(rcx)) & 255) & 1))'],
+               'says': []},
+ ('js', 't'): {'cost': '@cost 1',
+               'means': '\nif sf\n    pc = t\nend',
+               'props': ['@property branch_js',
+                         '@given rax, rcx',
+                         '@exit taken',
+                         '@when cmp rax, rcx',
+                         '@when js taken',
+                         '@ensure taken == ((old(rax) - old(rcx)) >> 63)'],
+               'says': []},
+ ('lfence', ''): {'cost': '@cost 2',
+                  'means': 'pc = pc.next',
+                  'props': ['@property control_lfence',
+                            '@given rax',
+                            '@encoding 0faee8',
+                            '@when lfence',
+                            '@ensure rax == old(rax)'],
+                  'says': []},
+ ('maxsd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
+                             'means': '\n'
+                                      'if flt(64, s, d)\n'
+                                      '    r = d\n'
+                                      'else\n'
+                                      '    r = s\n'
+                                      'end\n'
+                                      'e = fexc(flt(64, d, s))\n'
+                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) '
+                                      '<< 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)\n'
+                                      'd = r',
+                             'props': ['@property extra_maxsd concrete-x64',
+                                       '@given rax, rcx',
+                                       '@when movq xmm1, rax',
+                                       '@when movq xmm2, rcx',
+                                       '@when maxsd xmm1, xmm2',
+                                       '@when movq rax, xmm1',
+                                       '@ensure rax == fp_x86_max(64, 0, old(rax), old(rcx))'],
+                             'says': []},
+ ('mfence', ''): {'cost': '@cost 3',
+                  'means': 'pc = pc.next',
+                  'props': ['@property control_mfence',
+                            '@given rax',
+                            '@encoding 0faef0',
+                            '@when mfence',
+                            '@ensure rax == old(rax)'],
+                  'says': []},
+ ('minsd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
+                             'means': '\n'
+                                      'if flt(64, d, s)\n'
+                                      '    r = d\n'
+                                      'else\n'
+                                      '    r = s\n'
+                                      'end\n'
+                                      'e = fexc(flt(64, d, s))\n'
+                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) '
+                                      '<< 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)\n'
+                                      'd = r',
+                             'props': ['@property extra_minsd concrete-x64',
+                                       '@given rax, rcx',
+                                       '@when movq xmm1, rax',
+                                       '@when movq xmm2, rcx',
+                                       '@when minsd xmm1, xmm2',
+                                       '@when movq rax, xmm1',
+                                       '@ensure rax == fp_x86_min(64, 0, old(rax), old(rcx))'],
+                             'says': []},
+ ('mulpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
+                             'means': '\n'
+                                      'rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15\n'
+                                      'ah = xmmh[idx(d)]\n'
+                                      'bh = xmmh[idx(s)]\n'
+                                      'if fisnan(64, d) | fisnan(64, s)\n'
+                                      '    if fisnan(64, d)\n'
+                                      '        r = d | 0x8000000000000\n'
+                                      '    else\n'
+                                      '        r = s | 0x8000000000000\n'
+                                      '    end\n'
+                                      'else\n'
+                                      '    r = fmul(64, d, s, rm)\n'
+                                      '    if fisnan(64, r)\n'
+                                      '        r = 0xFFF8000000000000\n'
+                                      '    end\n'
+                                      'end\n'
+                                      'e = fexc(fmul(64, d, s, rm))\n'
+                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) '
+                                      '<< 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)\n'
+                                      'if fisnan(64, ah) | fisnan(64, bh)\n'
+                                      '    if fisnan(64, ah)\n'
+                                      '        rh = ah | 0x8000000000000\n'
+                                      '    else\n'
+                                      '        rh = bh | 0x8000000000000\n'
+                                      '    end\n'
+                                      'else\n'
+                                      '    rh = fmul(64, ah, bh, rm)\n'
+                                      '    if fisnan(64, rh)\n'
+                                      '        rh = 0xFFF8000000000000\n'
+                                      '    end\n'
+                                      'end\n'
+                                      'eh = fexc(fmul(64, ah, bh, rm))\n'
+                                      'mxcsr = mxcsr | (lshr(eh, 4) & 1) | ((lshr(eh, 3) & 1) << 2) | ((lshr(eh, 2) & '
+                                      '1) << 3) | ((lshr(eh, 1) & 1) << 4) | ((eh & 1) << 5)\n'
+                                      'd = r\n'
+                                      'xmmh[idx(d)] = rh',
+                             'props': ['@property extra_mulpd concrete-x64',
+                                       '@given rax, rcx',
+                                       '@memory rdx pair',
+                                       '@when movq xmm1, rax',
+                                       '@when movq xmm2, rcx',
+                                       '@when lea r10, [rdx + 8]',
+                                       '@when movhps xmm1, [rdx]',
+                                       '@when movhps xmm2, [r10]',
+                                       '@when mulpd xmm1, xmm2',
+                                       '@when movq rax, xmm1',
+                                       '@when movhps [rdx], xmm1',
+                                       '@ensure fp_canon(64, mem1) == fp_mul(64, 0, old(mem1), old(mem2))',
+                                       '@ensure fp_canon(64, rax) == fp_mul(64, 0, old(rax), old(rcx))'],
+                             'says': []},
+ ('mulsd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
+                             'means': '\n'
+                                      'rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15\n'
+                                      'if fisnan(64, d) | fisnan(64, s)\n'
+                                      '    if fisnan(64, d)\n'
+                                      '        r = d | 0x8000000000000\n'
+                                      '    else\n'
+                                      '        r = s | 0x8000000000000\n'
+                                      '    end\n'
+                                      'else\n'
+                                      '    r = fmul(64, d, s, rm)\n'
+                                      '    if fisnan(64, r)\n'
+                                      '        r = 0xFFF8000000000000\n'
+                                      '    end\n'
+                                      'end\n'
+                                      'e = fexc(fmul(64, d, s, rm))\n'
+                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) '
+                                      '<< 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)\n'
+                                      'd = r',
+                             'props': ['@property extra_mulsd concrete-x64',
+                                       '@given rax, rcx',
+                                       '@when movq xmm1, rax',
+                                       '@when movq xmm2, rcx',
+                                       '@when mulsd xmm1, xmm2',
+                                       '@when movq rax, xmm1',
+                                       '@ensure fp_canon(64, rax) == fp_mul(64, 0, old(rax), old(rcx))'],
+                             'says': []},
+ ('mulss', 'd:xmm, s:xmm'): {'cost': '@cost 4',
+                             'means': '\n'
+                                      'rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15\n'
+                                      'a = d & 0xFFFFFFFF\n'
+                                      'b = s & 0xFFFFFFFF\n'
+                                      'if fisnan(32, a) | fisnan(32, b)\n'
+                                      '    if fisnan(32, a)\n'
+                                      '        r = a | 0x400000\n'
+                                      '    else\n'
+                                      '        r = b | 0x400000\n'
+                                      '    end\n'
+                                      'else\n'
+                                      '    r = fmul(32, a, b, rm)\n'
+                                      '    if fisnan(32, r)\n'
+                                      '        r = 0xFFC00000\n'
+                                      '    end\n'
+                                      'end\n'
+                                      'e = fexc(fmul(32, a, b, rm))\n'
+                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) '
+                                      '<< 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)\n'
+                                      'd = (d & 0xFFFFFFFF00000000) | (r & 0xFFFFFFFF)',
+                             'props': ['@property extra_mulss concrete-x64',
+                                       '@given rax, rcx',
+                                       '@when movq xmm1, rax',
+                                       '@when movq xmm2, rcx',
+                                       '@when mulss xmm1, xmm2',
+                                       '@when movq rax, xmm1',
+                                       '@ensure fp_canon(32, rax) == fp_mul(32, 0, old(rax), old(rcx)) | (old(rax) & '
+                                       '0xffffffff00000000)'],
+                             'says': []},
+ ('neg', 'd:reg'): {'cost': '@cost 1',
+                    'means': '\n'
+                             'a = d\n'
+                             'r = -a\n'
+                             'cf = a != 0\n'
+                             'of = a == 0x8000000000000000\n'
+                             'af = lshr(a ^ r, 4) & 1\n'
+                             'sf = lshr(r, 63) & 1\n'
+                             'zf = r == 0\n'
+                             'pf = (cpop(r & 255) & 1) == 0\n'
+                             'd = r',
+                    'props': ['@property negate', '@given rdi', '@when neg rdi', '@ensure rdi == -old(rdi)'],
+                    'says': []},
+ ('nop', ''): {'cost': '@cost 1',
+               'means': 'pc = pc.next',
+               'props': ['@property control_nop', '@given rax', '@encoding 90', '@when nop', '@ensure rax == old(rax)'],
+               'says': []},
+ ('not', 'd:reg'): {'cost': '@cost 1',
+                    'means': 'd = ~d',
+                    'props': ['@property complement', '@given rdi', '@when not rdi', '@ensure rdi == old(rdi) ^ -1'],
+                    'says': []},
+ ('orpd', 'd:xmm, s:xmm'): {'cost': '@cost 1',
+                            'means': '\nd = d | s\nxmmh[idx(d)] = xmmh[idx(d)] | xmmh[idx(s)]',
+                            'props': ['@property orpd_bits',
+                                      '@given r8, r9',
+                                      '@when movq xmm15, r8',
+                                      '@when movq xmm1, r9',
+                                      '@when orpd xmm15, xmm1',
+                                      '@when movq r8, xmm15',
+                                      '@ensure r8 == old(r8) | old(r9)',
+                                      '@ensure r9 == old(r9)'],
+                            'says': []},
+ ('popcnt', 'd:reg, s:reg'): {'cost': '@cost 3',
+                              'means': '\nzf = s == 0\ncf = 0\nof = 0\nsf = 0\naf = 0\npf = 0\nd = cpop(s)',
+                              'props': ['@property popcnt_word',
+                                        '@given rdi, rsi',
+                                        '@when popcnt rdi, rsi',
+                                        '@ensure rdi == popcount(old(rsi))',
+                                        '@ensure rsi == old(rsi)'],
+                              'says': []},
+ ('ret', ''): {'cost': '@cost 5',
+               'means': '\nn = load(8, rsp)\nrsp = rsp + 8\npc = n',
+               'props': ['@property encoding_ret bytes', '@when ret', '@ensure size == 1', '@ensure little == 0xc3'],
+               'says': []},
+ ('rol', 'd:reg, n'): {'cost': '@cost 1',
+                       'means': '\n'
+                                'c = n & 63\n'
+                                'if c != 0\n'
+                                '    r = (d << c) | lshr(d, 64 - c)\n'
+                                '    cf = r & 1\n'
+                                '    if c == 1\n'
+                                '        of = lshr(r, 63) ^ cf\n'
+                                '    else\n'
+                                '        of = undefined\n'
+                                '    end\n'
+                                '    d = r\n'
+                                'end',
+                       'props': ['@property rol_word',
+                                 '@given rdi',
+                                 '@when rol rdi, 63',
+                                 '@ensure rdi == (old(rdi) >> 1) | (old(rdi) << 63)'],
+                       'says': []},
+ ('ror', 'd:reg, n'): {'cost': '@cost 1',
+                       'means': '\n'
+                                'c = n & 63\n'
+                                'if c != 0\n'
+                                '    r = lshr(d, c) | (d << (64 - c))\n'
+                                '    cf = lshr(r, 63)\n'
+                                '    if c == 1\n'
+                                '        of = (lshr(r, 63) ^ lshr(r, 62)) & 1\n'
+                                '    else\n'
+                                '        of = undefined\n'
+                                '    end\n'
+                                '    d = r\n'
+                                'end',
+                       'props': ['@property ror_word',
+                                 '@given rdi',
+                                 '@when ror rdi, 1',
+                                 '@ensure rdi == (old(rdi) >> 1) | (old(rdi) << 63)'],
+                       'says': []},
+ ('seta', 'd:reg8'): {'cost': '@cost 1',
+                      'means': '\nif (cf | zf) == 0\n    d = 1\nelse\n    d = 0\nend',
+                      'props': ['@property seta_byte',
+                                '@given rdi, rsi',
+                                '@when cmp rdi, rsi',
+                                '@when seta dil',
+                                '@ensure rdi == (old(rdi) & -256) | sltu(old(rsi), old(rdi))',
+                                '@ensure rsi == old(rsi)'],
+                      'says': []},
+ ('setae', 'd:reg8'): {'cost': '@cost 1',
+                       'means': '\nif cf == 0\n    d = 1\nelse\n    d = 0\nend',
+                       'props': ['@property setae_byte',
+                                 '@given rdi, rsi',
+                                 '@when cmp rdi, rsi',
+                                 '@when setae dil',
+                                 '@ensure rdi == (old(rdi) & -256) | (1 - sltu(old(rdi), old(rsi)))',
+                                 '@ensure rsi == old(rsi)'],
+                       'says': []},
+ ('setb', 'd:reg8'): {'cost': '@cost 1',
+                      'means': '\nif cf\n    d = 1\nelse\n    d = 0\nend',
+                      'props': ['@property setb_byte',
+                                '@given rdi, rsi',
+                                '@when cmp rdi, rsi',
+                                '@when setb dil',
+                                '@ensure rdi == (old(rdi) & -256) | sltu(old(rdi), old(rsi))',
+                                '@ensure rsi == old(rsi)'],
+                      'says': []},
+ ('setbe', 'd:reg8'): {'cost': '@cost 1',
+                       'means': '\nif (cf | zf) != 0\n    d = 1\nelse\n    d = 0\nend',
+                       'props': ['@property setbe_byte',
+                                 '@given rdi, rsi',
+                                 '@when cmp rdi, rsi',
+                                 '@when setbe dil',
+                                 '@ensure rdi == (old(rdi) & -256) | (1 - sltu(old(rsi), old(rdi)))',
+                                 '@ensure rsi == old(rsi)'],
+                       'says': []},
+ ('sete', 'd:reg8'): {'cost': '@cost 1',
+                      'means': '\nif zf\n    d = 1\nelse\n    d = 0\nend',
+                      'props': ['@property sete_byte',
+                                '@given rdi, rsi',
+                                '@when cmp rdi, rsi',
+                                '@when sete dil',
+                                '@ensure rdi == (old(rdi) & -256) | (1 - sltu(old(rdi), old(rsi)) - sltu(old(rsi), '
+                                'old(rdi)))',
+                                '@ensure rsi == old(rsi)'],
+                      'says': []},
+ ('setg', 'd:reg8'): {'cost': '@cost 1',
+                      'means': '\nif (zf == 0) & (sf == of)\n    d = 1\nelse\n    d = 0\nend',
+                      'props': ['@property setg_byte',
+                                '@given rdi, rsi',
+                                '@when cmp rdi, rsi',
+                                '@when setg dil',
+                                '@ensure rdi == (old(rdi) & -256) | slt(old(rsi), old(rdi))',
+                                '@ensure rsi == old(rsi)'],
+                      'says': []},
+ ('setge', 'd:reg8'): {'cost': '@cost 1',
+                       'means': '\nif sf == of\n    d = 1\nelse\n    d = 0\nend',
+                       'props': ['@property setge_byte',
+                                 '@given rdi, rsi',
+                                 '@when cmp rdi, rsi',
+                                 '@when setge dil',
+                                 '@ensure rdi == (old(rdi) & -256) | (1 - slt(old(rdi), old(rsi)))',
+                                 '@ensure rsi == old(rsi)'],
+                       'says': []},
+ ('setl', 'd:reg8'): {'cost': '@cost 1',
+                      'means': '\nif sf != of\n    d = 1\nelse\n    d = 0\nend',
+                      'props': ['@property setl_byte',
+                                '@given rdi, rsi',
+                                '@when cmp rdi, rsi',
+                                '@when setl dil',
+                                '@ensure rdi == (old(rdi) & -256) | slt(old(rdi), old(rsi))',
+                                '@ensure rsi == old(rsi)'],
+                      'says': []},
+ ('setle', 'd:reg8'): {'cost': '@cost 1',
+                       'means': '\nif (zf != 0) | (sf != of)\n    d = 1\nelse\n    d = 0\nend',
+                       'props': ['@property setle_byte',
+                                 '@given rdi, rsi',
+                                 '@when cmp rdi, rsi',
+                                 '@when setle dil',
+                                 '@ensure rdi == (old(rdi) & -256) | (1 - slt(old(rsi), old(rdi)))',
+                                 '@ensure rsi == old(rsi)'],
+                       'says': []},
+ ('setne', 'd:reg8'): {'cost': '@cost 1',
+                       'means': '\nif zf == 0\n    d = 1\nelse\n    d = 0\nend',
+                       'props': ['@property setne_byte',
+                                 '@given rdi, rsi',
+                                 '@when cmp rdi, rsi',
+                                 '@when setne dil',
+                                 '@ensure rdi == (old(rdi) & -256) | (1 - (1 - sltu(old(rdi), old(rsi)) - '
+                                 'sltu(old(rsi), old(rdi))))',
+                                 '@ensure rsi == old(rsi)'],
+                       'says': []},
+ ('sfence', ''): {'cost': '@cost 2',
+                  'means': 'pc = pc.next',
+                  'props': ['@property control_sfence',
+                            '@given rax',
+                            '@encoding 0faef8',
+                            '@when sfence',
+                            '@ensure rax == old(rax)'],
+                  'says': []},
+ ('sqrtsd', 'd:xmm, s:xmm'): {'cost': '@cost 15',
+                              'means': '\n'
+                                       'rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15\n'
+                                       'if fisnan(64, s)\n'
+                                       '    r = s | 0x8000000000000\n'
+                                       'else\n'
+                                       '    r = fsqrt(64, s, rm)\n'
+                                       '    if fisnan(64, r)\n'
+                                       '        r = 0xFFF8000000000000\n'
+                                       '    end\n'
+                                       'end\n'
+                                       'e = fexc(fsqrt(64, s, rm))\n'
+                                       'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) '
+                                       '<< 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)\n'
+                                       'd = r',
+                              'props': ['@property extra_sqrtsd concrete-x64',
+                                        '@given rax, rcx',
+                                        '@when movq xmm1, rax',
+                                        '@when movq xmm2, rcx',
+                                        '@when sqrtsd xmm1, xmm1',
+                                        '@when movq rax, xmm1',
+                                        '@ensure fp_canon(64, rax) == fp_sqrt(64, 0, old(rax))'],
+                              'says': []},
+ ('sqrtss', 'd:xmm, s:xmm'): {'cost': '@cost 10',
+                              'means': '\n'
+                                       'rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15\n'
+                                       'a = d & 0xFFFFFFFF\n'
+                                       'b = s & 0xFFFFFFFF\n'
+                                       'if fisnan(32, b)\n'
+                                       '    r = b | 0x400000\n'
+                                       'else\n'
+                                       '    r = fsqrt(32, b, rm)\n'
+                                       '    if fisnan(32, r)\n'
+                                       '        r = 0xFFC00000\n'
+                                       '    end\n'
+                                       'end\n'
+                                       'e = fexc(fsqrt(32, b, rm))\n'
+                                       'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) '
+                                       '<< 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)\n'
+                                       'd = (d & 0xFFFFFFFF00000000) | (r & 0xFFFFFFFF)',
+                              'props': ['@property extra_sqrtss concrete-x64',
+                                        '@given rax, rcx',
+                                        '@when movq xmm1, rax',
+                                        '@when movq xmm2, rcx',
+                                        '@when sqrtss xmm1, xmm1',
+                                        '@when movq rax, xmm1',
+                                        '@ensure fp_canon(32, rax) == fp_sqrt(32, 0, old(rax)) | (old(rax) & '
+                                        '0xffffffff00000000)'],
+                              'says': []},
+ ('subpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
+                             'means': '\n'
+                                      'rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15\n'
+                                      'ah = xmmh[idx(d)]\n'
+                                      'bh = xmmh[idx(s)]\n'
+                                      'if fisnan(64, d) | fisnan(64, s)\n'
+                                      '    if fisnan(64, d)\n'
+                                      '        r = d | 0x8000000000000\n'
+                                      '    else\n'
+                                      '        r = s | 0x8000000000000\n'
+                                      '    end\n'
+                                      'else\n'
+                                      '    r = fsub(64, d, s, rm)\n'
+                                      '    if fisnan(64, r)\n'
+                                      '        r = 0xFFF8000000000000\n'
+                                      '    end\n'
+                                      'end\n'
+                                      'e = fexc(fsub(64, d, s, rm))\n'
+                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) '
+                                      '<< 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)\n'
+                                      'if fisnan(64, ah) | fisnan(64, bh)\n'
+                                      '    if fisnan(64, ah)\n'
+                                      '        rh = ah | 0x8000000000000\n'
+                                      '    else\n'
+                                      '        rh = bh | 0x8000000000000\n'
+                                      '    end\n'
+                                      'else\n'
+                                      '    rh = fsub(64, ah, bh, rm)\n'
+                                      '    if fisnan(64, rh)\n'
+                                      '        rh = 0xFFF8000000000000\n'
+                                      '    end\n'
+                                      'end\n'
+                                      'eh = fexc(fsub(64, ah, bh, rm))\n'
+                                      'mxcsr = mxcsr | (lshr(eh, 4) & 1) | ((lshr(eh, 3) & 1) << 2) | ((lshr(eh, 2) & '
+                                      '1) << 3) | ((lshr(eh, 1) & 1) << 4) | ((eh & 1) << 5)\n'
+                                      'd = r\n'
+                                      'xmmh[idx(d)] = rh',
+                             'props': ['@property extra_subpd concrete-x64',
+                                       '@given rax, rcx',
+                                       '@memory rdx pair',
+                                       '@when movq xmm1, rax',
+                                       '@when movq xmm2, rcx',
+                                       '@when lea r10, [rdx + 8]',
+                                       '@when movhps xmm1, [rdx]',
+                                       '@when movhps xmm2, [r10]',
+                                       '@when subpd xmm1, xmm2',
+                                       '@when movq rax, xmm1',
+                                       '@when movhps [rdx], xmm1',
+                                       '@ensure fp_canon(64, mem1) == fp_sub(64, 0, old(mem1), old(mem2))',
+                                       '@ensure fp_canon(64, rax) == fp_sub(64, 0, old(rax), old(rcx))'],
+                             'says': []},
+ ('subsd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
+                             'means': '\n'
+                                      'rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15\n'
+                                      'if fisnan(64, d) | fisnan(64, s)\n'
+                                      '    if fisnan(64, d)\n'
+                                      '        r = d | 0x8000000000000\n'
+                                      '    else\n'
+                                      '        r = s | 0x8000000000000\n'
+                                      '    end\n'
+                                      'else\n'
+                                      '    r = fsub(64, d, s, rm)\n'
+                                      '    if fisnan(64, r)\n'
+                                      '        r = 0xFFF8000000000000\n'
+                                      '    end\n'
+                                      'end\n'
+                                      'e = fexc(fsub(64, d, s, rm))\n'
+                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) '
+                                      '<< 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)\n'
+                                      'd = r',
+                             'props': ['@property extra_subsd concrete-x64',
+                                       '@given rax, rcx',
+                                       '@when movq xmm1, rax',
+                                       '@when movq xmm2, rcx',
+                                       '@when subsd xmm1, xmm2',
+                                       '@when movq rax, xmm1',
+                                       '@ensure fp_canon(64, rax) == fp_sub(64, 0, old(rax), old(rcx))'],
+                             'says': []},
+ ('subss', 'd:xmm, s:xmm'): {'cost': '@cost 4',
+                             'means': '\n'
+                                      'rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15\n'
+                                      'a = d & 0xFFFFFFFF\n'
+                                      'b = s & 0xFFFFFFFF\n'
+                                      'if fisnan(32, a) | fisnan(32, b)\n'
+                                      '    if fisnan(32, a)\n'
+                                      '        r = a | 0x400000\n'
+                                      '    else\n'
+                                      '        r = b | 0x400000\n'
+                                      '    end\n'
+                                      'else\n'
+                                      '    r = fsub(32, a, b, rm)\n'
+                                      '    if fisnan(32, r)\n'
+                                      '        r = 0xFFC00000\n'
+                                      '    end\n'
+                                      'end\n'
+                                      'e = fexc(fsub(32, a, b, rm))\n'
+                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) '
+                                      '<< 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)\n'
+                                      'd = (d & 0xFFFFFFFF00000000) | (r & 0xFFFFFFFF)',
+                             'props': ['@property extra_subss concrete-x64',
+                                       '@given rax, rcx',
+                                       '@when movq xmm1, rax',
+                                       '@when movq xmm2, rcx',
+                                       '@when subss xmm1, xmm2',
+                                       '@when movq rax, xmm1',
+                                       '@ensure fp_canon(32, rax) == fp_sub(32, 0, old(rax), old(rcx)) | (old(rax) & '
+                                       '0xffffffff00000000)'],
+                             'says': []},
+ ('syscall', ''): {'cost': None,
+                   'means': 'trap "syscall"',
+                   'props': ['@property encoding_syscall bytes',
+                             '@when syscall',
+                             '@ensure size == 2',
+                             '@ensure little == 0x050f'],
+                   'says': []},
+ ('ucomisd', 'd:xmm, s:xmm'): {'cost': '@cost 2',
+                               'means': '\n'
+                                        'a = d\n'
+                                        'b = s\n'
+                                        'if fisnan(64, a) | fisnan(64, b)\n'
+                                        '    zf = 1\n'
+                                        '    pf = 1\n'
+                                        '    cf = 1\n'
+                                        'else\n'
+                                        '    zf = feq(64, a, b)\n'
+                                        '    pf = 0\n'
+                                        '    cf = flt(64, a, b)\n'
+                                        'end\n'
+                                        'of = 0\n'
+                                        'sf = 0\n'
+                                        'af = 0\n'
+                                        'e = fexc(feq(64, a, b))\n'
+                                        'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & '
+                                        '1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)',
+                               'props': ['@property extra_ucomisd concrete-x64',
+                                         '@given rax, rcx, rdx',
+                                         '@when movq xmm1, rax',
+                                         '@when movq xmm2, rcx',
+                                         '@when ucomisd xmm1, xmm2',
+                                         '@when setp dl',
+                                         '@ensure rdx == (old(rdx) & -256) | fp_unordered(64, 0, old(rax), old(rcx))'],
+                               'says': []},
+ ('ucomiss', 'd:xmm, s:xmm'): {'cost': '@cost 2',
+                               'means': '\n'
+                                        'a = d & 0xFFFFFFFF\n'
+                                        'b = s & 0xFFFFFFFF\n'
+                                        'if fisnan(32, a) | fisnan(32, b)\n'
+                                        '    zf = 1\n'
+                                        '    pf = 1\n'
+                                        '    cf = 1\n'
+                                        'else\n'
+                                        '    zf = feq(32, a, b)\n'
+                                        '    pf = 0\n'
+                                        '    cf = flt(32, a, b)\n'
+                                        'end\n'
+                                        'of = 0\n'
+                                        'sf = 0\n'
+                                        'af = 0\n'
+                                        'e = fexc(feq(32, a, b))\n'
+                                        'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & '
+                                        '1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)',
+                               'props': ['@property extra_ucomiss concrete-x64',
+                                         '@given rax, rcx, rdx',
+                                         '@when movq xmm1, rax',
+                                         '@when movq xmm2, rcx',
+                                         '@when ucomiss xmm1, xmm2',
+                                         '@when setp dl',
+                                         '@ensure rdx == (old(rdx) & -256) | fp_unordered(32, 0, old(rax), old(rcx))'],
+                               'says': []},
+ ('ud2', ''): {'cost': None,
+               'means': 'trap "illegal"',
+               'props': ['@property control_ud2', '@given rax', '@encoding 0f0b', '@when ud2', '@trap illegal'],
+               'says': []},
+ ('xorpd', 'd:xmm, s:xmm'): {'cost': '@cost 1',
+                             'means': '\nd = d ^ s\nxmmh[idx(d)] = xmmh[idx(d)] ^ xmmh[idx(s)]',
+                             'props': ['@property xorpd_bits',
+                                       '@given r8, r9',
+                                       '@when movq xmm15, r8',
+                                       '@when movq xmm1, r9',
+                                       '@when xorpd xmm15, xmm1',
+                                       '@when movq r8, xmm15',
+                                       '@ensure r8 == old(r8) ^ old(r9)',
+                                       '@ensure r9 == old(r9)'],
+                             'says': []}}

@@ -316,11 +316,13 @@ def wasm_float(op):
 
 
 def attach(text, arch):
+    raw_lines = text.splitlines(keepends=True)
     out = []
-    for line in text.splitlines(keepends=True):
+    for idx, line in enumerate(raw_lines):
         m = re.match(r'^rule ([\w.]+) (.+)', line)
         meaning = []
-        if m:
+        has_means = idx + 1 < len(raw_lines) and raw_lines[idx + 1].startswith('means')
+        if m and not has_means:
             op = m[1]
             types = [arg.split(':')[-1] for arg in m[2].split(' =>')[0].split(', ')]
             if arch == 'a64':

@@ -8211,6 +8211,1572 @@ rule vfnmsub231sd o0:xmm, o1:xmm, o2:xmm => x.vex 2, 1, 0, 1, 0xBF, o0, o1, o2
 @cost 4
 rule vfnmsub231ss o0:xmm, o1:xmm, o2:xmm => x.vex 2, 0, 0, 1, 0xBF, o0, o1, o2
 
+; ---- Core 64-bit Base, CMOVcc, SETcc, Jcc & SSE2 (Intel XED) ----
+
+@from "Intel SDM Vol 2A–2B (ROL, Intel XED BASE)"
+@property rol_word
+@given rdi
+@when rol rdi, 63
+@ensure rdi == (old(rdi) >> 1) | (old(rdi) << 63)
+@cost 1
+rule rol d:reg, n
+    x.require_imm n
+    x.require_imm n
+    x.leg.i8 0, 1, 0, 0xC1, 0, d, n
+end
+means
+    c = n & 63
+    if c != 0
+        r = (d << c) | lshr(d, 64 - c)
+        cf = r & 1
+        if c == 1
+            of = lshr(r, 63) ^ cf
+        else
+            of = undefined
+        end
+        d = r
+    end
+end
+@from "Intel SDM Vol 2A–2B (ROR, Intel XED BASE)"
+@property ror_word
+@given rdi
+@when ror rdi, 1
+@ensure rdi == (old(rdi) >> 1) | (old(rdi) << 63)
+@cost 1
+rule ror d:reg, n
+    x.require_imm n
+    x.require_imm n
+    x.leg.i8 0, 1, 0, 0xC1, 1, d, n
+end
+means
+    c = n & 63
+    if c != 0
+        r = lshr(d, c) | (d << (64 - c))
+        cf = lshr(r, 63)
+        if c == 1
+            of = (lshr(r, 63) ^ lshr(r, 62)) & 1
+        else
+            of = undefined
+        end
+        d = r
+    end
+end
+@from "Intel SDM Vol 2A–2B (NOT, Intel XED BASE)"
+@property complement
+@given rdi
+@when not rdi
+@ensure rdi == old(rdi) ^ -1
+@cost 1
+rule not d:reg => x.leg 0, 1, 0, 0xF7, 2, d
+means d = ~d
+@from "Intel SDM Vol 2A–2B (NEG, Intel XED BASE)"
+@property negate
+@given rdi
+@when neg rdi
+@ensure rdi == -old(rdi)
+@cost 1
+rule neg d:reg => x.leg 0, 1, 0, 0xF7, 3, d
+means
+    a = d
+    r = -a
+    cf = a != 0
+    of = a == 0x8000000000000000
+    af = lshr(a ^ r, 4) & 1
+    sf = lshr(r, 63) & 1
+    zf = r == 0
+    pf = (cpop(r & 255) & 1) == 0
+    d = r
+end
+@says "unsigned divide RDX:RAX by s -> quotient RAX, remainder RDX"
+@from "Intel SDM Vol 2A–2B (DIV, Intel XED BASE)"
+@clobbers rax, rdx
+@property divide
+@given rax, rdx, rsi
+@assume rsi != 0
+@when xor rdx, rdx
+@when div rsi
+@ensure rax == udiv(old(rax), old(rsi))
+@ensure rdx == urem(old(rax), old(rsi))
+@ensure rsi == old(rsi)
+@property zero_trap
+@given rax, rdx, rsi
+@assume rsi == 0
+@when div rsi
+@trap divide
+@cost 20 uops=32
+rule div s:reg => x.leg 0, 1, 0, 0xF7, 6, s
+means
+    if (s == 0) | !ult(rdx, s)
+        trap "divide"
+    end
+    q = udiv128(rdx, rax, s)
+    m = urem128(rdx, rax, s)
+    cf = undefined
+    of = undefined
+    sf = undefined
+    zf = undefined
+    af = undefined
+    pf = undefined
+    rax = q
+    rdx = m
+end
+@from "Intel SDM Vol 2A–2B (SFENCE, Intel XED SSE)"
+@property control_sfence
+@given rax
+@encoding 0faef8
+@when sfence
+@ensure rax == old(rax)
+@cost 2
+rule sfence => emit 1, 0x0F, 0xAE, 0xF8
+means pc = pc.next
+@from "Intel SDM Vol 2A–2B (LFENCE, Intel XED SSE2)"
+@property control_lfence
+@given rax
+@encoding 0faee8
+@when lfence
+@ensure rax == old(rax)
+@cost 2
+rule lfence => emit 1, 0x0F, 0xAE, 0xE8
+means pc = pc.next
+@from "Intel SDM Vol 2A–2B (MFENCE, Intel XED SSE2)"
+@property control_mfence
+@given rax
+@encoding 0faef0
+@when mfence
+@ensure rax == old(rax)
+@cost 3
+rule mfence => emit 1, 0x0F, 0xAE, 0xF0
+means pc = pc.next
+@from "Intel SDM Vol 2A–2B (JO, Intel XED BASE)"
+@property branch_jo
+@given rax, rcx
+@exit taken
+@when cmp rax, rcx
+@when jo taken
+@ensure taken == (((old(rax) ^ old(rcx)) & (old(rax) ^ (old(rax) - old(rcx)))) >> 63)
+@cost 1
+rule jo t
+    x.require_imm t
+    x.require_imm t
+    x.jcc 0, t
+end
+means
+    if of
+        pc = t
+    end
+end
+@from "Intel SDM Vol 2A–2B (JNO, Intel XED BASE)"
+@property branch_jno
+@given rax, rcx
+@exit taken
+@when cmp rax, rcx
+@when jno taken
+@ensure taken == (((old(rax) ^ old(rcx)) & (old(rax) ^ (old(rax) - old(rcx)))) >> 63) ^ 1
+@cost 1
+rule jno t
+    x.require_imm t
+    x.require_imm t
+    x.jcc 1, t
+end
+means
+    if of == 0
+        pc = t
+    end
+end
+@from "Intel SDM Vol 2A–2B (JB, Intel XED BASE)"
+@property branch_jb
+@given rax, rcx
+@exit taken
+@when cmp rax, rcx
+@when jb taken
+@ensure taken == sltu(old(rax), old(rcx))
+@cost 1
+rule jb t
+    x.require_imm t
+    x.require_imm t
+    x.jcc 2, t
+end
+means
+    if cf
+        pc = t
+    end
+end
+@from "Intel SDM Vol 2A–2B (JAE, Intel XED BASE)"
+@property branch_jae
+@given rax, rcx
+@exit taken
+@when cmp rax, rcx
+@when jae taken
+@ensure taken == sltu(old(rax), old(rcx)) ^ 1
+@cost 1
+rule jae t
+    x.require_imm t
+    x.require_imm t
+    x.jcc 3, t
+end
+means
+    if cf == 0
+        pc = t
+    end
+end
+@from "Intel SDM Vol 2A–2B (JE, Intel XED BASE)"
+@property branch_je
+@given rax, rcx
+@exit taken
+@when cmp rax, rcx
+@when je taken
+@ensure taken == select((old(rax) - old(rcx)), 0, 1)
+@cost 1
+rule je t
+    x.require_imm t
+    x.require_imm t
+    x.jcc 4, t
+end
+means
+    if zf
+        pc = t
+    end
+end
+@from "Intel SDM Vol 2A–2B (JNE, Intel XED BASE)"
+@property branch_jne
+@given rax, rcx
+@exit taken
+@when cmp rax, rcx
+@when jne taken
+@ensure taken == select((old(rax) - old(rcx)), 0, 1) ^ 1
+@cost 1
+rule jne t
+    x.require_imm t
+    x.require_imm t
+    x.jcc 5, t
+end
+means
+    if zf == 0
+        pc = t
+    end
+end
+@from "Intel SDM Vol 2A–2B (JBE, Intel XED BASE)"
+@property branch_jbe
+@given rax, rcx
+@exit taken
+@when cmp rax, rcx
+@when jbe taken
+@ensure taken == (1 ^ sltu(old(rcx), old(rax)))
+@cost 1
+rule jbe t
+    x.require_imm t
+    x.require_imm t
+    x.jcc 6, t
+end
+means
+    if (cf | zf) != 0
+        pc = t
+    end
+end
+@from "Intel SDM Vol 2A–2B (JA, Intel XED BASE)"
+@property branch_ja
+@given rax, rcx
+@exit taken
+@when cmp rax, rcx
+@when ja taken
+@ensure taken == (1 ^ sltu(old(rcx), old(rax))) ^ 1
+@cost 1
+rule ja t
+    x.require_imm t
+    x.require_imm t
+    x.jcc 7, t
+end
+means
+    if (cf | zf) == 0
+        pc = t
+    end
+end
+@from "Intel SDM Vol 2A–2B (JS, Intel XED BASE)"
+@property branch_js
+@given rax, rcx
+@exit taken
+@when cmp rax, rcx
+@when js taken
+@ensure taken == ((old(rax) - old(rcx)) >> 63)
+@cost 1
+rule js t
+    x.require_imm t
+    x.require_imm t
+    x.jcc 8, t
+end
+means
+    if sf
+        pc = t
+    end
+end
+@from "Intel SDM Vol 2A–2B (JNS, Intel XED BASE)"
+@property branch_jns
+@given rax, rcx
+@exit taken
+@when cmp rax, rcx
+@when jns taken
+@ensure taken == ((old(rax) - old(rcx)) >> 63) ^ 1
+@cost 1
+rule jns t
+    x.require_imm t
+    x.require_imm t
+    x.jcc 9, t
+end
+means
+    if sf == 0
+        pc = t
+    end
+end
+@from "Intel SDM Vol 2A–2B (JP, Intel XED BASE)"
+@property branch_jp
+@given rax, rcx
+@exit taken
+@when cmp rax, rcx
+@when jp taken
+@ensure taken == (1 ^ (popcount((old(rax) - old(rcx)) & 255) & 1))
+@cost 1
+rule jp t
+    x.require_imm t
+    x.require_imm t
+    x.jcc 10, t
+end
+means
+    if pf
+        pc = t
+    end
+end
+@from "Intel SDM Vol 2A–2B (JNP, Intel XED BASE)"
+@property branch_jnp
+@given rax, rcx
+@exit taken
+@when cmp rax, rcx
+@when jnp taken
+@ensure taken == (1 ^ (popcount((old(rax) - old(rcx)) & 255) & 1)) ^ 1
+@cost 1
+rule jnp t
+    x.require_imm t
+    x.require_imm t
+    x.jcc 11, t
+end
+means
+    if pf == 0
+        pc = t
+    end
+end
+@from "Intel SDM Vol 2A–2B (JL, Intel XED BASE)"
+@property branch_jl
+@given rax, rcx
+@exit taken
+@when cmp rax, rcx
+@when jl taken
+@ensure taken == slt(old(rax), old(rcx))
+@cost 1
+rule jl t
+    x.require_imm t
+    x.require_imm t
+    x.jcc 12, t
+end
+means
+    if sf != of
+        pc = t
+    end
+end
+@from "Intel SDM Vol 2A–2B (JGE, Intel XED BASE)"
+@property branch_jge
+@given rax, rcx
+@exit taken
+@when cmp rax, rcx
+@when jge taken
+@ensure taken == slt(old(rax), old(rcx)) ^ 1
+@cost 1
+rule jge t
+    x.require_imm t
+    x.require_imm t
+    x.jcc 13, t
+end
+means
+    if sf == of
+        pc = t
+    end
+end
+@from "Intel SDM Vol 2A–2B (JLE, Intel XED BASE)"
+@property branch_jle
+@given rax, rcx
+@exit taken
+@when cmp rax, rcx
+@when jle taken
+@ensure taken == (1 ^ slt(old(rcx), old(rax)))
+@cost 1
+rule jle t
+    x.require_imm t
+    x.require_imm t
+    x.jcc 14, t
+end
+means
+    if (zf != 0) | (sf != of)
+        pc = t
+    end
+end
+@from "Intel SDM Vol 2A–2B (JG, Intel XED BASE)"
+@property branch_jg
+@given rax, rcx
+@exit taken
+@when cmp rax, rcx
+@when jg taken
+@ensure taken == (1 ^ slt(old(rcx), old(rax))) ^ 1
+@cost 1
+rule jg t
+    x.require_imm t
+    x.require_imm t
+    x.jcc 15, t
+end
+means
+    if (zf == 0) & (sf == of)
+        pc = t
+    end
+end
+@from "Intel SDM Vol 2A–2B (NOP, Intel XED BASE)"
+@property control_nop
+@given rax
+@encoding 90
+@when nop
+@ensure rax == old(rax)
+@cost 1
+rule nop => emit 1, 0x90
+means pc = pc.next
+@from "Intel SDM Vol 2A–2B (CQO, Intel XED LONGMODE)"
+@property extra_cqo
+@given rax, rdx
+@when cqo
+@ensure rdx == asr(old(rax), 63)
+@cost 1
+rule cqo => emit 1, 0x48, 0x99
+means rdx = rax >> 63
+@from "Intel SDM Vol 2A–2B (CDQ, Intel XED BASE)"
+@property extra_cdq
+@given rax, rdx
+@when cdq
+@ensure rdx == asr(old(rax) << 32, 63) & 0xffffffff
+@cost 1
+rule cdq => emit 1, 0x99
+means edx = sext(32, eax) >> 63
+@from "Intel SDM Vol 2A–2B (RET, Intel XED BASE)"
+@property encoding_ret bytes
+@when ret
+@ensure size == 1
+@ensure little == 0xc3
+@cost 5
+rule ret => emit 1, 0xC3
+means
+    n = load(8, rsp)
+    rsp = rsp + 8
+    pc = n
+end
+@from "Intel SDM Vol 2A–2B (SYSCALL, Intel XED LONGMODE)"
+@property encoding_syscall bytes
+@when syscall
+@ensure size == 2
+@ensure little == 0x050f
+rule syscall => emit 1, 0x0F, 0x05
+means trap "syscall"
+@from "Intel SDM Vol 2A–2B (CMOVB, Intel XED BASE)"
+@property cmovb_select
+@given rdi, rsi
+@when cmp rdi, rsi
+@when cmovb rdi, rsi
+@ensure rdi == select(sltu(old(rdi), old(rsi)), old(rsi), old(rdi))
+@ensure rsi == old(rsi)
+@cost 1
+rule cmovb d:reg, s:reg => x.leg 1, 1, 0, 0x42, d, s
+means
+    if cf
+        d = s
+    end
+end
+@from "Intel SDM Vol 2A–2B (CMOVAE, Intel XED BASE)"
+@property cmovae_select
+@given rdi, rsi
+@when cmp rdi, rsi
+@when cmovae rdi, rsi
+@ensure rdi == select((1 - sltu(old(rdi), old(rsi))), old(rsi), old(rdi))
+@ensure rsi == old(rsi)
+@cost 1
+rule cmovae d:reg, s:reg => x.leg 1, 1, 0, 0x43, d, s
+means
+    if cf == 0
+        d = s
+    end
+end
+@from "Intel SDM Vol 2A–2B (CMOVE, Intel XED BASE)"
+@property cmove_select
+@given rdi, rsi
+@when cmp rdi, rsi
+@when cmove rdi, rsi
+@ensure rdi == select((1 - sltu(old(rdi), old(rsi)) - sltu(old(rsi), old(rdi))), old(rsi), old(rdi))
+@ensure rsi == old(rsi)
+@cost 1
+rule cmove d:reg, s:reg => x.leg 1, 1, 0, 0x44, d, s
+means
+    if zf
+        d = s
+    end
+end
+@from "Intel SDM Vol 2A–2B (CMOVNE, Intel XED BASE)"
+@property cmovne_select
+@given rdi, rsi
+@when cmp rdi, rsi
+@when cmovne rdi, rsi
+@ensure rdi == select((1 - (1 - sltu(old(rdi), old(rsi)) - sltu(old(rsi), old(rdi)))), old(rsi), old(rdi))
+@ensure rsi == old(rsi)
+@cost 1
+rule cmovne d:reg, s:reg => x.leg 1, 1, 0, 0x45, d, s
+means
+    if zf == 0
+        d = s
+    end
+end
+@from "Intel SDM Vol 2A–2B (CMOVBE, Intel XED BASE)"
+@property cmovbe_select
+@given rdi, rsi
+@when cmp rdi, rsi
+@when cmovbe rdi, rsi
+@ensure rdi == select((1 - sltu(old(rsi), old(rdi))), old(rsi), old(rdi))
+@ensure rsi == old(rsi)
+@cost 1
+rule cmovbe d:reg, s:reg => x.leg 1, 1, 0, 0x46, d, s
+means
+    if (cf | zf) != 0
+        d = s
+    end
+end
+@from "Intel SDM Vol 2A–2B (CMOVA, Intel XED BASE)"
+@property cmova_select
+@given rdi, rsi
+@when cmp rdi, rsi
+@when cmova rdi, rsi
+@ensure rdi == select(sltu(old(rsi), old(rdi)), old(rsi), old(rdi))
+@ensure rsi == old(rsi)
+@cost 1
+rule cmova d:reg, s:reg => x.leg 1, 1, 0, 0x47, d, s
+means
+    if (cf | zf) == 0
+        d = s
+    end
+end
+@from "Intel SDM Vol 2A–2B (SQRTSS, Intel XED SSE)"
+@property extra_sqrtss concrete-x64
+@given rax, rcx
+@when movq xmm1, rax
+@when movq xmm2, rcx
+@when sqrtss xmm1, xmm1
+@when movq rax, xmm1
+@ensure fp_canon(32, rax) == fp_sqrt(32, 0, old(rax)) | (old(rax) & 0xffffffff00000000)
+@cost 10
+rule sqrtss d:xmm, s:xmm => x.leg 1, 0, 2, 0x51, d, s
+means
+    rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
+    a = d & 0xFFFFFFFF
+    b = s & 0xFFFFFFFF
+    if fisnan(32, b)
+        r = b | 0x400000
+    else
+        r = fsqrt(32, b, rm)
+        if fisnan(32, r)
+            r = 0xFFC00000
+        end
+    end
+    e = fexc(fsqrt(32, b, rm))
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+    d = (d & 0xFFFFFFFF00000000) | (r & 0xFFFFFFFF)
+end
+@from "Intel SDM Vol 2A–2B (ANDPD, Intel XED SSE2)"
+@property andpd_bits
+@given r8, r9
+@when movq xmm15, r8
+@when movq xmm1, r9
+@when andpd xmm15, xmm1
+@when movq r8, xmm15
+@ensure r8 == old(r8) & old(r9)
+@ensure r9 == old(r9)
+@cost 1
+rule andpd d:xmm, s:xmm => x.leg 1, 0, 1, 0x54, d, s
+means
+    d = d & s
+    xmmh[idx(d)] = xmmh[idx(d)] & xmmh[idx(s)]
+end
+@from "Intel SDM Vol 2A–2B (ORPD, Intel XED SSE2)"
+@property orpd_bits
+@given r8, r9
+@when movq xmm15, r8
+@when movq xmm1, r9
+@when orpd xmm15, xmm1
+@when movq r8, xmm15
+@ensure r8 == old(r8) | old(r9)
+@ensure r9 == old(r9)
+@cost 1
+rule orpd d:xmm, s:xmm => x.leg 1, 0, 1, 0x56, d, s
+means
+    d = d | s
+    xmmh[idx(d)] = xmmh[idx(d)] | xmmh[idx(s)]
+end
+@from "Intel SDM Vol 2A–2B (XORPD, Intel XED SSE2)"
+@property xorpd_bits
+@given r8, r9
+@when movq xmm15, r8
+@when movq xmm1, r9
+@when xorpd xmm15, xmm1
+@when movq r8, xmm15
+@ensure r8 == old(r8) ^ old(r9)
+@ensure r9 == old(r9)
+@cost 1
+rule xorpd d:xmm, s:xmm => x.leg 1, 0, 1, 0x57, d, s
+means
+    d = d ^ s
+    xmmh[idx(d)] = xmmh[idx(d)] ^ xmmh[idx(s)]
+end
+@from "Intel SDM Vol 2A–2B (SQRTSD, Intel XED SSE2)"
+@property extra_sqrtsd concrete-x64
+@given rax, rcx
+@when movq xmm1, rax
+@when movq xmm2, rcx
+@when sqrtsd xmm1, xmm1
+@when movq rax, xmm1
+@ensure fp_canon(64, rax) == fp_sqrt(64, 0, old(rax))
+@cost 15
+rule sqrtsd d:xmm, s:xmm => x.leg 1, 0, 3, 0x51, d, s
+means
+    rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
+    if fisnan(64, s)
+        r = s | 0x8000000000000
+    else
+        r = fsqrt(64, s, rm)
+        if fisnan(64, r)
+            r = 0xFFF8000000000000
+        end
+    end
+    e = fexc(fsqrt(64, s, rm))
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+    d = r
+end
+@from "Intel SDM Vol 2A–2B (SETB, Intel XED BASE)"
+@property setb_byte
+@given rdi, rsi
+@when cmp rdi, rsi
+@when setb dil
+@ensure rdi == (old(rdi) & -256) | sltu(old(rdi), old(rsi))
+@ensure rsi == old(rsi)
+@cost 1
+rule setb d:reg8 => x.setcc 2, d
+means
+    if cf
+        d = 1
+    else
+        d = 0
+    end
+end
+@from "Intel SDM Vol 2A–2B (SETAE, Intel XED BASE)"
+@property setae_byte
+@given rdi, rsi
+@when cmp rdi, rsi
+@when setae dil
+@ensure rdi == (old(rdi) & -256) | (1 - sltu(old(rdi), old(rsi)))
+@ensure rsi == old(rsi)
+@cost 1
+rule setae d:reg8 => x.setcc 3, d
+means
+    if cf == 0
+        d = 1
+    else
+        d = 0
+    end
+end
+@from "Intel SDM Vol 2A–2B (SETE, Intel XED BASE)"
+@property sete_byte
+@given rdi, rsi
+@when cmp rdi, rsi
+@when sete dil
+@ensure rdi == (old(rdi) & -256) | (1 - sltu(old(rdi), old(rsi)) - sltu(old(rsi), old(rdi)))
+@ensure rsi == old(rsi)
+@cost 1
+rule sete d:reg8 => x.setcc 4, d
+means
+    if zf
+        d = 1
+    else
+        d = 0
+    end
+end
+@from "Intel SDM Vol 2A–2B (SETNE, Intel XED BASE)"
+@property setne_byte
+@given rdi, rsi
+@when cmp rdi, rsi
+@when setne dil
+@ensure rdi == (old(rdi) & -256) | (1 - (1 - sltu(old(rdi), old(rsi)) - sltu(old(rsi), old(rdi))))
+@ensure rsi == old(rsi)
+@cost 1
+rule setne d:reg8 => x.setcc 5, d
+means
+    if zf == 0
+        d = 1
+    else
+        d = 0
+    end
+end
+@from "Intel SDM Vol 2A–2B (SETBE, Intel XED BASE)"
+@property setbe_byte
+@given rdi, rsi
+@when cmp rdi, rsi
+@when setbe dil
+@ensure rdi == (old(rdi) & -256) | (1 - sltu(old(rsi), old(rdi)))
+@ensure rsi == old(rsi)
+@cost 1
+rule setbe d:reg8 => x.setcc 6, d
+means
+    if (cf | zf) != 0
+        d = 1
+    else
+        d = 0
+    end
+end
+@from "Intel SDM Vol 2A–2B (SETA, Intel XED BASE)"
+@property seta_byte
+@given rdi, rsi
+@when cmp rdi, rsi
+@when seta dil
+@ensure rdi == (old(rdi) & -256) | sltu(old(rsi), old(rdi))
+@ensure rsi == old(rsi)
+@cost 1
+rule seta d:reg8 => x.setcc 7, d
+means
+    if (cf | zf) == 0
+        d = 1
+    else
+        d = 0
+    end
+end
+@from "Intel SDM Vol 2A–2B (BT, Intel XED BASE)"
+@property extra_bt_64_reg
+@given rax, rcx, rdx
+@when bt rax, rcx
+@when setb dl
+@ensure rdx == (old(rdx) & -256) | ((old(rax) >> old(rcx)) & 1)
+@cost 1
+rule bt d:reg, s:reg => x.leg 1, 1, 0, 0xA3, s, d
+means
+    k = s & 63
+    cf = lshr(d, k) & 1
+    of = undefined
+    sf = undefined
+    af = undefined
+    pf = undefined
+end
+@from "Intel SDM Vol 2A–2B (BTR, Intel XED BASE)"
+@property btr_bit
+@given rdi, rsi
+@when btr rdi, rsi
+@ensure rdi == old(rdi) & ((1 << (old(rsi) & 63)) ^ -1)
+@ensure rsi == old(rsi)
+@cost 1
+rule btr d:reg, s:reg => x.leg 1, 1, 0, 0xB3, s, d
+means
+    k = s & 63
+    cf = lshr(d, k) & 1
+    of = undefined
+    sf = undefined
+    af = undefined
+    pf = undefined
+    d = d & ~(1 << k)
+end
+@from "Intel SDM Vol 2A–2B (UD2, Intel XED BASE)"
+@property control_ud2
+@given rax
+@encoding 0f0b
+@when ud2
+@trap illegal
+rule ud2 => emit 1, 0x0F, 0x0B
+means trap "illegal"
+@from "Intel SDM Vol 2A–2B (UCOMISS, Intel XED SSE)"
+@property extra_ucomiss concrete-x64
+@given rax, rcx, rdx
+@when movq xmm1, rax
+@when movq xmm2, rcx
+@when ucomiss xmm1, xmm2
+@when setp dl
+@ensure rdx == (old(rdx) & -256) | fp_unordered(32, 0, old(rax), old(rcx))
+@cost 2
+rule ucomiss d:xmm, s:xmm => x.leg 1, 0, 0, 0x2E, d, s
+means
+    a = d & 0xFFFFFFFF
+    b = s & 0xFFFFFFFF
+    if fisnan(32, a) | fisnan(32, b)
+        zf = 1
+        pf = 1
+        cf = 1
+    else
+        zf = feq(32, a, b)
+        pf = 0
+        cf = flt(32, a, b)
+    end
+    of = 0
+    sf = 0
+    af = 0
+    e = fexc(feq(32, a, b))
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+end
+@from "Intel SDM Vol 2A–2B (UCOMISD, Intel XED SSE2)"
+@property extra_ucomisd concrete-x64
+@given rax, rcx, rdx
+@when movq xmm1, rax
+@when movq xmm2, rcx
+@when ucomisd xmm1, xmm2
+@when setp dl
+@ensure rdx == (old(rdx) & -256) | fp_unordered(64, 0, old(rax), old(rcx))
+@cost 2
+rule ucomisd d:xmm, s:xmm => x.leg 1, 0, 1, 0x2E, d, s
+means
+    a = d
+    b = s
+    if fisnan(64, a) | fisnan(64, b)
+        zf = 1
+        pf = 1
+        cf = 1
+    else
+        zf = feq(64, a, b)
+        pf = 0
+        cf = flt(64, a, b)
+    end
+    of = 0
+    sf = 0
+    af = 0
+    e = fexc(feq(64, a, b))
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+end
+@from "Intel SDM Vol 2A–2B (CVTSI2SD, Intel XED SSE2)"
+@property extra_cvtsi2sd concrete-x64
+@given rax
+@when cvtsi2sd xmm1, rax
+@when movq rax, xmm1
+@ensure rax == fp_from_int(64, 0, 64, 1, old(rax))
+@cost 5
+rule cvtsi2sd d:xmm, s:reg => x.leg 1, 1, 3, 0x2A, d, s
+means
+    rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
+    d = i2f(64, s, 64, 1, rm)
+    e = fexc(i2f(64, s, 64, 1, rm))
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+end
+@from "Intel SDM Vol 2A–2B (CVTTSD2SI, Intel XED SSE2)"
+@property extra_cvttsd2si concrete-x64
+@given rax
+@when movq xmm1, rax
+@when cvttsd2si rax, xmm1
+@ensure rax == fp_to_x64(64, 1, 64, 1, old(rax))
+@cost 5
+rule cvttsd2si d:reg, s:xmm => x.leg 1, 1, 3, 0x2C, d, s
+means
+    e = fexc(f2i(64, s, 64, 1, 1))
+    if e & 16
+        r = 0x8000000000000000
+    else
+        r = f2i(64, s, 64, 1, 1)
+    end
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+    d = r
+end
+@from "Intel SDM Vol 2A–2B (CMOVL, Intel XED BASE)"
+@property cmovl_select
+@given rdi, rsi
+@when cmp rdi, rsi
+@when cmovl rdi, rsi
+@ensure rdi == select(slt(old(rdi), old(rsi)), old(rsi), old(rdi))
+@ensure rsi == old(rsi)
+@cost 1
+rule cmovl d:reg, s:reg => x.leg 1, 1, 0, 0x4C, d, s
+means
+    if sf != of
+        d = s
+    end
+end
+@from "Intel SDM Vol 2A–2B (CMOVGE, Intel XED BASE)"
+@property cmovge_select
+@given rdi, rsi
+@when cmp rdi, rsi
+@when cmovge rdi, rsi
+@ensure rdi == select((1 - slt(old(rdi), old(rsi))), old(rsi), old(rdi))
+@ensure rsi == old(rsi)
+@cost 1
+rule cmovge d:reg, s:reg => x.leg 1, 1, 0, 0x4D, d, s
+means
+    if sf == of
+        d = s
+    end
+end
+@from "Intel SDM Vol 2A–2B (CMOVLE, Intel XED BASE)"
+@property cmovle_select
+@given rdi, rsi
+@when cmp rdi, rsi
+@when cmovle rdi, rsi
+@ensure rdi == select((1 - slt(old(rsi), old(rdi))), old(rsi), old(rdi))
+@ensure rsi == old(rsi)
+@cost 1
+rule cmovle d:reg, s:reg => x.leg 1, 1, 0, 0x4E, d, s
+means
+    if (zf != 0) | (sf != of)
+        d = s
+    end
+end
+@from "Intel SDM Vol 2A–2B (CMOVG, Intel XED BASE)"
+@property cmovg_select
+@given rdi, rsi
+@when cmp rdi, rsi
+@when cmovg rdi, rsi
+@ensure rdi == select(slt(old(rsi), old(rdi)), old(rsi), old(rdi))
+@ensure rsi == old(rsi)
+@cost 1
+rule cmovg d:reg, s:reg => x.leg 1, 1, 0, 0x4F, d, s
+means
+    if (zf == 0) & (sf == of)
+        d = s
+    end
+end
+@from "Intel SDM Vol 2A–2B (ADDSS, Intel XED SSE)"
+@property extra_addss concrete-x64
+@given rax, rcx
+@when movq xmm1, rax
+@when movq xmm2, rcx
+@when addss xmm1, xmm2
+@when movq rax, xmm1
+@ensure fp_canon(32, rax) == fp_add(32, 0, old(rax), old(rcx)) | (old(rax) & 0xffffffff00000000)
+@cost 4
+rule addss d:xmm, s:xmm => x.leg 1, 0, 2, 0x58, d, s
+means
+    rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
+    a = d & 0xFFFFFFFF
+    b = s & 0xFFFFFFFF
+    if fisnan(32, a) | fisnan(32, b)
+        if fisnan(32, a)
+            r = a | 0x400000
+        else
+            r = b | 0x400000
+        end
+    else
+        r = fadd(32, a, b, rm)
+        if fisnan(32, r)
+            r = 0xFFC00000
+        end
+    end
+    e = fexc(fadd(32, a, b, rm))
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+    d = (d & 0xFFFFFFFF00000000) | (r & 0xFFFFFFFF)
+end
+@from "Intel SDM Vol 2A–2B (MULSS, Intel XED SSE)"
+@property extra_mulss concrete-x64
+@given rax, rcx
+@when movq xmm1, rax
+@when movq xmm2, rcx
+@when mulss xmm1, xmm2
+@when movq rax, xmm1
+@ensure fp_canon(32, rax) == fp_mul(32, 0, old(rax), old(rcx)) | (old(rax) & 0xffffffff00000000)
+@cost 4
+rule mulss d:xmm, s:xmm => x.leg 1, 0, 2, 0x59, d, s
+means
+    rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
+    a = d & 0xFFFFFFFF
+    b = s & 0xFFFFFFFF
+    if fisnan(32, a) | fisnan(32, b)
+        if fisnan(32, a)
+            r = a | 0x400000
+        else
+            r = b | 0x400000
+        end
+    else
+        r = fmul(32, a, b, rm)
+        if fisnan(32, r)
+            r = 0xFFC00000
+        end
+    end
+    e = fexc(fmul(32, a, b, rm))
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+    d = (d & 0xFFFFFFFF00000000) | (r & 0xFFFFFFFF)
+end
+@from "Intel SDM Vol 2A–2B (SUBSS, Intel XED SSE)"
+@property extra_subss concrete-x64
+@given rax, rcx
+@when movq xmm1, rax
+@when movq xmm2, rcx
+@when subss xmm1, xmm2
+@when movq rax, xmm1
+@ensure fp_canon(32, rax) == fp_sub(32, 0, old(rax), old(rcx)) | (old(rax) & 0xffffffff00000000)
+@cost 4
+rule subss d:xmm, s:xmm => x.leg 1, 0, 2, 0x5C, d, s
+means
+    rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
+    a = d & 0xFFFFFFFF
+    b = s & 0xFFFFFFFF
+    if fisnan(32, a) | fisnan(32, b)
+        if fisnan(32, a)
+            r = a | 0x400000
+        else
+            r = b | 0x400000
+        end
+    else
+        r = fsub(32, a, b, rm)
+        if fisnan(32, r)
+            r = 0xFFC00000
+        end
+    end
+    e = fexc(fsub(32, a, b, rm))
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+    d = (d & 0xFFFFFFFF00000000) | (r & 0xFFFFFFFF)
+end
+@from "Intel SDM Vol 2A–2B (DIVSS, Intel XED SSE)"
+@property extra_divss concrete-x64
+@given rax, rcx
+@when movq xmm1, rax
+@when movq xmm2, rcx
+@when divss xmm1, xmm2
+@when movq rax, xmm1
+@ensure fp_canon(32, rax) == fp_div(32, 0, old(rax), old(rcx)) | (old(rax) & 0xffffffff00000000)
+@cost 10
+rule divss d:xmm, s:xmm => x.leg 1, 0, 2, 0x5E, d, s
+means
+    rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
+    a = d & 0xFFFFFFFF
+    b = s & 0xFFFFFFFF
+    if fisnan(32, a) | fisnan(32, b)
+        if fisnan(32, a)
+            r = a | 0x400000
+        else
+            r = b | 0x400000
+        end
+    else
+        r = fdiv(32, a, b, rm)
+        if fisnan(32, r)
+            r = 0xFFC00000
+        end
+    end
+    e = fexc(fdiv(32, a, b, rm))
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+    d = (d & 0xFFFFFFFF00000000) | (r & 0xFFFFFFFF)
+end
+@from "Intel SDM Vol 2A–2B (ADDPD, Intel XED SSE2)"
+@property extra_addpd concrete-x64
+@given rax, rcx
+@memory rdx pair
+@when movq xmm1, rax
+@when movq xmm2, rcx
+@when lea r10, [rdx + 8]
+@when movhps xmm1, [rdx]
+@when movhps xmm2, [r10]
+@when addpd xmm1, xmm2
+@when movq rax, xmm1
+@when movhps [rdx], xmm1
+@ensure fp_canon(64, mem1) == fp_add(64, 0, old(mem1), old(mem2))
+@ensure fp_canon(64, rax) == fp_add(64, 0, old(rax), old(rcx))
+@cost 4
+rule addpd d:xmm, s:xmm => x.leg 1, 0, 1, 0x58, d, s
+means
+    rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
+    ah = xmmh[idx(d)]
+    bh = xmmh[idx(s)]
+    if fisnan(64, d) | fisnan(64, s)
+        if fisnan(64, d)
+            r = d | 0x8000000000000
+        else
+            r = s | 0x8000000000000
+        end
+    else
+        r = fadd(64, d, s, rm)
+        if fisnan(64, r)
+            r = 0xFFF8000000000000
+        end
+    end
+    e = fexc(fadd(64, d, s, rm))
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+    if fisnan(64, ah) | fisnan(64, bh)
+        if fisnan(64, ah)
+            rh = ah | 0x8000000000000
+        else
+            rh = bh | 0x8000000000000
+        end
+    else
+        rh = fadd(64, ah, bh, rm)
+        if fisnan(64, rh)
+            rh = 0xFFF8000000000000
+        end
+    end
+    eh = fexc(fadd(64, ah, bh, rm))
+    mxcsr = mxcsr | (lshr(eh, 4) & 1) | ((lshr(eh, 3) & 1) << 2) | ((lshr(eh, 2) & 1) << 3) | ((lshr(eh, 1) & 1) << 4) | ((eh & 1) << 5)
+    d = r
+    xmmh[idx(d)] = rh
+end
+@from "Intel SDM Vol 2A–2B (MULPD, Intel XED SSE2)"
+@property extra_mulpd concrete-x64
+@given rax, rcx
+@memory rdx pair
+@when movq xmm1, rax
+@when movq xmm2, rcx
+@when lea r10, [rdx + 8]
+@when movhps xmm1, [rdx]
+@when movhps xmm2, [r10]
+@when mulpd xmm1, xmm2
+@when movq rax, xmm1
+@when movhps [rdx], xmm1
+@ensure fp_canon(64, mem1) == fp_mul(64, 0, old(mem1), old(mem2))
+@ensure fp_canon(64, rax) == fp_mul(64, 0, old(rax), old(rcx))
+@cost 4
+rule mulpd d:xmm, s:xmm => x.leg 1, 0, 1, 0x59, d, s
+means
+    rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
+    ah = xmmh[idx(d)]
+    bh = xmmh[idx(s)]
+    if fisnan(64, d) | fisnan(64, s)
+        if fisnan(64, d)
+            r = d | 0x8000000000000
+        else
+            r = s | 0x8000000000000
+        end
+    else
+        r = fmul(64, d, s, rm)
+        if fisnan(64, r)
+            r = 0xFFF8000000000000
+        end
+    end
+    e = fexc(fmul(64, d, s, rm))
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+    if fisnan(64, ah) | fisnan(64, bh)
+        if fisnan(64, ah)
+            rh = ah | 0x8000000000000
+        else
+            rh = bh | 0x8000000000000
+        end
+    else
+        rh = fmul(64, ah, bh, rm)
+        if fisnan(64, rh)
+            rh = 0xFFF8000000000000
+        end
+    end
+    eh = fexc(fmul(64, ah, bh, rm))
+    mxcsr = mxcsr | (lshr(eh, 4) & 1) | ((lshr(eh, 3) & 1) << 2) | ((lshr(eh, 2) & 1) << 3) | ((lshr(eh, 1) & 1) << 4) | ((eh & 1) << 5)
+    d = r
+    xmmh[idx(d)] = rh
+end
+@from "Intel SDM Vol 2A–2B (SUBPD, Intel XED SSE2)"
+@property extra_subpd concrete-x64
+@given rax, rcx
+@memory rdx pair
+@when movq xmm1, rax
+@when movq xmm2, rcx
+@when lea r10, [rdx + 8]
+@when movhps xmm1, [rdx]
+@when movhps xmm2, [r10]
+@when subpd xmm1, xmm2
+@when movq rax, xmm1
+@when movhps [rdx], xmm1
+@ensure fp_canon(64, mem1) == fp_sub(64, 0, old(mem1), old(mem2))
+@ensure fp_canon(64, rax) == fp_sub(64, 0, old(rax), old(rcx))
+@cost 4
+rule subpd d:xmm, s:xmm => x.leg 1, 0, 1, 0x5C, d, s
+means
+    rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
+    ah = xmmh[idx(d)]
+    bh = xmmh[idx(s)]
+    if fisnan(64, d) | fisnan(64, s)
+        if fisnan(64, d)
+            r = d | 0x8000000000000
+        else
+            r = s | 0x8000000000000
+        end
+    else
+        r = fsub(64, d, s, rm)
+        if fisnan(64, r)
+            r = 0xFFF8000000000000
+        end
+    end
+    e = fexc(fsub(64, d, s, rm))
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+    if fisnan(64, ah) | fisnan(64, bh)
+        if fisnan(64, ah)
+            rh = ah | 0x8000000000000
+        else
+            rh = bh | 0x8000000000000
+        end
+    else
+        rh = fsub(64, ah, bh, rm)
+        if fisnan(64, rh)
+            rh = 0xFFF8000000000000
+        end
+    end
+    eh = fexc(fsub(64, ah, bh, rm))
+    mxcsr = mxcsr | (lshr(eh, 4) & 1) | ((lshr(eh, 3) & 1) << 2) | ((lshr(eh, 2) & 1) << 3) | ((lshr(eh, 1) & 1) << 4) | ((eh & 1) << 5)
+    d = r
+    xmmh[idx(d)] = rh
+end
+@from "Intel SDM Vol 2A–2B (DIVPD, Intel XED SSE2)"
+@property extra_divpd concrete-x64
+@given rax, rcx
+@memory rdx pair
+@when movq xmm1, rax
+@when movq xmm2, rcx
+@when lea r10, [rdx + 8]
+@when movhps xmm1, [rdx]
+@when movhps xmm2, [r10]
+@when divpd xmm1, xmm2
+@when movq rax, xmm1
+@when movhps [rdx], xmm1
+@ensure fp_canon(64, mem1) == fp_div(64, 0, old(mem1), old(mem2))
+@ensure fp_canon(64, rax) == fp_div(64, 0, old(rax), old(rcx))
+@cost 15
+rule divpd d:xmm, s:xmm => x.leg 1, 0, 1, 0x5E, d, s
+means
+    rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
+    ah = xmmh[idx(d)]
+    bh = xmmh[idx(s)]
+    if fisnan(64, d) | fisnan(64, s)
+        if fisnan(64, d)
+            r = d | 0x8000000000000
+        else
+            r = s | 0x8000000000000
+        end
+    else
+        r = fdiv(64, d, s, rm)
+        if fisnan(64, r)
+            r = 0xFFF8000000000000
+        end
+    end
+    e = fexc(fdiv(64, d, s, rm))
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+    if fisnan(64, ah) | fisnan(64, bh)
+        if fisnan(64, ah)
+            rh = ah | 0x8000000000000
+        else
+            rh = bh | 0x8000000000000
+        end
+    else
+        rh = fdiv(64, ah, bh, rm)
+        if fisnan(64, rh)
+            rh = 0xFFF8000000000000
+        end
+    end
+    eh = fexc(fdiv(64, ah, bh, rm))
+    mxcsr = mxcsr | (lshr(eh, 4) & 1) | ((lshr(eh, 3) & 1) << 2) | ((lshr(eh, 2) & 1) << 3) | ((lshr(eh, 1) & 1) << 4) | ((eh & 1) << 5)
+    d = r
+    xmmh[idx(d)] = rh
+end
+@from "Intel SDM Vol 2A–2B (ADDSD, Intel XED SSE2)"
+@property extra_addsd concrete-x64
+@given rax, rcx
+@when movq xmm1, rax
+@when movq xmm2, rcx
+@when addsd xmm1, xmm2
+@when movq rax, xmm1
+@ensure fp_canon(64, rax) == fp_add(64, 0, old(rax), old(rcx))
+@cost 4
+rule addsd d:xmm, s:xmm => x.leg 1, 0, 3, 0x58, d, s
+means
+    rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
+    if fisnan(64, d) | fisnan(64, s)
+        if fisnan(64, d)
+            r = d | 0x8000000000000
+        else
+            r = s | 0x8000000000000
+        end
+    else
+        r = fadd(64, d, s, rm)
+        if fisnan(64, r)
+            r = 0xFFF8000000000000
+        end
+    end
+    e = fexc(fadd(64, d, s, rm))
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+    d = r
+end
+@from "Intel SDM Vol 2A–2B (MULSD, Intel XED SSE2)"
+@property extra_mulsd concrete-x64
+@given rax, rcx
+@when movq xmm1, rax
+@when movq xmm2, rcx
+@when mulsd xmm1, xmm2
+@when movq rax, xmm1
+@ensure fp_canon(64, rax) == fp_mul(64, 0, old(rax), old(rcx))
+@cost 4
+rule mulsd d:xmm, s:xmm => x.leg 1, 0, 3, 0x59, d, s
+means
+    rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
+    if fisnan(64, d) | fisnan(64, s)
+        if fisnan(64, d)
+            r = d | 0x8000000000000
+        else
+            r = s | 0x8000000000000
+        end
+    else
+        r = fmul(64, d, s, rm)
+        if fisnan(64, r)
+            r = 0xFFF8000000000000
+        end
+    end
+    e = fexc(fmul(64, d, s, rm))
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+    d = r
+end
+@from "Intel SDM Vol 2A–2B (SUBSD, Intel XED SSE2)"
+@property extra_subsd concrete-x64
+@given rax, rcx
+@when movq xmm1, rax
+@when movq xmm2, rcx
+@when subsd xmm1, xmm2
+@when movq rax, xmm1
+@ensure fp_canon(64, rax) == fp_sub(64, 0, old(rax), old(rcx))
+@cost 4
+rule subsd d:xmm, s:xmm => x.leg 1, 0, 3, 0x5C, d, s
+means
+    rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
+    if fisnan(64, d) | fisnan(64, s)
+        if fisnan(64, d)
+            r = d | 0x8000000000000
+        else
+            r = s | 0x8000000000000
+        end
+    else
+        r = fsub(64, d, s, rm)
+        if fisnan(64, r)
+            r = 0xFFF8000000000000
+        end
+    end
+    e = fexc(fsub(64, d, s, rm))
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+    d = r
+end
+@from "Intel SDM Vol 2A–2B (MINSD, Intel XED SSE2)"
+@property extra_minsd concrete-x64
+@given rax, rcx
+@when movq xmm1, rax
+@when movq xmm2, rcx
+@when minsd xmm1, xmm2
+@when movq rax, xmm1
+@ensure rax == fp_x86_min(64, 0, old(rax), old(rcx))
+@cost 4
+rule minsd d:xmm, s:xmm => x.leg 1, 0, 3, 0x5D, d, s
+means
+    if flt(64, d, s)
+        r = d
+    else
+        r = s
+    end
+    e = fexc(flt(64, d, s))
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+    d = r
+end
+@from "Intel SDM Vol 2A–2B (DIVSD, Intel XED SSE2)"
+@property extra_divsd concrete-x64
+@given rax, rcx
+@when movq xmm1, rax
+@when movq xmm2, rcx
+@when divsd xmm1, xmm2
+@when movq rax, xmm1
+@ensure fp_canon(64, rax) == fp_div(64, 0, old(rax), old(rcx))
+@cost 15
+rule divsd d:xmm, s:xmm => x.leg 1, 0, 3, 0x5E, d, s
+means
+    rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15
+    if fisnan(64, d) | fisnan(64, s)
+        if fisnan(64, d)
+            r = d | 0x8000000000000
+        else
+            r = s | 0x8000000000000
+        end
+    else
+        r = fdiv(64, d, s, rm)
+        if fisnan(64, r)
+            r = 0xFFF8000000000000
+        end
+    end
+    e = fexc(fdiv(64, d, s, rm))
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+    d = r
+end
+@from "Intel SDM Vol 2A–2B (MAXSD, Intel XED SSE2)"
+@property extra_maxsd concrete-x64
+@given rax, rcx
+@when movq xmm1, rax
+@when movq xmm2, rcx
+@when maxsd xmm1, xmm2
+@when movq rax, xmm1
+@ensure rax == fp_x86_max(64, 0, old(rax), old(rcx))
+@cost 4
+rule maxsd d:xmm, s:xmm => x.leg 1, 0, 3, 0x5F, d, s
+means
+    if flt(64, s, d)
+        r = d
+    else
+        r = s
+    end
+    e = fexc(flt(64, d, s))
+    mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)
+    d = r
+end
+@from "Intel SDM Vol 2A–2B (SETL, Intel XED BASE)"
+@property setl_byte
+@given rdi, rsi
+@when cmp rdi, rsi
+@when setl dil
+@ensure rdi == (old(rdi) & -256) | slt(old(rdi), old(rsi))
+@ensure rsi == old(rsi)
+@cost 1
+rule setl d:reg8 => x.setcc 12, d
+means
+    if sf != of
+        d = 1
+    else
+        d = 0
+    end
+end
+@from "Intel SDM Vol 2A–2B (SETGE, Intel XED BASE)"
+@property setge_byte
+@given rdi, rsi
+@when cmp rdi, rsi
+@when setge dil
+@ensure rdi == (old(rdi) & -256) | (1 - slt(old(rdi), old(rsi)))
+@ensure rsi == old(rsi)
+@cost 1
+rule setge d:reg8 => x.setcc 13, d
+means
+    if sf == of
+        d = 1
+    else
+        d = 0
+    end
+end
+@from "Intel SDM Vol 2A–2B (SETLE, Intel XED BASE)"
+@property setle_byte
+@given rdi, rsi
+@when cmp rdi, rsi
+@when setle dil
+@ensure rdi == (old(rdi) & -256) | (1 - slt(old(rsi), old(rdi)))
+@ensure rsi == old(rsi)
+@cost 1
+rule setle d:reg8 => x.setcc 14, d
+means
+    if (zf != 0) | (sf != of)
+        d = 1
+    else
+        d = 0
+    end
+end
+@from "Intel SDM Vol 2A–2B (SETG, Intel XED BASE)"
+@property setg_byte
+@given rdi, rsi
+@when cmp rdi, rsi
+@when setg dil
+@ensure rdi == (old(rdi) & -256) | slt(old(rsi), old(rdi))
+@ensure rsi == old(rsi)
+@cost 1
+rule setg d:reg8 => x.setcc 15, d
+means
+    if (zf == 0) & (sf == of)
+        d = 1
+    else
+        d = 0
+    end
+end
+@from "Intel SDM Vol 2A–2B (BTS, Intel XED BASE)"
+@property bts_bit
+@given rdi, rsi
+@when bts rdi, rsi
+@ensure rdi == old(rdi) | ((1 << (old(rsi) & 63)))
+@ensure rsi == old(rsi)
+@cost 1
+rule bts d:reg, s:reg => x.leg 1, 1, 0, 0xAB, s, d
+means
+    k = s & 63
+    cf = lshr(d, k) & 1
+    of = undefined
+    sf = undefined
+    af = undefined
+    pf = undefined
+    d = d | (1 << k)
+end
+@from "Intel SDM Vol 2A–2B (BTC, Intel XED BASE)"
+@property btc_bit
+@given rdi, rsi
+@when btc rdi, rsi
+@ensure rdi == old(rdi) ^ ((1 << (old(rsi) & 63)))
+@ensure rsi == old(rsi)
+@cost 1
+rule btc d:reg, s:reg => x.leg 1, 1, 0, 0xBB, s, d
+means
+    k = s & 63
+    cf = lshr(d, k) & 1
+    of = undefined
+    sf = undefined
+    af = undefined
+    pf = undefined
+    d = d ^ (1 << k)
+end
+@from "Intel SDM Vol 2A–2B (BSF, Intel XED BASE)"
+@property bsf_word
+@given rdi, rsi
+@assume rsi != 0
+@when bsf rdi, rsi
+@ensure rdi == ctz(old(rsi))
+@ensure rsi == old(rsi)
+@cost 3
+rule bsf d:reg, s:reg => x.leg 1, 1, 0, 0xBC, d, s
+means
+    if s == 0
+        zf = 1
+        d = undefined
+    else
+        zf = 0
+        d = ctz(s)
+    end
+    cf = undefined
+    of = undefined
+    sf = undefined
+    af = undefined
+    pf = undefined
+end
+@from "Intel SDM Vol 2A–2B (BSR, Intel XED BASE)"
+@property bsr_word
+@given rdi, rsi
+@assume rsi != 0
+@when bsr rdi, rsi
+@ensure rdi == 63 - clz(old(rsi))
+@ensure rsi == old(rsi)
+@cost 3
+rule bsr d:reg, s:reg => x.leg 1, 1, 0, 0xBD, d, s
+means
+    if s == 0
+        zf = 1
+        d = undefined
+    else
+        zf = 0
+        d = 63 - clz(s)
+    end
+    cf = undefined
+    of = undefined
+    sf = undefined
+    af = undefined
+    pf = undefined
+end
+@from "Intel SDM Vol 2A–2B (POPCNT, Intel XED SSE4)"
+@property popcnt_word
+@given rdi, rsi
+@when popcnt rdi, rsi
+@ensure rdi == popcount(old(rsi))
+@ensure rsi == old(rsi)
+@cost 3
+rule popcnt d:reg, s:reg => x.leg 1, 1, 2, 0xB8, d, s
+means
+    zf = s == 0
+    cf = 0
+    of = 0
+    sf = 0
+    af = 0
+    pf = 0
+    d = cpop(s)
+end
+
 ; ---- Usable 64-bit Base, Bitmanip (LZCNT/TZCNT) & CRC32 ----
 
 @from "Intel SDM Vol 2A–2B (LZCNT, Intel XED LZCNT)"
