@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R282 Repeat count and byte updates across twelve Silesia inputs](benchmarks/meaning/README.md#r282-repeat-count-and-byte-updates-across-twelve-silesia-inputs) (#150). Carry Count into the joint test. It accounts for almost the entire matched mean improvement by itself. CountLow has three favorable intervals and nine that include one.
+
 - 2026-12-22. [R281 Compare early reads with conditional memory tests](benchmarks/meaning/README.md#r281-compare-early-reads-with-conditional-memory-tests) (#150). Keep the conditional read path. Five of the six intervals favor it over Keep. All six paired intervals for Eager include one.
 
 - 2026-12-22. [R280 Cross count projection and composed addresses with byte updates](benchmarks/meaning/README.md#r280-cross-count-projection-and-composed-addresses-with-byte-updates) (#150). Repeat the two changes separately and together on Silesia. Four paired intervals favor the combination but at natural addresses it rises from 1.0400 to 1.0482 times Clang. The full combination removes the most instructions without giving the best time.

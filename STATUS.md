@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R282 Repeat count and byte updates across twelve Silesia inputs](benchmarks/meaning/README.md#r282-repeat-count-and-byte-updates-across-twelve-silesia-inputs)
+(#150) finds CountLow improves matched LZ4 time by 0.76%, down from 1.62% in R280. With natural placement the mean goes from 1.0424 to 1.0341 times Clang.
+
 [R281 Compare early reads with conditional memory tests](benchmarks/meaning/README.md#r281-compare-early-reads-with-conditional-memory-tests)
 (#150) finds that keeping the original Boolean operation costs 1.61% in Zstd. Putting the loaded data first saves 258,314 branches and 258,314 stack operands but takes 1.0006 times Control.
 
