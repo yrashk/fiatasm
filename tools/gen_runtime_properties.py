@@ -322,7 +322,7 @@ def attach(text, arch):
         m = re.match(r'^rule ([\w.]+) (.+)', line)
         meaning = []
         has_means = idx + 1 < len(raw_lines) and raw_lines[idx + 1].startswith('means')
-        if m and not has_means:
+        if m and not (arch == 'x64' and has_means):
             op = m[1]
             types = [arg.split(':')[-1] for arg in m[2].split(' =>')[0].split(', ')]
             if arch == 'a64':
@@ -339,7 +339,7 @@ def attach(text, arch):
             if props and props[0].split()[-1] in ('neon','sse') and ' => ' in line:
                 target = props[0].split()[-1]
                 model, width = re.findall(r'"(\w+)", (\d+)',props[-1])[0]
-                if not model.removeprefix('low64_').startswith('fp_'):
+                if not has_means and not model.removeprefix('low64_').startswith('fp_'):
                     meaning = packed_body(target, model, int(width))
                 if meaning:
                     props.insert(1, '@prove lanes')
