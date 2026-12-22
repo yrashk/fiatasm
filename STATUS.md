@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R264 Change the physical roles of scratch registers](benchmarks/meaning/README.md#r264-change-the-physical-roles-of-scratch-registers)
+(#150) checks temporary lifetimes with flexible scratch registers. Swapping input roles saves 365,534 stack operands but improves matched Zstd time by just 0.45%.
+
 [R263 Profile the paired compiler on the newer release](benchmarks/meaning/README.md#r263-profile-the-paired-compiler-on-the-newer-release)
 (#150) uses 495,767 native samples to locate the remaining gaps on the 1.6.0 module. Double-fast compression accounts for an estimated 3.25 percentage points and sequence encoding for 2.14.
 

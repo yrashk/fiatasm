@@ -16172,3 +16172,67 @@ code, including the five ports. The earlier run stopped
 during AArch64 meaning checks. The isolated planted-error
 test and the complete retry passed. The RV64 oracle used
 QEMU 8.2.2.
+
+## R264 Change the physical roles of scratch registers
+
+Keep R245 as Control. After the existing temporary register
+allocation, reconsider unassigned short spills. For each
+instruction, recompute the available scratch roles. Search for
+one physical register that can hold the value throughout its
+range. Permit a different mapping of roles to registers at
+each instruction. Require previously claimed registers to
+stay free as well. Restore the original mapping after lowering
+each instruction.
+
+Inputs can swap the base and right input roles. Result also
+allows exchanging either with the result role. These local
+experiments assign 17 and 29 extra ranges respectively on
+the opening BMI2 module. Use R193's Capstone check across
+both releases and the two SQLite modules with the seven
+R245 options. Each instrumented object matched its regular
+counterpart. All observed ranges passed. This audit cannot
+prove the absence of clobbers on other IR.
+
+| Mode | 1.5.7 | 1.6.0 | SQLite | SQLite stress |
+| --- | ---: | ---: | ---: | ---: |
+| Control | 175 | 183 | 2 | 13 |
+| Inputs | 192 | 200 | 6 | 17 |
+| Result | 204 | 212 | 8 | 24 |
+
+Check the streams and 4,500 Zstd frames. Use the six R225
+inputs on 1.5.7, 80 Zstd trials per placement and seeds
+starting at 265. Dynamic counts cover one round trip per input.
+
+| Mode | Instructions | Stack operand delta | Copy delta | LEA delta |
+| --- | ---: | ---: | ---: | ---: |
+| Control | 79,623,376 | 0 | 0 | 0 |
+| Inputs | 79,258,687 | −365,534 | −122,117 | +122,133 |
+| Result | 79,259,103 | −365,534 | −122,117 | +122,133 |
+
+### Matched entry addresses
+
+| Input | Inputs | Result |
+| --- | ---: | ---: |
+| Source | 0.9940 [0.9878, 1.0025] | 1.0011 [0.9943, 1.0071] |
+| Code | 0.9896 [0.9791, 0.9990] | 0.9969 [0.9846, 1.0050] |
+| PDF | 1.0100 [0.9981, 1.0247] | 1.0087 [0.9914, 1.0213] |
+| Periodic | 1.0014 [0.9793, 1.0128] | 0.9847 [0.9686, 1.0102] |
+| DVI | 0.9903 [0.9823, 1.0052] | 0.9968 [0.9759, 1.0135] |
+| SQLite | 0.9877 [0.9729, 1.0092] | 0.9987 [0.9794, 1.0153] |
+| Geometric mean | 0.9955 | 0.9978 |
+
+### Natural placement against Clang
+
+| Input | Control | Inputs | Result |
+| --- | ---: | ---: | ---: |
+| Source | 1.0569 [1.0435, 1.0671] | 1.0468 [1.0304, 1.0672] | 1.0466 [1.0379, 1.0714] |
+| Code | 1.0777 [1.0585, 1.0884] | 1.0782 [1.0600, 1.0948] | 1.0643 [1.0494, 1.0780] |
+| PDF | 1.0962 [1.0512, 1.1201] | 1.0656 [1.0452, 1.0984] | 1.0971 [1.0673, 1.1301] |
+| Periodic | 1.0689 [1.0326, 1.1127] | 1.0436 [1.0050, 1.0786] | 1.0495 [1.0206, 1.0901] |
+| DVI | 1.0595 [1.0441, 1.1048] | 1.0511 [1.0293, 1.0675] | 1.0436 [1.0270, 1.0605] |
+| SQLite | 1.0283 [0.9871, 1.1005] | 1.0413 [1.0125, 1.0963] | 1.0407 [0.9879, 1.0697] |
+| Geometric mean | 1.0644 | 1.0544 | 1.0568 |
+
+Only Inputs on Code excludes one. The natural placement
+numbers suggest a larger reduction. The matched test does
+not support that size of effect.

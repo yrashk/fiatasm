@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R264 Change the physical roles of scratch registers](benchmarks/meaning/README.md#r264-change-the-physical-roles-of-scratch-registers) (#150). Keep the fixed scratch roles. Only one of twelve paired intervals favors a change. The added complexity would affect every instruction in an extended live range.
+
 - 2026-12-22. [R263 Profile the paired compiler on the newer release](benchmarks/meaning/README.md#r263-profile-the-paired-compiler-on-the-newer-release) (#150). Prioritize the dependent reads, pointer choices and live table values in compression. The decoder is also behind on this release. Do not transfer the earlier decoder advantage to the new module.
 
 - 2026-12-22. [R262 Test four ways to branch on a live counter](benchmarks/meaning/README.md#r262-test-four-ways-to-branch-on-a-live-counter) (#150). Keep the ordinary update. The earlier counter result survives a new comparison with the carried address and identical total function sizes. An instruction saved in the latch does not guarantee a faster loop.
