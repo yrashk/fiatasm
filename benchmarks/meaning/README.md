@@ -14630,3 +14630,91 @@ does not help the matched means for LZ4 or Zstd. Leave
 the compiler unchanged. Moving padding is worth revisiting
 in combination with R233 because it changes the executed
 backedge in the same loop.
+
+## R237 Project word operations through register boundaries
+
+Run [the solver search](word_views.py) with `PYTHONPATH=tools`.
+Start from total LLVM binary meanings with a matching x64
+register operation. For each operation prove that masking
+both inputs leaves the low word of the result unchanged.
+Then search every two-register word meaning with arbitrary
+upper input bits. Require a full 64-bit output equal to
+the zero-extended low word and a static price no higher than
+the wide form. Accept only solver proofs. This finds ADD,
+SUB, AND, OR and XOR, each priced at one cycle and one
+micro-op. The proof covers the register forms. Other
+encodings used by the compiler require separate checks.
+
+* Producer selects a word result for a 64-bit operation
+  followed immediately by its sole user, an i32 truncation.
+  Exclude literal operands. Share the resulting register.
+* Consumer shares a truncation with its source if every
+  consumer reads only the low word. Require a local use list
+  shorter than eight and exclude folded users and bit calls.
+* Both gives Producer priority. Extra also permits multiply
+  for a separate experimental comparison outside the proved set.
+
+| Policy | Projected results | Shared inputs | Function bytes | Changed bodies |
+| --- | ---: | ---: | ---: | ---: |
+| Control | 0 | 0 | 855,246 | 0 |
+| Producer | 502 | 0 | 854,832 | 143 |
+| Consumer | 0 | 472 | 854,450 | 138 |
+| Both | 502 | 308 | 854,284 | 173 |
+| Extra | 504 | 351 | 854,263 | 178 |
+
+Repeat the R236 protocol with seeds starting at 238.
+Each candidate and the control passed the 1,500 Zstd frame
+checks. Additionally run [bit_loops.py](bit_loops.py) with
+`--extended --optimize O2 --seed 12288 --trials 160` and
+R225's switches. Producer, Both and Extra each matched
+Clang on 491,520 executions with full output buffers.
+
+| Variant | Build ms | Zstd | LZ4 | zlib | Natural Zstd / Clang |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Producer | 364.9 | 1.0024 | 0.9918 | 0.9963 | 1.0866 |
+| Consumer | 368.9 | 0.9931 | 0.9980 | 1.0015 | 1.0808 |
+| Both | 360.2 | 0.9968 | 0.9969 | 0.9937 | 1.0773 |
+| Extra | 362.1 | 0.9984 | 0.9957 | 0.9966 | 1.0746 |
+
+The median of the six control build medians was 373.6 ms.
+
+### Zstd
+
+| Input | Producer | Consumer | Both | Extra |
+| --- | ---: | ---: | ---: | ---: |
+| Source | 1.0087 [0.9996, 1.0253] | 0.9946 [0.9823, 1.0106] | 0.9983 [0.9869, 1.0075] | 1.0086 [0.9929, 1.0235] |
+| Code | 1.0094 [1.0021, 1.0199] | 0.9967 [0.9880, 1.0039] | 1.0053 [0.9965, 1.0131] | 1.0036 [0.9947, 1.0108] |
+| PDF | 1.0062 [0.9902, 1.0222] | 0.9936 [0.9764, 1.0176] | 0.9962 [0.9799, 1.0125] | 0.9962 [0.9819, 1.0094] |
+| Periodic | 0.9968 [0.9723, 1.0133] | 0.9946 [0.9745, 1.0121] | 0.9853 [0.9689, 0.9993] | 0.9909 [0.9666, 1.0023] |
+| DVI | 1.0007 [0.9909, 1.0131] | 0.9956 [0.9863, 1.0062] | 1.0078 [0.9968, 1.0170] | 0.9989 [0.9882, 1.0120] |
+| SQLite | 0.9926 [0.9836, 1.0040] | 0.9836 [0.9738, 0.9995] | 0.9878 [0.9759, 0.9989] | 0.9924 [0.9839, 0.9995] |
+
+### LZ4
+
+| Input | Producer | Consumer | Both | Extra |
+| --- | ---: | ---: | ---: | ---: |
+| Source | 1.0039 [0.9899, 1.0208] | 1.0019 [0.9854, 1.0215] | 0.9981 [0.9871, 1.0141] | 1.0065 [0.9836, 1.0203] |
+| Code | 1.0009 [0.9866, 1.0139] | 0.9998 [0.9881, 1.0120] | 1.0027 [0.9935, 1.0173] | 0.9963 [0.9851, 1.0106] |
+| PDF | 0.9741 [0.9544, 0.9933] | 0.9945 [0.9728, 1.0119] | 0.9918 [0.9633, 1.0173] | 0.9785 [0.9594, 1.0053] |
+| Periodic | 0.9851 [0.9666, 0.9969] | 0.9927 [0.9808, 1.0125] | 0.9896 [0.9675, 1.0088] | 1.0007 [0.9812, 1.0166] |
+| DVI | 0.9898 [0.9707, 1.0045] | 1.0016 [0.9900, 1.0147] | 0.9924 [0.9763, 1.0061] | 1.0017 [0.9887, 1.0188] |
+| SQLite | 0.9976 [0.9896, 1.0062] | 0.9974 [0.9858, 1.0062] | 1.0070 [0.9946, 1.0231] | 0.9910 [0.9826, 1.0012] |
+
+### zlib
+
+| Input | Producer | Consumer | Both | Extra |
+| --- | ---: | ---: | ---: | ---: |
+| Source | 1.0015 [0.9822, 1.0192] | 0.9991 [0.9808, 1.0120] | 0.9936 [0.9780, 1.0178] | 0.9978 [0.9777, 1.0130] |
+| Code | 0.9951 [0.9842, 1.0073] | 1.0065 [0.9905, 1.0192] | 0.9928 [0.9827, 1.0099] | 0.9964 [0.9839, 1.0067] |
+| PDF | 1.0001 [0.9883, 1.0117] | 0.9952 [0.9798, 1.0110] | 0.9835 [0.9689, 1.0035] | 0.9910 [0.9791, 1.0024] |
+| Periodic | 0.9953 [0.9791, 1.0093] | 0.9991 [0.9822, 1.0164] | 0.9916 [0.9696, 1.0129] | 0.9834 [0.9698, 0.9972] |
+| DVI | 0.9959 [0.9821, 1.0067] | 1.0069 [0.9993, 1.0181] | 1.0052 [0.9882, 1.0226] | 1.0102 [1.0019, 1.0219] |
+| SQLite | 0.9900 [0.9801, 0.9944] | 1.0024 [0.9861, 1.0116] | 0.9958 [0.9847, 1.0100] | 1.0012 [0.9889, 1.0087] |
+
+Both removes 962 bytes, with matched execution means
+0.31% to 0.63% lower. The best single mean reduction is
+0.82% for Producer on LZ4. The build medians fluctuate
+more than these small effects. Retain the proof search
+for future combinations and leave the selector unchanged.
+In particular, the results do not justify extending the
+trusted set to an unmodeled multiply.

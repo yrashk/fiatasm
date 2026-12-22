@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R237 Project word operations through register boundaries](benchmarks/meaning/README.md#r237-project-word-operations-through-register-boundaries)
+(#150) uses the x64 and LLVM meanings to identify full-register results that need neither input normalization nor a separate output truncation.
+
 [R236 Move padding off backedges and repeat branch shortening](benchmarks/meaning/README.md#r236-move-padding-off-backedges-and-repeat-branch-shortening)
 (#150) separates the effects of moving loop alignment and shortening branches after nearby branches shrink.
 
