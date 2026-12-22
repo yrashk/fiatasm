@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R250 Duplicate a short loop cycle while retaining both exits](benchmarks/meaning/README.md#r250-duplicate-a-short-loop-cycle-while-retaining-both-exits)
+(#150) tests executing two iterations per backedge without speculating memory. The fastest order reduces matched LZ4 time by 2.66%, mostly on PDF.
+
 [R249 Check matched execution on unseen Silesia prefixes](benchmarks/meaning/README.md#r249-check-matched-execution-on-unseen-silesia-prefixes)
 (#150) measures LZ4 at 1.079, zlib at 1.045 and Zstd at 1.072 times Clang on 12 new 256 KiB samples.
 

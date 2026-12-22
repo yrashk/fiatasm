@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R250 Duplicate a short loop cycle while retaining both exits](benchmarks/meaning/README.md#r250-duplicate-a-short-loop-cycle-while-retaining-both-exits) (#150). Repeat the two leading layouts on other inputs before adding CFG duplication. Removing over a million executed instructions does not ensure a speedup when the static loop grows.
+
 - 2026-12-22. [R249 Check matched execution on unseen Silesia prefixes](benchmarks/meaning/README.md#r249-check-matched-execution-on-unseen-silesia-prefixes) (#150). The new samples support the R248 gap estimates. Only one of the 36 individual intervals lies entirely below one. Continue to judge changes by complete codec time on fixed inputs.
 
 - 2026-12-22. [R248 Measure the integrated compiler at matched addresses](benchmarks/meaning/README.md#r248-measure-the-integrated-compiler-at-matched-addresses) (#150). Keep the three integrated changes and look for gains that transfer between releases. LZ4 and zlib improve in both runs. The 1.5.7 Zstd gain does not carry over to 1.6.0.

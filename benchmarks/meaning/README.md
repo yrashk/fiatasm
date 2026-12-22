@@ -15353,3 +15353,64 @@ the remaining ten favor Clang. The per-input intervals here
 are descriptive and uncorrected for multiple comparisons.
 The 1.5.7 means in R248 were 1.0745, 1.0462 and 1.0691. Each
 of the three means changes by less than half a percentage point.
+
+## R250 Duplicate a short loop cycle while retaining both exits
+
+Start with R245. Look for an innermost three-block cycle with a
+preheader, conditional branches and an optional side path. The
+side exit has a single predecessor. Only the header has phis
+in the cycle. Reject calls, allocas, fences and escaping latch
+values. Require any values used outside to flow through the
+side exit and any latch-exit phi input to be invariant.
+
+Copy the body once. Substitute first-latch values for second
+header phis. Update the original header to receive the second
+latch and merge live outputs on the side exit. Check the IR
+with the LLVM verifier and rebuild dominance and loop information.
+Both iterations retain their own exit tests, loads and stores.
+There are 14 groups in five LZ4 functions.
+
+Let H, S and L denote the header, side and latch, respectively.
+Chain uses the existing layout for the doubled loop. Adjacent
+uses H1 S1 L1 H2 S2 L2, Split uses H1 L1 H2 L2 S1 S2 and
+Reverse uses H1 L1 S1 H2 L2 S2. Measure the whole module and
+use codec_work.py to count LZ4 instructions across the six inputs.
+
+| Layout | Static function bytes | Executed instructions | Jump delta | Register copy delta |
+| --- | ---: | ---: | ---: | ---: |
+| Control | 855,230 | 22,748,493 | 0 | 0 |
+| Chain | 856,923 | 21,510,783 | -257,922 | -730,974 |
+| Adjacent | 856,964 | 21,544,789 | -223,916 | -730,974 |
+| Split | 856,795 | 21,523,933 | -246,209 | -730,974 |
+| Reverse | 856,705 | 21,523,933 | -246,209 | -730,974 |
+
+Use the R231 timing protocol on LZ4, 64 trials per placement
+and seeds starting at 251. Streams and 7,500 frame checks agree.
+
+### Matched entry addresses
+
+| Input | Chain | Adjacent | Split | Reverse |
+| --- | ---: | ---: | ---: | ---: |
+| Source | 1.0067 [0.9921, 1.0229] | 1.0086 [0.9946, 1.0202] | 1.0009 [0.9912, 1.0121] | 1.0023 [0.9922, 1.0153] |
+| Code | 0.9934 [0.9758, 1.0071] | 0.9897 [0.9752, 1.0005] | 0.9913 [0.9812, 1.0026] | 0.9963 [0.9810, 1.0093] |
+| PDF | 0.9593 [0.8850, 1.0063] | 0.8702 [0.8337, 0.9159] | 0.9657 [0.9207, 1.0326] | 1.0131 [0.9771, 1.0652] |
+| Periodic | 0.9999 [0.9669, 1.0358] | 0.9871 [0.9567, 1.0248] | 1.0048 [0.9641, 1.0470] | 1.0204 [0.9980, 1.0531] |
+| DVI | 0.9813 [0.9555, 1.0037] | 0.9760 [0.9555, 1.0009] | 0.9851 [0.9645, 1.0090] | 0.9930 [0.9723, 1.0234] |
+| SQLite | 1.0030 [0.9887, 1.0264] | 1.0166 [0.9980, 1.0295] | 1.0179 [1.0019, 1.0365] | 1.0203 [1.0024, 1.0342] |
+| Geometric mean | 0.9904 | 0.9734 | 0.9941 | 1.0075 |
+
+### Natural placement against Clang
+
+| Input | Control | Chain | Adjacent | Split | Reverse |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Source | 1.0693 [1.0503, 1.0909] | 1.1118 [1.0840, 1.1225] | 1.0873 [1.0560, 1.1235] | 1.1099 [1.0766, 1.1341] | 1.0698 [1.0494, 1.0841] |
+| Code | 1.1155 [1.0965, 1.1293] | 1.1232 [1.0667, 1.1466] | 1.0860 [1.0547, 1.1385] | 1.0983 [1.0783, 1.1173] | 1.0931 [1.0608, 1.1425] |
+| PDF | 0.9595 [0.8648, 1.0622] | 0.9185 [0.8322, 1.0644] | 0.8283 [0.7681, 0.9615] | 1.0319 [0.9407, 1.1245] | 0.9536 [0.8856, 1.0800] |
+| Periodic | 1.0714 [0.9715, 1.1944] | 1.1095 [1.0417, 1.2022] | 1.1064 [1.0486, 1.1871] | 1.0680 [1.0096, 1.1732] | 1.0916 [1.0064, 1.1919] |
+| DVI | 1.0669 [1.0296, 1.0977] | 1.1524 [1.0612, 1.1946] | 1.0659 [1.0232, 1.1120] | 1.1070 [1.0829, 1.1458] | 1.0902 [0.9989, 1.1444] |
+| SQLite | 1.1051 [1.0502, 1.1571] | 1.0984 [1.0638, 1.1447] | 1.1242 [1.0926, 1.1822] | 1.0788 [1.0482, 1.1106] | 1.0872 [1.0635, 1.1339] |
+| Geometric mean | 1.0634 | 1.0827 | 1.0442 | 1.0820 | 1.0630 |
+
+Removing PDF from the Adjacent result changes 0.9734 to 0.9955.
+The PDF interval favors the change and the SQLite point estimate
+moves the other way. Retain all inputs in the main comparison.
