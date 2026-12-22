@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R261 Compare the paired loop compiler with Clang on both releases](benchmarks/meaning/README.md#r261-compare-the-paired-loop-compiler-with-clang-on-both-releases) (#150). Keep the release measurements separate from the paired transformation trials. The remaining Zstd gap is larger than the LZ4 gap on both releases. Profile the newer release next.
+
 - 2026-12-22. [R260 Schedule the inputs of related variable shifts](benchmarks/meaning/README.md#r260-schedule-the-inputs-of-related-variable-shifts) (#150). Keep the current order. Lifting an entire count graph brings its inputs closer together but leaves partial results live across other graphs.
 
 - 2026-12-22. [R259 Compare two, three and four loop visits](benchmarks/meaning/README.md#r259-compare-two-three-and-four-loop-visits) (#150). Keep the two-visit limit. Four visits give a better natural mean than two but cost more code and miss the matched result.

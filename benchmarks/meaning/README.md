@@ -16018,3 +16018,55 @@ Time the three distinct objects on the six R225 inputs with
 With Early, the encoder alone adds 1,324,642 stack operands.
 Five of six matched intervals show a slowdown. All six Late
 intervals include one.
+
+## R261 Compare the paired loop compiler with Clang on both releases
+
+Repeat R248 with R258 and `--pair-cycles` immediately after
+`--chain-blocks`. Run [matched.py](matched.py) for 64 trials
+per placement, seeds 261 and 1,261. Check all 641 and 646
+function entry addresses for the four placements and compare
+streams before timing. Each cell gives Fiat time divided by
+Clang time with a paired 95% bootstrap interval.
+
+| Release | Input | LZ4 | zlib | Zstd |
+| --- | --- | ---: | ---: | ---: |
+| 1.5.7 | periodic | 1.0827 [1.0611, 1.0969] | 0.9905 [0.9801, 1.0150] | 1.0814 [1.0570, 1.0956] |
+| 1.5.7 | Source | 1.0989 [1.0860, 1.1079] | 1.0414 [1.0331, 1.0538] | 1.0586 [1.0484, 1.0654] |
+| 1.5.7 | SQLite | 1.0795 [1.0713, 1.0905] | 1.0379 [1.0277, 1.0529] | 1.0560 [1.0472, 1.0622] |
+| 1.5.7 | PDF | 0.8800 [0.8683, 0.8983] | 1.1093 [1.1008, 1.1255] | 1.0732 [1.0613, 1.0851] |
+| 1.5.7 | DVI | 1.0892 [1.0794, 1.0996] | 1.0484 [1.0404, 1.0546] | 1.0696 [1.0616, 1.0805] |
+| 1.5.7 | Code | 1.0882 [1.0781, 1.0987] | 1.0587 [1.0487, 1.0654] | 1.0953 [1.0872, 1.1041] |
+| 1.5.7 | Geometric mean | 1.0499 | 1.0471 | 1.0723 |
+| 1.6.0 | periodic | 1.0772 [1.0607, 1.0914] | 0.9859 [0.9754, 1.0002] | 1.0913 [1.0827, 1.1032] |
+| 1.6.0 | Source | 1.0871 [1.0812, 1.0914] | 1.0418 [1.0339, 1.0462] | 1.0796 [1.0716, 1.0854] |
+| 1.6.0 | SQLite | 1.0770 [1.0650, 1.0892] | 1.0463 [1.0385, 1.0535] | 1.0831 [1.0738, 1.0895] |
+| 1.6.0 | PDF | 0.8473 [0.8316, 0.8721] | 1.1116 [1.0834, 1.1274] | 1.0813 [1.0681, 1.0982] |
+| 1.6.0 | DVI | 1.0802 [1.0713, 1.0869] | 1.0503 [1.0400, 1.0594] | 1.0846 [1.0760, 1.0964] |
+| 1.6.0 | Code | 1.0861 [1.0755, 1.1043] | 1.0510 [1.0392, 1.0641] | 1.1000 [1.0876, 1.1115] |
+| 1.6.0 | Geometric mean | 1.0384 | 1.0472 | 1.0866 |
+
+Giving each of the 36 cells equal weight yields 1.0568,
+compared with 1.0658 in R248. Those runs took place at
+different times. Use R258 and R259 for paired comparisons
+of the transformation. The large PDF reduction masks a
+remaining 8–10% LZ4 gap on most other inputs. The compiler
+does not specialize on the input or the codec.
+
+### Bitcode to ELF
+
+Run [compile_pairs.py](compile_pairs.py) after the execution
+measurements. Use 32 trials per module with the same seeds.
+Check every output against its expected object. R258 uses
+pairing and R245 uses the seven R225 options. Clang 23 runs
+with `-O2 -ffunction-sections -Xclang -disable-llvm-passes -c`.
+All three read the same optimized BMI2 bitcode. Times include
+writing the object and exclude the frontend, linking and
+offline discovery. Ratios use paired times.
+
+| Release | R258 ms | R245 ms | Clang ms | R245 / R258 | Clang / R258 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1.5.7 | 379.5 | 376.6 | 4906.5 | 1.0047 [0.9514, 1.0213] | 12.83 [12.63, 13.32] |
+| 1.6.0 | 372.4 | 367.4 | 4924.5 | 0.9896 [0.9641, 1.0163] | 13.11 [12.91, 13.46] |
+
+Summed function bytes are 856,964 versus 614,234 and
+859,727 versus 616,302. Both size ratios remain about 1.40.

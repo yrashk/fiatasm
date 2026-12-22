@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R261 Compare the paired loop compiler with Clang on both releases](benchmarks/meaning/README.md#r261-compare-the-paired-loop-compiler-with-clang-on-both-releases)
+(#150) measures 1.057 times Clang execution across the two releases with pairing enabled. Bitcode to ELF compilation runs 12.83 to 13.11 times as fast as Clang.
+
 [R260 Schedule the inputs of related variable shifts](benchmarks/meaning/README.md#r260-schedule-the-inputs-of-related-variable-shifts)
 (#150) finds that moving shift counts early increases stack traffic by 2.89 million operands and slows Zstd by 1.74%. Delaying byte inputs has little effect.
 
