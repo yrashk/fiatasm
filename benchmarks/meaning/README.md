@@ -15780,3 +15780,53 @@ two versions that delay the truncation without delaying the
 address lose time. The most favorable matched mean, 0.9949,
 comes from SwapGEP. Its natural ratio to Clang is 1.0646,
 close to 1.0653 for Swap alone.
+
+## R257 Repeat indexed low byte reads on twelve inputs
+
+Use the first 256 KiB of each Silesia file from R249.
+Repeat R253 Control versus Low at the same function addresses
+with 64 trials per placement, seeds starting at 258. Check
+the three codec streams against Clang and time zlib alone.
+Hold the compiler fixed. Only the inputs and timing sample
+differ from the two corresponding R253 variants.
+
+### Matched entry addresses
+
+| Input | Low |
+| --- | ---: |
+| dickens | 0.9956 [0.9878, 1.0029] |
+| mozilla | 0.9767 [0.9680, 0.9905] |
+| mr | 0.9939 [0.9837, 1.0040] |
+| nci | 1.0113 [0.9969, 1.0203] |
+| ooffice | 0.9957 [0.9859, 1.0087] |
+| osdb | 0.9885 [0.9812, 1.0013] |
+| reymont | 1.0029 [0.9924, 1.0128] |
+| samba | 0.9816 [0.9569, 1.0054] |
+| sao | 0.9995 [0.9882, 1.0152] |
+| webster | 0.9836 [0.9630, 0.9964] |
+| x-ray | 0.9744 [0.9577, 0.9899] |
+| xml | 1.0086 [0.9904, 1.0221] |
+| Geometric mean | 0.9926 |
+
+### Natural placement against Clang
+
+| Input | Control | Low |
+| --- | ---: | ---: |
+| dickens | 1.0238 [0.9997, 1.0505] | 1.0157 [0.9779, 1.0446] |
+| mozilla | 1.0423 [1.0155, 1.0622] | 1.0335 [1.0057, 1.0633] |
+| mr | 0.9969 [0.9735, 1.0144] | 0.9833 [0.9655, 1.0042] |
+| nci | 0.9793 [0.9648, 1.0048] | 0.9914 [0.9569, 1.0023] |
+| ooffice | 1.0681 [1.0459, 1.0997] | 1.0652 [1.0420, 1.0896] |
+| osdb | 1.0656 [1.0391, 1.0842] | 1.0256 [1.0078, 1.0568] |
+| reymont | 0.9977 [0.9647, 1.0304] | 1.0087 [0.9804, 1.0385] |
+| samba | 1.1187 [1.0381, 1.1499] | 1.0711 [1.0167, 1.1095] |
+| sao | 1.0155 [0.9784, 1.0599] | 1.0163 [0.9874, 1.0759] |
+| webster | 1.0202 [0.9885, 1.0489] | 0.9881 [0.9651, 1.0126] |
+| x-ray | 1.0860 [1.0390, 1.1322] | 1.0566 [1.0216, 1.0900] |
+| xml | 0.9141 [0.8849, 0.9594] | 0.8991 [0.8834, 0.9459] |
+| Geometric mean | 1.0260 | 1.0119 |
+
+Low wins on nine files by point estimate. The paired 95%
+intervals exclude one on mozilla, webster and x-ray. The
+natural-placement improvement looks larger. The matching
+protocol gives the more conservative estimate.

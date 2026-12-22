@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R257 Repeat indexed low byte reads on twelve inputs](benchmarks/meaning/README.md#r257-repeat-indexed-low-byte-reads-on-twelve-inputs)
+(#150) measures a 0.74% reduction in matched zlib time for a separate low byte address, about half the reduction in R253.
+
 [R256 Schedule reads around a selected pointer](benchmarks/meaning/README.md#r256-schedule-reads-around-a-selected-pointer)
 (#150) measures seven combinations of pointer and read scheduling. The fastest cuts matched Zstd time by 0.51% across six inputs.
 

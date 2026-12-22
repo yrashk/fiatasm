@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R257 Repeat indexed low byte reads on twelve inputs](benchmarks/meaning/README.md#r257-repeat-indexed-low-byte-reads-on-twelve-inputs) (#150). Test the interaction with other changes before considering deployment. Three of twelve matched intervals favor Low. We still need to account for the same pattern in the Zstd decoder.
+
 - 2026-12-22. [R256 Schedule reads around a selected pointer](benchmarks/meaning/README.md#r256-schedule-reads-around-a-selected-pointer) (#150). Leave pointer scheduling unchanged. Only SQLite consistently favors delaying the address and the natural results do not separate the best two variants.
 
 - 2026-12-22. [R255 Separate loop alignment from invariant residency](benchmarks/meaning/README.md#r255-separate-loop-alignment-from-invariant-residency) (#150). Keep the existing alignment and register policy. Removing the stack operand still requires six entry paths and the timing intervals mostly overlap no change.
