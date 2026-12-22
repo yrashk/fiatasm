@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R289 Test guard specialization with shared loop exits](benchmarks/meaning/README.md#r289-test-guard-specialization-with-shared-loop-exits)
+(#150) Moving an invariant branch out of twelve Zstd loops increased executed stack traffic. The fastest duplicated layout took 1.0106 times the control runtime.
+
 [R288 Rank ready instructions by peak live values and dependency stalls](benchmarks/meaning/README.md#r288-rank-ready-instructions-by-peak-live-values-and-dependency-stalls)
 (#150) finds all eight schedules increase Zstd stack traffic despite accepting only lower scores with no higher estimated peak. The most favorable time ratio is 1.0021.
 

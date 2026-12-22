@@ -17709,3 +17709,61 @@ starting at seed 289. Count differences on six round trips.
 | DVI | 1.0778 [1.0630, 1.1020] | 1.1006 [1.0649, 1.1189] | 1.0878 [1.0725, 1.1160] | 1.0829 [1.0476, 1.1119] | 1.0972 [1.0647, 1.1140] | 1.0922 [1.0624, 1.1120] | 1.0899 [1.0651, 1.1176] | 1.0859 [1.0507, 1.1129] | 1.1000 [1.0835, 1.1321] |
 | SQLite | 1.0735 [1.0409, 1.1062] | 1.0966 [1.0755, 1.1233] | 1.0776 [1.0489, 1.0936] | 1.0819 [1.0536, 1.1149] | 1.0957 [1.0631, 1.1183] | 1.0788 [1.0399, 1.1050] | 1.1025 [1.0714, 1.1359] | 1.0976 [1.0572, 1.1353] | 1.0948 [1.0540, 1.1155] |
 | Geometric mean | 1.0819 | 1.0891 | 1.0978 | 1.0846 | 1.0925 | 1.1007 | 1.1097 | 1.0867 | 1.1082 |
+
+## R289 Test guard specialization with shared loop exits
+
+After splitting guards, look for a loop header testing an
+invariant comparison. One outcome skips a second test. The
+other reaches the same continuation or leaves the loop.
+Require a private second test with no results used outside
+that block. Limit the search to innermost loops with three
+to twelve blocks and at most 128 instructions, an ordinary
+preheader and one latch. Reject address-taken blocks,
+convergent calls and calls that forbid duplication.
+
+Exits only forms loop-closed SSA. After and Before put
+a copy of the loop after the latch or before the header,
+respectively. Omit the second test in the copy. Dispatch
+on the invariant once in the preheader. In the original
+loop go directly to the second test, or retain the invariant
+branch as well (Check). Update exit and internal phis.
+Verify the resulting functions. The experiment assumes
+a stable, defined comparison and no observable effects
+on the edge skipped by the original conditional branch.
+
+Find four seven-block loops in ZSTD_compressBlock_doubleFast
+and eight larger ones in ZSTD_compressBlock_fast. Use R286
+checks and timing starting at seed 290. Here are differences
+over six Zstd round trips.
+
+| Variant | Instructions | Stack operands | Copies | LEAs | Jumps | Executed bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Exits | +1,521,402 | +265,719 | +477,087 | 0 | +326,908 | +7,341,319 |
+| After | +1,853,240 | +775,124 | +396,765 | 0 | +187,610 | +7,326,109 |
+| AfterCheck | +2,213,898 | +697,260 | +342,992 | 0 | +445,919 | +9,036,423 |
+| Before | +1,853,240 | +775,124 | +396,765 | 0 | +187,610 | +7,326,109 |
+| BeforeCheck | +2,213,898 | +697,260 | +342,992 | 0 | +445,919 | +9,036,423 |
+
+### Matched entry addresses
+
+| Input | Exits | After | AfterCheck | Before | BeforeCheck |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Source | 0.9975 [0.9896, 1.0087] | 1.0101 [1.0009, 1.0210] | 1.0071 [1.0000, 1.0180] | 1.0139 [1.0047, 1.0236] | 1.0053 [0.9951, 1.0196] |
+| Code | 1.0206 [1.0151, 1.0288] | 1.0141 [1.0020, 1.0209] | 1.0197 [1.0123, 1.0259] | 1.0166 [1.0050, 1.0254] | 1.0185 [1.0111, 1.0278] |
+| PDF | 1.0541 [1.0403, 1.0669] | 1.0282 [1.0110, 1.0449] | 1.0415 [1.0202, 1.0526] | 1.0208 [1.0075, 1.0417] | 1.0312 [1.0193, 1.0448] |
+| Periodic | 1.0661 [1.0527, 1.0840] | 0.9961 [0.9779, 1.0181] | 1.0634 [1.0492, 1.0748] | 0.9944 [0.9789, 1.0108] | 1.0703 [1.0524, 1.0900] |
+| DVI | 1.0170 [1.0096, 1.0237] | 1.0109 [1.0041, 1.0172] | 1.0174 [1.0084, 1.0268] | 1.0221 [1.0124, 1.0305] | 1.0191 [1.0124, 1.0305] |
+| SQLite | 1.0083 [1.0000, 1.0139] | 1.0042 [0.9965, 1.0122] | 1.0051 [0.9964, 1.0138] | 1.0099 [1.0015, 1.0146] | 1.0093 [1.0022, 1.0151] |
+| Geometric mean | 1.0270 | 1.0106 | 1.0255 | 1.0129 | 1.0254 |
+
+### Natural placement against Clang
+
+| Input | Control | Exits | After | AfterCheck | Before | BeforeCheck |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Source | 1.0700 [1.0406, 1.0918] | 1.0748 [1.0596, 1.1144] | 1.0854 [1.0680, 1.1011] | 1.0852 [1.0468, 1.1015] | 1.0880 [1.0630, 1.1132] | 1.0861 [1.0513, 1.1126] |
+| Code | 1.0837 [1.0773, 1.1107] | 1.1175 [1.1060, 1.1270] | 1.1136 [1.0975, 1.1386] | 1.1286 [1.1114, 1.1526] | 1.1227 [1.1005, 1.1349] | 1.1270 [1.1095, 1.1438] |
+| PDF | 1.1196 [1.0939, 1.1402] | 1.1521 [1.1341, 1.1840] | 1.1314 [1.1139, 1.1617] | 1.1431 [1.1225, 1.1737] | 1.1268 [1.1023, 1.1852] | 1.1234 [1.1071, 1.1487] |
+| Periodic | 1.1043 [1.0781, 1.1228] | 1.1769 [1.1388, 1.2186] | 1.1006 [1.0575, 1.1245] | 1.1838 [1.1567, 1.2397] | 1.1141 [1.0750, 1.1416] | 1.1745 [1.1489, 1.2050] |
+| DVI | 1.0785 [1.0568, 1.0968] | 1.1128 [1.0986, 1.1297] | 1.0994 [1.0904, 1.1151] | 1.1087 [1.0888, 1.1190] | 1.0928 [1.0702, 1.1090] | 1.0974 [1.0833, 1.1189] |
+| SQLite | 1.0695 [1.0522, 1.0838] | 1.0740 [1.0568, 1.0989] | 1.0807 [1.0662, 1.0960] | 1.0742 [1.0492, 1.0858] | 1.0838 [1.0746, 1.0983] | 1.0831 [1.0614, 1.0989] |
+| Geometric mean | 1.0874 | 1.1174 | 1.1017 | 1.1200 | 1.1046 | 1.1148 |
