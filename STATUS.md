@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R300 Quantify the remaining codec gap and test sensitivity](benchmarks/meaning/README.md#r300-quantify-the-remaining-codec-gap-and-test-sensitivity)
+(#150) The R223 to R292 runtime gain survives dropping any one input, placement or codec. The paired ratio against Clang remains above one in every omission. Backend compilation remains over twelve times faster.
+
 [R299 Separate decoder effects from ordinary link placement](benchmarks/meaning/README.md#r299-separate-decoder-effects-from-ordinary-link-placement)
 (#150) LZ4 encoding improved 9.24% at equal function addresses. Its apparent 8.23% decoder regression on one static link did not repeat. Zlib decode still took 1.1361 times Clang.
 

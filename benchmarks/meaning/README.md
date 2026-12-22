@@ -18268,3 +18268,103 @@ exploratory, without adjustment for multiple comparisons.
 | zstd-encode | 1.0890 | 1.0725 | 0.9834 | 16 | 3 / 0 |
 | zstd-decode | 1.0880 | 1.0893 | 1.0007 | 7 | 0 / 0 |
 The largest relative gap is in zlib decode. Its contribution to total runtime also depends on the absolute time spent there.
+
+## R300 Quantify the remaining codec gap and test sensitivity
+
+### What changed since R223
+
+The x86-64 compiler reduced the measured gap from 8.24% to
+5.06% against Clang 23 in R295. Comparing the two Fiat builds
+directly gives a 2.83% improvement. The direct pairs and the
+two Clang comparisons use separate medians. R293 measured
+12.67 to 12.73 times the backend compilation throughput of
+Clang, including process startup. Both consume the same
+optimized bitcode. The measurement excludes the C frontend,
+offline rule discovery and linking. LLVM still supplies the
+bitcode reader. Function bodies occupy about 39% more bytes
+than Clang's.
+
+* R227, R239 and R242 select feature-legal counts, carry byte
+  addresses across joins and eliminate unused CPUID queries
+  under explicit effect constraints.
+* R245 and R258 keep paths together and pair guarded visits
+  while preserving both exits. R292 shares narrow counts and
+  selects memory updates with matching read/write effects.
+* R252, R276 and R291 extend the instruction database. Finding
+  an equivalent operation does not establish its profitability.
+  R291's narrower arithmetic stayed out of the online path.
+
+R294 measured a 5.75% gap on unused ranges of twelve known
+files. R296's ordinary static link gave a 4.67% gap for the
+sum of separately timed phases. Neither result generalizes
+to other CPUs or to a whole source build. R297 and R298
+measure how much the command-line options matter.
+
+### Reproduce the cumulative comparison
+
+Use R204 and R210's Direct O2 linked modules on x86-64 Linux
+with BMI2. Use LLVM 23 and the six R293 inputs in the same
+order on both releases. R223 is d5b91aa and R292 is e401d70.
+Build each checkout with make build/llvm-object build/llvm-placement.
+Keep each executable next to its own libmeaning.so. The current
+benchmark scripts accept the previous compiler by absolute path.
+
+For each module, set bc to the linked file, dir to a new output
+directory, old to the R223 checkout and seed to 295 or 1295.
+Set lz4, zlib and zstd to the three include directories. Set
+the six payload paths to 256 KiB files. From the current checkout
+run the following with a CPU available to the process.
+
+```sh
+base="--loop-spills --chain-blocks"
+tail_flags="--split-guards --delay-reads --simd-regions --vector-blocks --bitstream"
+previous="$base $tail_flags"
+current="$base --pair-cycles --loop-updates $tail_flags"
+taskset -c "$cpu" python3 benchmarks/meaning/matched.py \
+  "$dir" "$bc" "$lz4" "$zlib" "$zstd" \
+  --previous "$old/build/llvm-placement" --previous-options="$previous" \
+  --options="$current" --seed "$seed" --trials 48 \
+  --input "$periodic" --input "$source" --input "$sqlite" \
+  --input "$pdf" --input "$dvi" --input "$code"
+```
+
+Run `python3 benchmarks/meaning/sensitivity.py dir157 dir160`
+on those output directories. Group repeated inputs across releases.
+Take the median paired runtime ratio for each placement, input,
+module and codec. Recompute the geometric mean after removing
+each input, placement or codec in turn. The bounds show the
+range of these estimates. They are descriptive, without a
+confidence interpretation.
+
+| Ratio | All | Omit input | Omit placement | Omit codec |
+| --- | ---: | ---: | ---: | ---: |
+| Previous / Clang | 1.0824 | 1.0755 to 1.0913 | 1.0813 to 1.0830 | 1.0735 to 1.0927 |
+| Current / Clang | 1.0506 | 1.0459 to 1.0587 | 1.0488 to 1.0534 | 1.0419 to 1.0566 |
+| Current / previous | 0.9717 | 0.9646 to 0.9846 | 0.9696 to 0.9731 | 0.9646 to 0.9858 |
+
+### Where the remaining time goes
+
+Use `sensitivity.py --phases dir` on the R299 three-way
+measurements. Within each trial sum encode and decode for
+each codec. Take the median paired ratio by placement and
+input and the geometric mean of those ratios across all
+three codecs. Replace one Fiat phase time with its paired
+Clang measurement and repeat. This is arithmetic on samples.
+It assumes all other times stay fixed and predicts neither
+a particular optimization nor its effect on layout.
+
+For absolute differences take the median paired difference
+in microseconds per 256 KiB at each input and placement.
+Report the arithmetic mean of those medians.
+
+Measured sum ratio 1.0508
+
+| Phase | Mean paired excess in us | Ratio with phase at parity |
+| --- | ---: | ---: |
+| LZ4 encode | 28.99 | 1.0419 |
+| LZ4 decode | 1.67 | 1.0485 |
+| zlib encode | 494.02 | 1.0395 |
+| zlib decode | 144.14 | 1.0470 |
+| Zstd encode | 80.71 | 1.0312 |
+| Zstd decode | 26.65 | 1.0452 |
+The largest relative loss in R299 was zlib decoding. Closing that gap alone moves the combined estimate by only 0.38 percentage points. For a follow-up, measure Zstd and zlib encoder hot paths separately, keep the decoder and compile-time checks, and repeat the paired comparison before accepting any change. No codec-specific profiles or Clang substitutions enter the compiler.
