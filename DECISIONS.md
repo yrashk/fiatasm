@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R249 Check matched execution on unseen Silesia prefixes](benchmarks/meaning/README.md#r249-check-matched-execution-on-unseen-silesia-prefixes) (#150). The new samples support the R248 gap estimates. Only one of the 36 individual intervals lies entirely below one. Continue to judge changes by complete codec time on fixed inputs.
+
 - 2026-12-22. [R248 Measure the integrated compiler at matched addresses](benchmarks/meaning/README.md#r248-measure-the-integrated-compiler-at-matched-addresses) (#150). Keep the three integrated changes and look for gains that transfer between releases. LZ4 and zlib improve in both runs. The 1.5.7 Zstd gain does not carry over to 1.6.0.
 
 - 2026-12-22. [R247 Carry an intermediate from a load across a backedge](benchmarks/meaning/README.md#r247-carry-an-intermediate-from-a-load-across-a-backedge) (#150). Repeat the best candidate with the integrated loop layout on different data. Five alternatives slow down the mean, including moving the same chain immediately after the load.

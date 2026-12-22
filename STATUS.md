@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R249 Check matched execution on unseen Silesia prefixes](benchmarks/meaning/README.md#r249-check-matched-execution-on-unseen-silesia-prefixes)
+(#150) measures LZ4 at 1.079, zlib at 1.045 and Zstd at 1.072 times Clang on 12 new 256 KiB samples.
+
 [R248 Measure the integrated compiler at matched addresses](benchmarks/meaning/README.md#r248-measure-the-integrated-compiler-at-matched-addresses)
 (#150) puts the three codec means between 1.045 and 1.085 times Clang. Building the two modules takes about one thirteenth of Clang backend time.
 

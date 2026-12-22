@@ -15321,3 +15321,35 @@ dividing the separate medians. Summed function bytes are
 855,230 versus 614,234 and 857,993 versus 616,302. Both size
 ratios are about 1.39. No compilation interval indicates a
 10% slowdown from the opening compiler.
+
+## R249 Check matched execution on unseen Silesia prefixes
+
+Use R248's frozen compiler and 1.5.7 module. Run
+`python3 benchmarks/meaning/silesia.py silesia.zip start --position first`.
+Check that all 12 offsets are zero and every sample digest
+differs from the corresponding center sample. Compare stream
+bytes and all 641 entry addresses. Use matched.py with the
+12 inputs in alphabetical order, seed 249 and 48 trials per
+placement. Report Fiat time divided by Clang time.
+
+| Release | Input | LZ4 | zlib | Zstd |
+| --- | --- | ---: | ---: | ---: |
+| 1.5.7 | dickens | 1.0909 [1.0749, 1.1111] | 1.0408 [1.0204, 1.0568] | 1.0273 [1.0024, 1.0466] |
+| 1.5.7 | mozilla | 1.0675 [1.0523, 1.0805] | 1.0715 [1.0514, 1.0856] | 1.0602 [1.0395, 1.0830] |
+| 1.5.7 | mr | 1.0583 [1.0416, 1.0737] | 1.0259 [1.0126, 1.0364] | 1.0462 [1.0324, 1.0578] |
+| 1.5.7 | nci | 1.0620 [1.0406, 1.0825] | 0.9885 [0.9626, 1.0149] | 1.0796 [1.0642, 1.0951] |
+| 1.5.7 | ooffice | 1.1015 [1.0807, 1.1324] | 1.0662 [1.0409, 1.0913] | 1.0848 [1.0609, 1.1085] |
+| 1.5.7 | osdb | 1.0813 [1.0543, 1.1109] | 1.0631 [1.0296, 1.0838] | 1.0884 [1.0705, 1.1047] |
+| 1.5.7 | reymont | 1.0817 [1.0651, 1.0964] | 1.0514 [1.0358, 1.0666] | 1.0470 [1.0370, 1.0625] |
+| 1.5.7 | samba | 1.0758 [1.0460, 1.1045] | 1.0843 [1.0667, 1.1120] | 1.0644 [1.0473, 1.0783] |
+| 1.5.7 | sao | 1.0917 [1.0767, 1.1104] | 1.0706 [1.0535, 1.0892] | 1.1075 [1.0954, 1.1255] |
+| 1.5.7 | webster | 1.0790 [1.0642, 1.1022] | 1.0424 [1.0152, 1.0600] | 1.0627 [1.0427, 1.0798] |
+| 1.5.7 | x-ray | 1.0969 [1.0615, 1.1298] | 1.1109 [1.0916, 1.1436] | 1.0867 [1.0625, 1.0994] |
+| 1.5.7 | xml | 1.0593 [1.0288, 1.0883] | 0.9381 [0.9152, 0.9736] | 1.1146 [1.1016, 1.1326] |
+| 1.5.7 | Geometric mean | 1.0787 | 1.0452 | 1.0722 |
+
+For zlib the xml sample favors Fiat, nci includes parity and
+the remaining ten favor Clang. The per-input intervals here
+are descriptive and uncorrected for multiple comparisons.
+The 1.5.7 means in R248 were 1.0745, 1.0462 and 1.0691. Each
+of the three means changes by less than half a percentage point.
