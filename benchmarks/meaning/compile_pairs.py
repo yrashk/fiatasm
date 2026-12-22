@@ -1,8 +1,10 @@
 """Compare whole llvm-object processes using pinned, reversed pairs.
 
 Run under taskset on the desired core. Give each --variant as a compiler
-path and flags, without the covers, input or output arguments. Optionally
-provide one --expect object per variant from a previous runtime test.
+path and flags, without the covers, input or output arguments. With
+--with-clang, supply the Clang object last when using --expect. Its
+flags match matched.py. If checking prior outputs, supply one
+--expect object per compiler.
 """
 
 import argparse
@@ -30,10 +32,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bc", type=Path)
     parser.add_argument("--variant", type=shlex.split, action="append", required=True)
+    parser.add_argument("--with-clang", action="store_true",
+                        help="append Clang backend timing on the same bitcode")
     parser.add_argument("--expect", type=Path, action="append")
     parser.add_argument("--seed", type=int, default=152)
     parser.add_argument("--trials", type=int, default=80)
     args = parser.parse_args()
+    clang_index = len(args.variant)
+    if args.with_clang:
+        args.variant.append(["clang", "-O2", "-ffunction-sections",
+                             "-Xclang", "-disable-llvm-passes", "-c"])
     n = len(args.variant)
     if n < 2 or not all(args.variant):
         parser.error("provide at least two compiler commands")
@@ -48,7 +56,10 @@ def main():
         obj = Path(tmp) / "out.o"
 
         def measure(i):
-            cmd = [*args.variant[i], "tools/llvm_covers.json", args.bc, obj]
+            if i == clang_index:
+                cmd = [*args.variant[i], args.bc, "-o", obj]
+            else:
+                cmd = [*args.variant[i], "tools/llvm_covers.json", args.bc, obj]
             obj.unlink(missing_ok=True)
             start = time.perf_counter_ns()
             job = subprocess.run(cmd, stderr=subprocess.PIPE)

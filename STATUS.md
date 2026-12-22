@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R248 Measure the integrated compiler at matched addresses](benchmarks/meaning/README.md#r248-measure-the-integrated-compiler-at-matched-addresses)
+(#150) puts the three codec means between 1.045 and 1.085 times Clang. Building the two modules takes about one thirteenth of Clang backend time.
+
 [R247 Carry an intermediate from a load across a backedge](benchmarks/meaning/README.md#r247-carry-an-intermediate-from-a-load-across-a-backedge)
 (#150) tests six ways to place the operations after a carried load. Computing the full two-operation chain at the end of the header saves 1.12% on the matched LZ4 mean.
 

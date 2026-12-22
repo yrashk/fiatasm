@@ -15267,3 +15267,57 @@ from 1.0739 to 1.0605. Executed instruction count actually
 rises by 66,079 from 22,748,493 with codec_work.py. Register
 copies increase by 216,476, but executed bytes fall by 951,790.
 Treat the winner among six alternatives as exploratory.
+
+## R248 Measure the integrated compiler at matched addresses
+
+Repeat R225 with R245, 64 trials per placement, seeds 248
+and 1,248. Use the same seven options, BMI2 bitcode, CPU pinning,
+four offsets and order of six inputs. Check all entry addresses
+and streams before measuring. Each cell is Fiat time divided by
+Clang time with a paired bootstrap interval. The geometric means
+use the displayed per-input estimates.
+
+| Release | Input | LZ4 | zlib | Zstd |
+| --- | --- | ---: | ---: | ---: |
+| 1.5.7 | periodic | 1.0541 [1.0309, 1.0858] | 0.9859 [0.9682, 1.0091] | 1.0767 [1.0561, 1.1096] |
+| 1.5.7 | Source | 1.0858 [1.0747, 1.0979] | 1.0344 [1.0236, 1.0475] | 1.0588 [1.0463, 1.0685] |
+| 1.5.7 | SQLite | 1.0820 [1.0695, 1.0940] | 1.0317 [1.0184, 1.0460] | 1.0480 [1.0385, 1.0612] |
+| 1.5.7 | PDF | 1.0169 [0.9853, 1.0531] | 1.1321 [1.1016, 1.1514] | 1.0765 [1.0603, 1.1013] |
+| 1.5.7 | DVI | 1.1031 [1.0839, 1.1184] | 1.0413 [1.0276, 1.0520] | 1.0687 [1.0492, 1.0820] |
+| 1.5.7 | Code | 1.1078 [1.0910, 1.1202] | 1.0573 [1.0418, 1.0683] | 1.0863 [1.0771, 1.0945] |
+| 1.5.7 | Geometric mean | 1.0745 | 1.0462 | 1.0691 |
+| 1.6.0 | periodic | 1.0748 [1.0558, 1.0961] | 0.9846 [0.9698, 1.0002] | 1.1027 [1.0829, 1.1208] |
+| 1.6.0 | Source | 1.0871 [1.0710, 1.1027] | 1.0419 [1.0324, 1.0497] | 1.0748 [1.0675, 1.0835] |
+| 1.6.0 | SQLite | 1.0763 [1.0674, 1.0893] | 1.0336 [1.0253, 1.0445] | 1.0735 [1.0651, 1.0816] |
+| 1.6.0 | PDF | 1.0294 [1.0008, 1.0495] | 1.1099 [1.0999, 1.1295] | 1.0852 [1.0683, 1.1050] |
+| 1.6.0 | DVI | 1.0958 [1.0861, 1.1048] | 1.0498 [1.0401, 1.0588] | 1.0763 [1.0696, 1.0885] |
+| 1.6.0 | Code | 1.0955 [1.0862, 1.1060] | 1.0521 [1.0419, 1.0636] | 1.0963 [1.0874, 1.1024] |
+| 1.6.0 | Geometric mean | 1.0762 | 1.0447 | 1.0847 |
+
+R225 had LZ4 means of 1.0997 and 1.1000 and zlib means of
+1.0677 and 1.0648. The same code for those codecs runs in both
+modules. For Zstd, 1.0788 falls to 1.0691 on 1.5.7, while
+1.0813 becomes 1.0847 on 1.6.0. These historical comparisons
+include run-to-run variation. No codec meets parity on the mean.
+
+Use [compile_pairs.py](compile_pairs.py) with the regular R245
+and R223 llvm-object binaries, in that order, then `--with-clang`.
+Use 32 trials with the same seeds, one warm-up each and the
+same options as the runtime builds. Compare each output with
+its expected object on every run. Use a separate pinned core
+while the runtime test runs. Both processes can experience
+shared VM load. Clang 23 runs with `-O2 -ffunction-sections
+-Xclang -disable-llvm-passes -c`. This includes reading the
+optimized bitcode and writing ELF, excluding the C frontend,
+linker and offline generation.
+
+| Release | R245 ms | R223 ms | Clang ms | R223 / R245 | Clang / R245 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1.5.7 | 421.1 | 406.7 | 5512.7 | 1.0037 [0.9825, 1.0169] | 13.36 [13.07, 13.61] |
+| 1.6.0 | 392.9 | 393.0 | 5365.8 | 0.9811 [0.9346, 1.0108] | 13.59 [13.12, 14.02] |
+
+Ratios use medians of paired times, so they can differ from
+dividing the separate medians. Summed function bytes are
+855,230 versus 614,234 and 857,993 versus 616,302. Both size
+ratios are about 1.39. No compilation interval indicates a
+10% slowdown from the opening compiler.
