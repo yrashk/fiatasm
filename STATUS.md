@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R259 Compare two, three and four loop visits](benchmarks/meaning/README.md#r259-compare-two-three-and-four-loop-visits)
+(#150) finds two visits give the best matched mean of the three lengths. All three improve PDF and make little difference on the other five inputs.
+
 [R258 Pair two loop visits while preserving early exits](benchmarks/meaning/README.md#r258-pair-two-loop-visits-while-preserving-early-exits)
 (#150) adds an optional x64 two-iteration layout. On the Silesia prefixes it reduces matched LZ4 time by 2.30% and increases the xml time by 2.66%.
 

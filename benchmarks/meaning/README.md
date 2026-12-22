@@ -15915,3 +15915,49 @@ On a separate logical CPU, seed 1258, medians are 567.3 and
 Other tests were running on the machine. Neither interval
 establishes a change. Repeat against Clang with the release
 comparison.
+
+## R259 Compare two, three and four loop visits
+
+Use the R258 eligibility and extend the substitution map by
+one visit at a time. Each visit uses the preceding visit's
+complete set of backedge operands. Each copy retains both
+exit checks. The verifier caught an early draft that copied
+an already redirected branch. Now the original latch changes
+only after every copy is complete. All three lengths matched
+Clang in the R258 loop tests. The pair object matched R258
+exactly. All streams and 6,000 Zstd frame comparisons passed.
+
+Run the six inputs with 64 LZ4 trials per placement starting
+at seed 260. The total function bytes are 855,230 for Control,
+856,964 for Pair, 859,340 for Triple and 861,377 for Quad.
+The longer copies also move a later Zstd function. Its size
+difference comes from padding. It does not run in this timing
+comparison.
+
+### Matched entry addresses
+
+| Input | Pair | Triple | Quad |
+| --- | ---: | ---: | ---: |
+| Source | 1.0023 [0.9894, 1.0158] | 1.0069 [0.9969, 1.0158] | 1.0089 [0.9946, 1.0205] |
+| Code | 1.0008 [0.9871, 1.0126] | 1.0037 [0.9841, 1.0142] | 1.0016 [0.9884, 1.0202] |
+| PDF | 0.8408 [0.8208, 0.8658] | 0.8725 [0.8506, 0.8917] | 0.8515 [0.8342, 0.8749] |
+| Periodic | 1.0200 [1.0031, 1.0333] | 0.9966 [0.9810, 1.0097] | 1.0082 [0.9895, 1.0222] |
+| DVI | 0.9862 [0.9764, 0.9959] | 0.9933 [0.9789, 1.0044] | 1.0014 [0.9891, 1.0151] |
+| SQLite | 1.0061 [0.9888, 1.0185] | 1.0026 [0.9896, 1.0182] | 1.0172 [1.0035, 1.0284] |
+| Geometric mean | 0.9740 | 0.9780 | 0.9796 |
+
+### Natural placement against Clang
+
+| Input | Control | Pair | Triple | Quad |
+| --- | ---: | ---: | ---: | ---: |
+| Source | 1.1063 [1.0877, 1.1217] | 1.0844 [1.0631, 1.1070] | 1.1035 [1.0754, 1.1270] | 1.1186 [1.0888, 1.1406] |
+| Code | 1.1057 [1.0838, 1.1504] | 1.1124 [1.0676, 1.1478] | 1.1226 [1.1077, 1.1433] | 1.1219 [1.0951, 1.1324] |
+| PDF | 1.0126 [0.9881, 1.0476] | 0.8627 [0.8218, 0.8996] | 0.8911 [0.8353, 0.9227] | 0.7898 [0.7642, 0.8141] |
+| Periodic | 1.0933 [1.0651, 1.1222] | 1.0776 [1.0472, 1.1057] | 1.0643 [1.0314, 1.0871] | 1.0556 [1.0198, 1.0984] |
+| DVI | 1.0815 [1.0621, 1.1127] | 1.0970 [1.0721, 1.1409] | 1.0996 [1.0735, 1.1260] | 1.1089 [1.0633, 1.1374] |
+| SQLite | 1.0758 [1.0462, 1.1074] | 1.0817 [1.0536, 1.1250] | 1.0793 [1.0445, 1.1131] | 1.0894 [1.0595, 1.1057] |
+| Geometric mean | 1.0787 | 1.0488 | 1.0570 | 1.0398 |
+
+Periodic regresses for Pair and SQLite for Quad. The PDF
+intervals exclude one for all three. The apparent advantage
+of Quad at natural placement does not survive matching.
