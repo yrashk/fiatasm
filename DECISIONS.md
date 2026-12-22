@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R245 Group conditional loop paths in the x64 chain layout](benchmarks/meaning/README.md#r245-group-conditional-loop-paths-in-the-x64-chain-layout) (#150). Use the header-first order under the existing --chain-blocks option. This repeats the R240 gain without changing the header alignment rule. Preserve the original CFG, phi copies and explicit weights on the path choice.
+
 - 2026-12-22. [R244 Schedule table reads and bit merges together](benchmarks/meaning/README.md#r244-schedule-table-reads-and-bit-merges-together) (#150). Do not enable either local schedule. Moving the merges alone increases stack traffic. Combining the schedules reduces it, but all eighteen matched intervals include one.
 
 - 2026-12-22. [R243 Change the order of equally scaled address inputs](benchmarks/meaning/README.md#r243-change-the-order-of-equally-scaled-address-inputs) (#150). Leave index reassociation out of the emitter. The load still waits for the late shift. A smaller instruction count does not establish a shorter dependency chain.

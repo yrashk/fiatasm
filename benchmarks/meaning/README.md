@@ -15097,3 +15097,70 @@ The four objects passed 6,000 frame checks.
 The matched mean for Both changes by just 0.31%. The natural
 mean against Clang differs by 0.06 percentage points. These
 local changes do not explain the R238 time gap.
+
+## R245 Group conditional loop paths in the x64 chain layout
+
+Apply R235 Header only to eligible x64 chain layouts. Require an
+innermost loop with a preheader, a private side block and a
+latch. All three blocks end in conditional branches. Exclude
+phis in the side and latch. Skip branch weights on the header
+or side block by leaving those loops in their existing order.
+Latch weights are allowed. Insert each group at its earliest
+chain position. Checks in [llvm_triangle_check.py](../../spikes/llvm_triangle_check.py)
+exercise early exits, latch updates, explicit weights and a
+latch phi. Both settings agree with Clang on 49,152 results.
+
+Repeat the 12 center slices from R240 with 96 trials per
+placement, seeds starting at 246 and R239 as Control. The
+extraction path was named first, but the offsets and hashes
+match the center manifest. This is a repeat, not fresh data.
+The stream comparisons and 3,000 Zstd frame checks pass.
+
+### Matched entry addresses
+
+| Input | Header |
+| --- | ---: |
+| dickens | 0.9986 [0.9901, 1.0045] |
+| mozilla | 0.9714 [0.9635, 0.9782] |
+| mr | 0.9808 [0.9753, 0.9888] |
+| nci | 0.9916 [0.9791, 0.9990] |
+| ooffice | 0.9698 [0.9582, 0.9818] |
+| osdb | 0.9726 [0.9636, 0.9844] |
+| reymont | 0.9897 [0.9812, 1.0013] |
+| samba | 1.0080 [0.9979, 1.0157] |
+| sao | 0.9437 [0.9360, 0.9507] |
+| webster | 0.9798 [0.9708, 0.9884] |
+| x-ray | 0.9006 [0.8860, 0.9141] |
+| xml | 0.9900 [0.9766, 1.0070] |
+| Geometric mean | 0.9743 |
+
+### Natural placement against Clang
+
+| Input | Control | Header |
+| --- | ---: | ---: |
+| dickens | 1.1149 [1.0998, 1.1382] | 1.0940 [1.0820, 1.1122] |
+| mozilla | 1.1311 [1.1195, 1.1437] | 1.0964 [1.0781, 1.1083] |
+| mr | 1.1160 [1.0989, 1.1320] | 1.0705 [1.0533, 1.0819] |
+| nci | 1.0587 [1.0410, 1.0721] | 1.0547 [1.0322, 1.0680] |
+| ooffice | 1.1386 [1.1257, 1.1493] | 1.1127 [1.0990, 1.1302] |
+| osdb | 1.1016 [1.0872, 1.1265] | 1.0712 [1.0579, 1.0896] |
+| reymont | 1.0740 [1.0513, 1.1018] | 1.0822 [1.0540, 1.1023] |
+| samba | 1.0629 [1.0491, 1.0900] | 1.0568 [1.0307, 1.0813] |
+| sao | 1.1783 [1.1636, 1.2030] | 1.0851 [1.0728, 1.1116] |
+| webster | 1.1079 [1.0910, 1.1277] | 1.0914 [1.0691, 1.1010] |
+| x-ray | 1.2360 [1.1870, 1.2709] | 1.0712 [1.0334, 1.1058] |
+| xml | 0.9847 [0.9692, 0.9976] | 0.9868 [0.9594, 1.0030] |
+| Geometric mean | 1.1071 | 1.0723 |
+
+The integrated binary includes R242 as well. It groups 14 loops
+in five LZ4 functions, all identical to the tested treatment.
+Two grow by 16 bytes each. One unrelated Zstd decoder moves by
+32 bytes and grows by 32 bytes. The decoder at each position
+matches the earlier body at the same entry offset modulo 64.
+Integrated function sizes total 855,230 bytes.
+
+In 64 paired whole-process compilations (seed 245), the time
+ratio to R223 is 1.0242 [0.9964, 1.0433] for the new compiler
+and 1.0040 [0.9890, 1.0518] for R242. Each build reproduced the
+expected object. The integrated LLVM object suite passed.
+The integrated object also passed 1,500 frame comparisons.

@@ -801,6 +801,56 @@ struct Emitter : Native {
     return order;
   }
   bool chainBlocks = false;
+  // If a header branches directly to its latch or through one private
+  // block, keep both paths contiguous. Only regroup complete innermost
+  // loops. Preserve the chain order for explicitly weighted paths.
+  unsigned triangles = 0;
+  void groupTriangles(SmallVectorImpl<BasicBlock *> &order) {
+    DenseMap<BasicBlock *, unsigned> group;
+    SmallVector<BasicBlock *, 12> members;
+    for (auto *loop : loops.info.getLoopsInPreorder()) {
+      if (!loop->isInnermost() || loop->getNumBlocks() != 3 ||
+          !loop->getLoopPreheader())
+        continue;
+      auto *head = loop->getHeader(), *latch = loop->getLoopLatch();
+      if (!latch || latch == head ||
+          !llvm::all_of(loop->blocks(), [latch](BasicBlock *bb) {
+            auto *t = bb->getTerminator();
+            return StringRef(t->getOpcodeName()) == "br" &&
+                   t->getNumSuccessors() == 2 &&
+                   (bb == latch || !t->getMetadata(LLVMContext::MD_prof));
+          }))
+        continue;
+      auto *branch = head->getTerminator();
+      auto *side = branch->getSuccessor(branch->getSuccessor(0) == latch ? 1 : 0);
+      if (side == head || side == latch || !loop->contains(side) ||
+          !is_contained(successors(head), latch) ||
+          side->getSinglePredecessor() != head ||
+          !is_contained(successors(side), latch) ||
+          !side->phis().empty() || !latch->phis().empty())
+        continue;
+      for (auto *bb : {head, side, latch})
+        group[bb] = members.size();
+      members.append({head, side, latch});
+      ++triangles;
+    }
+    if (members.empty())
+      return;
+    SmallVector<BasicBlock *, 32> out;
+    for (auto *bb : order) {
+      auto it = group.find(bb);
+      if (it == group.end()) {
+        out.push_back(bb);
+      } else if (unsigned k = it->second; members[k]) {
+        out.append(members.begin() + k, members.begin() + k + 3);
+        members[k] = nullptr;
+      }
+    }
+    require(out.size() == order.size() && out.front() == order.front(),
+            "invalid loop grouping");
+    order.swap(out);
+  }
+
   unsigned chained = 0;
   bool useChains(Function &f) const {
     return chainBlocks && !loops.info.empty() && f.size() >= 8;
@@ -866,6 +916,7 @@ struct Emitter : Native {
         for (unsigned j = i; j != end; j = next[j])
           order.push_back(blocks[j]);
     require(order.size() == end, "incomplete block chains");
+    groupTriangles(order);
     return order;
   }
   // Form traces without changing the CFG used for liveness. Stay inside a
@@ -7085,6 +7136,7 @@ int main(int argc, char **argv) try {
         << e.bitShifts << " bit shifts, " << e.bitMasks << " bit fields, "
         << e.unaryCounts << " unary counts, " << e.bitTables << " bit tables, " << e.bitPairs << " bit pairs, " << e.bitHomes << " bit homes, "
         << e.loops.addressViews << " carried addresses, " << e.deadQueries << " dead queries, "
+        << e.triangles << " grouped loops, "
         << e.countSelected << " direct counts, " << e.scanCount << " scans, " << e.blockCount << " SIMD blocks, " << e.regionCount << " SIMD regions, " << e.packedCopies << " packed copies, " << e.packedCount << " packed stores, " << e.maskCount << " SIMD masks, " << e.reusedBroadcasts << " reused broadcasts, "
         << e.inherited.size() << " inherited bounds, " << e.rebuilt
         << " rebuilt addresses, " << e.splits << " resident splits, "

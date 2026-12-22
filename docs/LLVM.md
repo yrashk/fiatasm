@@ -438,7 +438,16 @@ can remove the jump. The pass uses profile estimates when available and
 otherwise weights each nesting level by four up to depth five.
 These weights are layout heuristics.
 
-Joining a tail to another chain's head makes the blocks adjacent.
+After building the chains, the emitter groups three-block
+innermost loops with a preheader. The header can go directly
+to the latch or visit a private side block first. When all three
+blocks branch conditionally and only the header can have phis,
+the order becomes header, side, latch. The first position of the
+three in the chain order determines where this group begins.
+Explicit branch weights on the header or the side block disable
+grouping. The log reports the number of `grouped loops`.
+
+Before grouping, each chain connects a tail to another chain's head.
 The entry stays first. The allocator sees the original graph,
 and branches that need phi copies still emit them. The diagnostic
 `chain edges` counts joins. Use the [R145 trace

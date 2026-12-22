@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R245 Group conditional loop paths in the x64 chain layout](benchmarks/meaning/README.md#r245-group-conditional-loop-paths-in-the-x64-chain-layout)
+(#150) reduces LZ4 time by 2.6% in the Silesia repeat. The chain layout now keeps three-block loops together when the two paths have no explicit branch weights.
+
 [R244 Schedule table reads and bit merges together](benchmarks/meaning/README.md#r244-schedule-table-reads-and-bit-merges-together)
 (#150) tests delaying table reads and moving bit merges forward. The combined schedule cuts 361,264 stack operands but adds 482,996 register copies.
 
