@@ -14946,3 +14946,55 @@ while jumps rise by 789,421. The latch now falls through two
 NOP instructions instead of one. Executed bytes rise by
 38,985,452. Combined also adds 10,367,934 instructions compared
 with View. Keep the smaller carried-address change alone.
+
+## R242 Skip unused register-only CPU queries
+
+R238 sampled a concentration immediately after CPUID. In the
+bitcode for ZSTD_compress the middle of three inline queries
+has no users. It has neither side effects nor memory accesses
+under its LLVM contract. The same occurs in five other functions.
+Check the opcode and exact constraints before testing whether
+the result is dead. See [the contract](../../docs/LLVM.md) and
+[the test](../../spikes/llvm_cpuid_check.py).
+
+The module goes from 18 CPUID instructions to 12, matching
+Clang. Summed function sizes drop from 855,246 to 855,102
+bytes. Use the R231 timing procedure on Zstd with 96 trials
+per placement and seeds starting at 243. Control is the R225
+object. Dead is the isolated removal. All streams matched.
+The Zstd level checks compared 3,000 frames.
+
+### Matched entry addresses
+
+| Input | Dead |
+| --- | ---: |
+| Source | 0.9911 [0.9819, 0.9967] |
+| Code | 0.9918 [0.9836, 1.0024] |
+| PDF | 0.9779 [0.9682, 0.9845] |
+| Periodic | 0.9698 [0.9613, 0.9774] |
+| DVI | 0.9950 [0.9891, 0.9984] |
+| SQLite | 0.9922 [0.9842, 1.0000] |
+| Geometric mean | 0.9863 |
+
+### Natural placement against Clang
+
+| Input | Control | Dead |
+| --- | ---: | ---: |
+| Source | 1.0711 [1.0608, 1.0846] | 1.0770 [1.0626, 1.0860] |
+| Code | 1.0808 [1.0607, 1.0964] | 1.0845 [1.0741, 1.1013] |
+| PDF | 1.0839 [1.0619, 1.1016] | 1.0542 [1.0372, 1.0779] |
+| Periodic | 1.0856 [1.0740, 1.1059] | 1.0650 [1.0536, 1.0793] |
+| DVI | 1.0737 [1.0563, 1.0853] | 1.0640 [1.0593, 1.0772] |
+| SQLite | 1.0578 [1.0469, 1.0744] | 1.0424 [1.0372, 1.0590] |
+| Geometric mean | 1.0755 | 1.0644 |
+
+The natural mean falls from 1.0755 to 1.0644 times Clang.
+The test includes setup on every 256 KiB round trip. It cannot
+predict the gain for a long stream with a reused context or a
+machine with a cheaper CPUID.
+
+With R239 also enabled, all 641 function bodies agree byte for
+byte with the corresponding isolated treatment or unchanged
+control. Compile time against R239 is 0.9949 [0.9737, 1.0088]
+in 48 paired trials with seed 242. The LLVM object suite passed.
+The CPUID cases passed on LLVM 18 and 23.

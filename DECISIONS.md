@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R242 Skip unused register-only CPU queries](benchmarks/meaning/README.md#r242-skip-unused-register-only-cpu-queries) (#150). Omit only validated queries with no side effects or users. Keep serializing barriers and calls lacking the required memory or exception guarantees. The benefit depends on virtualization and how frequently callers create a context.
+
 - 2026-12-22. [R241 Reserve a register on a short loop cycle](benchmarks/meaning/README.md#r241-reserve-a-register-on-a-short-loop-cycle) (#150). Leave the short-cycle register policy experimental. On top of the carried address only one of six paired intervals excludes no change. The extra edge paths and executed padding make register availability alone a poor acceptance test.
 
 - 2026-12-22. [R240 Repeat the loop layout comparison across Silesia](benchmarks/meaning/README.md#r240-repeat-the-loop-layout-comparison-across-silesia) (#150). Carry Header forward for integration testing. It preserves the existing alignment rule, improves nine input point estimates by at least 1%, and depends less on the unusually large x-ray result than Side does.

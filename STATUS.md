@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R242 Skip unused register-only CPU queries](benchmarks/meaning/README.md#r242-skip-unused-register-only-cpu-queries)
+(#150) removes an unused x64 CPUID from each of six functions and cuts Zstd time by 1.37% on this VM at matched addresses.
+
 [R241 Reserve a register on a short loop cycle](benchmarks/meaning/README.md#r241-reserve-a-register-on-a-short-loop-cycle)
 (#150) tests holding an invariant in RAX across a header and latch. Removing 7.13 million stack operands costs 10.37 million additional instructions in the measured zlib workload.
 

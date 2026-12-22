@@ -751,6 +751,12 @@ The emitter accepts a small set of inline assembly templates with exact
 constraints. These cover empty barriers, a tied integer identity and
 specific x86-64 alignment, nop, conditional move and CPUID forms. The
 three-output CPUID forms support only extraction of the second output.
+After validating the signature, the x86-64 emitter can omit an
+unused CPUID query marked `nounwind memory(none)`. The inline
+assembly must have no `sideeffect` or unwinding flag. The call
+must have no operand bundles, `noreturn` or `convergent` marker.
+Mark a serializing barrier `sideeffect` even if no register
+result is used. The log counts omitted calls as `dead queries`.
 Other templates fail compilation. LLVM noalias scope declarations carry
 metadata and emit no instructions.
 

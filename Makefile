@@ -566,6 +566,7 @@ llvm-object-check: build/llvm-object llvm-leaf-check
 	python3 spikes/llvm_bitstream_check.py
 	python3 spikes/llvm_counts_check.py
 	python3 spikes/llvm_address_views_check.py
+	python3 spikes/llvm_cpuid_check.py
 	python3 spikes/llvm_private_check.py
 	python3 spikes/llvm_guard_check.py
 

@@ -299,6 +299,8 @@ void emitChoice(CallInst &c) {
   ++asmChoices;
 }
 
+unsigned deadQueries = 0;
+
 // Other inline assembly retains its caller-save barrier.
 // Preserve RBX across the CPUID instruction.
 void assembly(CallInst &c) {
@@ -360,6 +362,15 @@ void assembly(CallInst &c) {
                             s->elements(),
                             [](Type *t) { return t->isIntegerTy(32); })),
         "unsupported cpuid signature");
+    // A serializing barrier must be declared sideeffect. Only omit a
+    // known, non-throwing register query with no observable output.
+    if (c.use_empty() && !c.hasOperandBundles() &&
+        !ia->hasSideEffects() && !ia->canThrow() &&
+        c.doesNotAccessMemory() && c.doesNotThrow() && !c.isConvergent() &&
+        !c.doesNotReturn()) {
+      ++deadQueries;
+      return;
+    }
     get(arg(0), ret);
     if (sub)
       get(arg(1), 1);
