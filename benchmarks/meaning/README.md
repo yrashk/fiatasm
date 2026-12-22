@@ -16946,3 +16946,61 @@ forms, the overlay's local identifier and two line numbers.
 All 186 comparisons across 35 cases agree with C, C++,
 Python, Rust, TypeScript and the reference encoding check.
 The full local suite was still running at publication.
+
+## R277 Combine private index and displacement operations
+
+Look for two adjacent stages of address formation in a
+block where the first address is private to the second.
+One has a constant byte displacement that fits signed 32
+bits. The other has a 64-bit index with stride 1, 2, 4 or 8.
+Require address space zero and 64-bit pointer indices.
+Construct one plain GEP with the same stride and displacement
+using a byte array as the source element type. Drop the
+original inbounds and no-wrap promises. Let the existing
+address selector handle the result.
+
+OffsetLast handles the index followed by the displacement
+(775 pairs). OffsetFirst handles the reverse (70). Both
+rewrites 817 pairs because earlier replacements can prevent
+later matches. The Join variants additionally require a phi
+consumer (144, 20 and 164 pairs). Verify each changed function,
+compare 10,500 frames and check streams. Use R274's LZ4
+protocol with seeds starting at 278.
+
+| Variant | Instructions | Stack operands | Copies | LEAs | Jumps | Executed bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| OffsetLast | -77,619 | +76 | +23,080 | -97,873 | +11,876 | -288,217 |
+| OffsetFirst | +112,466 | +164,842 | 0 | -44 | 0 | +668,519 |
+| Both | +34,847 | +164,918 | +23,080 | -97,917 | +11,876 | +380,302 |
+| JoinLast | -77,615 | 0 | +23,124 | -97,837 | +11,876 | -288,469 |
+| JoinFirst | +112,466 | +164,842 | 0 | -44 | 0 | +668,519 |
+| JoinBoth | +34,851 | +164,842 | +23,124 | -97,881 | +11,876 | +380,050 |
+
+### Matched entry addresses
+
+| Input | OffsetLast | OffsetFirst | Both | JoinLast | JoinFirst | JoinBoth |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Source | 0.9983 [0.9882, 1.0093] | 0.9972 [0.9803, 1.0106] | 0.9952 [0.9843, 1.0082] | 0.9983 [0.9871, 1.0090] | 1.0064 [0.9953, 1.0180] | 1.0010 [0.9877, 1.0169] |
+| Code | 0.9944 [0.9817, 1.0080] | 0.9827 [0.9706, 1.0022] | 1.0031 [0.9905, 1.0188] | 0.9867 [0.9740, 1.0005] | 0.9963 [0.9801, 1.0103] | 0.9985 [0.9868, 1.0199] |
+| PDF | 1.0041 [0.9628, 1.0366] | 0.9904 [0.9641, 1.0182] | 0.9942 [0.9673, 1.0237] | 0.9980 [0.9531, 1.0339] | 1.0118 [0.9843, 1.0430] | 0.9884 [0.9625, 1.0234] |
+| Periodic | 1.0063 [0.9853, 1.0252] | 0.9980 [0.9772, 1.0153] | 1.0095 [0.9944, 1.0296] | 0.9982 [0.9825, 1.0191] | 1.0078 [0.9939, 1.0213] | 0.9928 [0.9734, 1.0112] |
+| DVI | 0.9888 [0.9675, 1.0095] | 1.0039 [0.9810, 1.0267] | 1.0021 [0.9870, 1.0260] | 0.9769 [0.9608, 0.9908] | 0.9850 [0.9643, 1.0046] | 0.9847 [0.9655, 1.0069] |
+| SQLite | 0.9867 [0.9683, 1.0077] | 1.0008 [0.9786, 1.0262] | 1.0227 [1.0092, 1.0443] | 0.9968 [0.9716, 1.0235] | 0.9960 [0.9711, 1.0212] | 1.0029 [0.9826, 1.0237] |
+| Geometric mean | 0.9964 | 0.9955 | 1.0044 | 0.9924 | 1.0005 | 0.9947 |
+
+### Natural placement against Clang
+
+| Input | Control | OffsetLast | OffsetFirst | Both | JoinLast | JoinFirst | JoinBoth |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Source | 1.0866 [1.0600, 1.1445] | 1.0991 [1.0658, 1.1311] | 1.0858 [1.0491, 1.1022] | 1.1043 [1.0737, 1.1369] | 1.0854 [1.0542, 1.1055] | 1.0878 [1.0654, 1.1097] | 1.0949 [1.0643, 1.1277] |
+| Code | 1.0867 [1.0449, 1.1097] | 1.0913 [1.0561, 1.1225] | 1.0729 [1.0422, 1.1071] | 1.1114 [1.0966, 1.1327] | 1.1002 [1.0551, 1.1375] | 1.0952 [1.0607, 1.1174] | 1.0945 [1.0583, 1.1084] |
+| PDF | 0.8512 [0.8161, 0.8961] | 0.8314 [0.8144, 0.8566] | 0.8583 [0.8251, 0.8857] | 0.8390 [0.8003, 0.8761] | 0.8625 [0.8182, 0.9106] | 0.8685 [0.8377, 0.9343] | 0.8657 [0.8079, 0.9123] |
+| Periodic | 1.0911 [1.0666, 1.1236] | 1.1387 [1.0789, 1.1759] | 1.1098 [1.0655, 1.1519] | 1.0955 [1.0550, 1.1361] | 1.1221 [1.0855, 1.1623] | 1.1389 [1.1115, 1.1735] | 1.1169 [1.0826, 1.1455] |
+| DVI | 1.0446 [1.0018, 1.0808] | 1.0653 [1.0355, 1.0875] | 1.0447 [0.9997, 1.0889] | 1.0291 [1.0084, 1.0804] | 1.0454 [1.0294, 1.0772] | 1.0530 [1.0298, 1.1015] | 1.0389 [1.0163, 1.0758] |
+| SQLite | 1.0241 [0.9627, 1.0935] | 1.0170 [0.9791, 1.0726] | 1.0534 [0.9927, 1.1202] | 1.0534 [0.9943, 1.0988] | 1.0520 [0.9627, 1.1140] | 1.0152 [0.9764, 1.0485] | 1.0235 [0.9621, 1.0994] |
+| Geometric mean | 1.0270 | 1.0351 | 1.0339 | 1.0341 | 1.0408 | 1.0392 | 1.0354 |
+
+R274's 11,424 LZ4 block checks also pass. The order of the
+operations matters. Combining a leading displacement at a
+join adds 164,842 stack operands while eliminating only 44
+LEAs on the six round trips.

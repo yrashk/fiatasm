@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R277 Combine private index and displacement operations](benchmarks/meaning/README.md#r277-combine-private-index-and-displacement-operations) (#150). Test JoinLast with count projections and byte updates before adopting it. Only the DVI interval excludes one in its favor and its natural result is slower.
+
 - 2026-12-22. [R276 Derive byte stores and updates from x64 meanings](benchmarks/meaning/README.md#r276-derive-byte-stores-and-updates-from-x64-meanings) (#150). Keep the ISA forms and independent solver check. Leave the compiler experiment disabled pending broader execution results. The new ADD forms tie the latency of separate operations before copies.
 
 - 2026-12-22. [R275 Measure byte memory updates within one block](benchmarks/meaning/README.md#r275-measure-byte-memory-updates-within-one-block) (#150). Model the missing byte forms and retain Low for a combined test. Its SQLite input improves but five of the six intervals include one.
