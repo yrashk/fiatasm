@@ -15164,3 +15164,55 @@ ratio to R223 is 1.0242 [0.9964, 1.0433] for the new compiler
 and 1.0040 [0.9890, 1.0518] for R242. Each build reproduced the
 expected object. The integrated LLVM object suite passed.
 The integrated object also passed 1,500 frame comparisons.
+
+## R246 Test the carried address on twelve Silesia files
+
+Use the R240 Silesia center manifest. Freeze the R239 pair
+before this zlib run. R240 and R245 used these same samples
+for LZ4. No sample or function identifier enters selection.
+Use the R231 procedure with 64 trials per placement, seeds
+starting at 247 and increments of 2,000. Compare against Fiat
+Control at matched entries. The natural column ratios compare
+each compiler output against Clang. All checks on the encoded
+streams passed.
+
+### Matched entry addresses
+
+| Input | View |
+| --- | ---: |
+| dickens | 0.9845 [0.9686, 0.9996] |
+| mozilla | 0.9808 [0.9683, 0.9887] |
+| mr | 0.9677 [0.9577, 0.9762] |
+| nci | 0.9727 [0.9600, 0.9856] |
+| ooffice | 0.9707 [0.9644, 0.9800] |
+| osdb | 0.9743 [0.9649, 0.9845] |
+| reymont | 0.9768 [0.9705, 0.9841] |
+| samba | 0.9702 [0.9587, 0.9800] |
+| sao | 0.9745 [0.9631, 0.9842] |
+| webster | 0.9781 [0.9672, 0.9880] |
+| x-ray | 0.9802 [0.9722, 0.9870] |
+| xml | 0.9967 [0.9845, 1.0096] |
+| Geometric mean | 0.9772 |
+
+### Natural placement against Clang
+
+| Input | Control | View |
+| --- | ---: | ---: |
+| dickens | 1.0303 [1.0025, 1.0791] | 1.0131 [0.9764, 1.0311] |
+| mozilla | 1.0964 [1.0649, 1.1246] | 1.0529 [1.0421, 1.0720] |
+| mr | 1.0440 [1.0079, 1.0692] | 1.0063 [0.9828, 1.0319] |
+| nci | 1.0256 [0.9940, 1.0560] | 0.9815 [0.9637, 1.0290] |
+| ooffice | 1.0960 [1.0665, 1.1115] | 1.0594 [1.0457, 1.0772] |
+| osdb | 1.0663 [1.0406, 1.0902] | 1.0374 [0.9988, 1.0615] |
+| reymont | 1.0362 [1.0151, 1.0508] | 1.0107 [0.9956, 1.0241] |
+| samba | 1.0420 [1.0196, 1.0749] | 0.9936 [0.9745, 1.0222] |
+| sao | 1.0770 [1.0597, 1.1069] | 1.0571 [1.0392, 1.0770] |
+| webster | 1.0176 [0.9974, 1.0347] | 0.9976 [0.9854, 1.0246] |
+| x-ray | 1.1358 [1.1111, 1.1554] | 1.1122 [1.0817, 1.1318] |
+| xml | 0.9205 [0.9059, 0.9336] | 0.8895 [0.8630, 0.9152] |
+| Geometric mean | 1.0477 | 1.0162 |
+
+The matched improvement is 2.28% on this set and 1.51% in
+R239. Only xml has a matched interval that includes one.
+These are per-file intervals without a multiple-test correction.
+They measure timing noise on fixed samples.

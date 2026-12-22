@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R246 Test the carried address on twelve Silesia files](benchmarks/meaning/README.md#r246-test-the-carried-address-on-twelve-silesia-files)
+(#150) measures the R239 zlib change on a second input set. Matched time falls by 2.28%. Eleven of twelve individual intervals favor carrying the address.
+
 [R245 Group conditional loop paths in the x64 chain layout](benchmarks/meaning/README.md#r245-group-conditional-loop-paths-in-the-x64-chain-layout)
 (#150) reduces LZ4 time by 2.6% in the Silesia repeat. The chain layout now keeps three-block loops together when the two paths have no explicit branch weights.
 
