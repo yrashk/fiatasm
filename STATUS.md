@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R297 Measure the cost of enabling the complete codec configuration](benchmarks/meaning/README.md#r297-measure-the-cost-of-enabling-the-complete-codec-configuration)
+(#150) The full x64 configuration ran in 0.9157 times the runtime of --bitstream alone. The largest change was on Zstd at 0.8482. The paired build ratio was 1.0037.
+
 [R296 Time ordinary links and separate encoding from decoding](benchmarks/meaning/README.md#r296-time-ordinary-links-and-separate-encoding-from-decoding)
 (#150) Across 18 inputs the sum of encode and decode took 1.0467 times plain Clang with ordinary static linking. LZ4 encode improved against R223 but decode took 1.0823 times as long.
 

@@ -18160,3 +18160,27 @@ so compare the results with R295 only qualitatively.
 | Zstd sum | 1.0024 | 1.0861 | 0.9977 |
 | Overall sum | 0.9843 | 1.0467 | 0.9731 |
 The sum weights each direction by its elapsed time on the input. A faster encoder can conceal a slower decoder.
+
+## R297 Measure the cost of enabling the complete codec configuration
+
+On the R293 release with Zstd 1.6.0 the plain compiler
+rejects llvm.x86.bmi.bzhi.64. Use --bitstream alone as the
+functional baseline. Compare against the full set of switches
+from the same source tree and against Clang 23. Run R295
+with --previous-options=--bitstream and the same compiler
+on both sides. Use 32 trials at each matched placement and
+48 pairs in compile_pairs.py. Start at seed 297.
+
+All three builds contain 646 functions. The smaller option
+set emits 985,333 bytes, the full set 858,813 and Clang
+616,302. Measure the six R293 inputs in the same order.
+
+| Codec | Bitstream / Clang | Full / Clang | Full / bitstream |
+| --- | ---: | ---: | ---: |
+| lz4 | 1.1124 | 1.0466 | 0.9397 |
+| zlib | 1.0797 | 1.0454 | 0.9634 |
+| zstd | 1.2690 | 1.0796 | 0.8482 |
+| All | 1.1508 | 1.0571 | 0.9157 |
+
+Median build times in ms 400.1 403.4 and paired ratio 1.0037 [0.9692, 1.0260]
+The complete invocation uses `--loop-spills --chain-blocks --pair-cycles --loop-updates --split-guards --delay-reads --simd-regions --vector-blocks --bitstream` before the covers, input and output arguments.

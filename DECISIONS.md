@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R297 Measure the cost of enabling the complete codec configuration](benchmarks/meaning/README.md#r297-measure-the-cost-of-enabling-the-complete-codec-configuration) (#150). Document the exact options. Plain llvm-object cannot compile this BMI2 module. The full set cut 126,520 bytes and closed much of the Zstd gap without a clear build-time penalty.
+
 - 2026-12-22. [R296 Time ordinary links and separate encoding from decoding](benchmarks/meaning/README.md#r296-time-ordinary-links-and-separate-encoding-from-decoding) (#150). Check the apparent decoder losses at controlled placements. Even changing only the Clang section option moved the combined LZ4 result by 3.55%.
 
 - 2026-12-22. [R295 Compare the starting and integrated compilers in the same trials](benchmarks/meaning/README.md#r295-compare-the-starting-and-integrated-compilers-in-the-same-trials) (#150). Use the simultaneous comparison for cumulative claims. Build ratios include one in both intervals. The largest runtime improvement was on LZ4. Zstd 1.6.0 remains 7.88% behind Clang.
