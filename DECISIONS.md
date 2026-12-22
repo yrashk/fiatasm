@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R298 Measure the marginal runtime of five option groups](benchmarks/meaning/README.md#r298-measure-the-marginal-runtime-of-five-option-groups) (#150). Keep the full configuration for comparisons. Removing SIMD hurt all three codec means. No single removal improved all three. These conditional effects need not add up to the full advantage over bitstream alone.
+
 - 2026-12-22. [R297 Measure the cost of enabling the complete codec configuration](benchmarks/meaning/README.md#r297-measure-the-cost-of-enabling-the-complete-codec-configuration) (#150). Document the exact options. Plain llvm-object cannot compile this BMI2 module. The full set cut 126,520 bytes and closed much of the Zstd gap without a clear build-time penalty.
 
 - 2026-12-22. [R296 Time ordinary links and separate encoding from decoding](benchmarks/meaning/README.md#r296-time-ordinary-links-and-separate-encoding-from-decoding) (#150). Check the apparent decoder losses at controlled placements. Even changing only the Clang section option moved the combined LZ4 result by 3.55%.

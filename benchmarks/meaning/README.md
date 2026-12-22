@@ -18184,3 +18184,64 @@ set emits 985,333 bytes, the full set 858,813 and Clang
 
 Median build times in ms 400.1 403.4 and paired ratio 1.0037 [0.9692, 1.0260]
 The complete invocation uses `--loop-spills --chain-blocks --pair-cycles --loop-updates --split-guards --delay-reads --simd-regions --vector-blocks --bitstream` before the covers, input and output arguments.
+
+## R298 Measure the marginal runtime of five option groups
+
+Remove one switch or dependent pair from R293 at a time
+on the 1.6.0 module. Spills removes --loop-spills, Chain
+removes --chain-blocks and --pair-cycles, Guards removes
+--split-guards, Delay removes --delay-reads and SIMD
+removes --simd-regions and --vector-blocks. Retain
+--loop-updates and --bitstream in every variant.
+
+Run vector_blocks.py with the same R292 placement compiler
+for each variant. Start at seed 299 with inputs in R290 order
+and add 2,000 per input. Compare all streams before timing.
+Use 32 trials per placement. Ratios below one favor removing
+the option. The final Zstd column instead compares to plain
+Clang with natural layouts. Build times are descriptive.
+
+| Variant | Build ms | Zstd | LZ4 | zlib | Natural Zstd / Clang |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Spills | 408.4 | 1.0816 | 0.9934 | 1.0071 | 1.1810 |
+| Chain | 432.1 | 1.0068 | 1.0415 | 0.9833 | 1.1069 |
+| Guards | 427.1 | 1.0200 | 1.0014 | 0.9946 | 1.1095 |
+| Delay | 435.4 | 1.0010 | 1.0046 | 0.9880 | 1.1165 |
+| SIMD | 441.1 | 1.0066 | 1.0182 | 1.0186 | 1.1161 |
+
+The median of the six control build medians was 433.9 ms.
+
+### Zstd
+
+| Input | Spills | Chain | Guards | Delay | SIMD |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Source | 1.0762 [1.0643, 1.0924] | 1.0221 [1.0087, 1.0432] | 1.0154 [1.0025, 1.0281] | 0.9996 [0.9872, 1.0142] | 1.0162 [0.9995, 1.0305] |
+| Code | 1.0924 [1.0722, 1.1107] | 1.0196 [1.0071, 1.0330] | 1.0262 [1.0156, 1.0433] | 1.0035 [0.9892, 1.0141] | 1.0126 [0.9954, 1.0249] |
+| PDF | 1.1104 [1.0854, 1.1377] | 0.9737 [0.9573, 0.9961] | 1.0257 [0.9889, 1.0551] | 1.0120 [0.9935, 1.0371] | 1.0108 [0.9707, 1.0446] |
+| Periodic | 1.0862 [1.0561, 1.1293] | 1.0228 [0.9968, 1.0456] | 1.0395 [0.9958, 1.0733] | 1.0197 [0.9849, 1.0488] | 1.0180 [0.9902, 1.0488] |
+| DVI | 1.0795 [1.0595, 1.1019] | 1.0200 [1.0028, 1.0448] | 1.0227 [0.9962, 1.0360] | 0.9998 [0.9770, 1.0172] | 1.0104 [0.9977, 1.0299] |
+| SQLite | 1.0461 [0.9933, 1.0738] | 0.9840 [0.9333, 1.0203] | 0.9910 [0.9421, 1.0115] | 0.9717 [0.9271, 1.0114] | 0.9723 [0.9303, 1.0393] |
+
+### LZ4
+
+| Input | Spills | Chain | Guards | Delay | SIMD |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Source | 0.9672 [0.9469, 0.9868] | 1.0077 [0.9914, 1.0352] | 0.9884 [0.9747, 1.0030] | 0.9945 [0.9723, 1.0166] | 1.0050 [0.9813, 1.0184] |
+| Code | 0.9928 [0.9742, 1.0129] | 1.0320 [1.0142, 1.0521] | 1.0198 [0.9980, 1.0333] | 1.0137 [0.9963, 1.0292] | 1.0229 [1.0043, 1.0504] |
+| PDF | 1.0572 [1.0199, 1.1200] | 1.2181 [1.1634, 1.2694] | 0.9887 [0.9600, 1.0301] | 1.0102 [0.9747, 1.0615] | 1.0387 [1.0037, 1.0756] |
+| Periodic | 0.9918 [0.9615, 1.0145] | 0.9828 [0.9656, 1.0053] | 1.0080 [0.9853, 1.0319] | 1.0006 [0.9763, 1.0196] | 1.0131 [0.9892, 1.0366] |
+| DVI | 0.9704 [0.9488, 0.9987] | 1.0158 [0.9948, 1.0454] | 1.0086 [0.9906, 1.0251] | 0.9935 [0.9694, 1.0238] | 1.0327 [1.0052, 1.0555] |
+| SQLite | 0.9838 [0.9417, 1.0326] | 1.0091 [0.9782, 1.0526] | 0.9955 [0.9411, 1.0369] | 1.0151 [0.9681, 1.0581] | 0.9974 [0.9481, 1.0391] |
+
+### zlib
+
+| Input | Spills | Chain | Guards | Delay | SIMD |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Source | 1.0212 [1.0053, 1.0394] | 1.0100 [0.9894, 1.0210] | 0.9924 [0.9734, 1.0046] | 0.9906 [0.9694, 1.0069] | 1.0280 [1.0032, 1.0496] |
+| Code | 1.0158 [1.0003, 1.0250] | 0.9821 [0.9673, 0.9952] | 0.9956 [0.9793, 1.0080] | 0.9901 [0.9755, 1.0133] | 1.0003 [0.9917, 1.0174] |
+| PDF | 1.0112 [0.9897, 1.0323] | 0.9991 [0.9712, 1.0196] | 1.0030 [0.9896, 1.0298] | 0.9984 [0.9759, 1.0107] | 1.0357 [1.0042, 1.0588] |
+| Periodic | 0.9921 [0.9682, 1.0234] | 0.9751 [0.9573, 1.0044] | 0.9874 [0.9636, 1.0267] | 0.9909 [0.9593, 1.0128] | 1.0478 [1.0193, 1.0685] |
+| DVI | 1.0119 [0.9810, 1.0364] | 1.0060 [0.9594, 1.0250] | 1.0082 [0.9748, 1.0252] | 0.9869 [0.9580, 1.0043] | 1.0303 [0.9877, 1.0537] |
+| SQLite | 0.9906 [0.9652, 1.0495] | 0.9296 [0.8786, 0.9863] | 0.9810 [0.9145, 1.0334] | 0.9716 [0.9234, 1.0332] | 0.9714 [0.8843, 1.0046] |
+
+The largest footprint change came from removing SIMD. It added 87,361 function bytes across 69 changed bodies. Removing delayed reads changed only three bodies.

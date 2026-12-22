@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R298 Measure the marginal runtime of five option groups](benchmarks/meaning/README.md#r298-measure-the-marginal-runtime-of-five-option-groups)
+(#150) Disabling loop spill handling slowed Zstd by 8.16%. Disabling chaining and pairing together slowed LZ4 by 4.15% but sped up zlib by 1.67%.
+
 [R297 Measure the cost of enabling the complete codec configuration](benchmarks/meaning/README.md#r297-measure-the-cost-of-enabling-the-complete-codec-configuration)
 (#150) The full x64 configuration ran in 0.9157 times the runtime of --bitstream alone. The largest change was on Zstd at 0.8482. The paired build ratio was 1.0037.
 
