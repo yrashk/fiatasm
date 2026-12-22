@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2026-12-22. [R287 Discover six ways to share successively shifted values](benchmarks/meaning/README.md#r287-discover-six-ways-to-share-successively-shifted-values) (#150). Keep the search offline. The fastest graph with explicit byte casts beats Index clearly on PDF alone. At natural placement none improves the rounded control mean.
+
 - 2026-12-22. [R286 Schedule complete read-only regions by output and operand order](benchmarks/meaning/README.md#r286-schedule-complete-read-only-regions-by-output-and-operand-order) (#150). Keep the original order. Counting live outputs and time spent waiting for dependencies may distinguish orders that a walk from each root treats equally. Test those scores next.
 
 - 2026-12-22. [R285 Preserve a frame slot across disjoint signed reads](benchmarks/meaning/README.md#r285-preserve-a-frame-slot-across-disjoint-signed-reads) (#150). Keep the local slot fact for the joint test. The measured saving is in executed work. All six time intervals include one. Leave both broader tracking policies out since they add at least 1.89 million stack operands.

@@ -102,6 +102,9 @@ Full lowering verification remains open. Run `make wave7` with Z3 and Unicorn to
 
 ## Instruction meanings
 
+[R287 Discover six ways to share successively shifted values](benchmarks/meaning/README.md#r287-discover-six-ways-to-share-successively-shifted-values)
+(#150) derives six dependency graphs with the same three-cycle sum. MiddleB reduces matched Zstd time by 1.28% relative to Control. Index alone saves 0.61%.
+
 [R286 Schedule complete read-only regions by output and operand order](benchmarks/meaning/README.md#r286-schedule-complete-read-only-regions-by-output-and-operand-order)
 (#150) tests twelve orders in 39 regions. Each raises matched Zstd time, by 0.46% to 2.70%. Forward saves 543,688 stack operands at the cost of 605,895 extra copies.
 
