@@ -96,6 +96,65 @@ fp_program *fp_parse(const char *path, int nover, char **overs, fp_read_fn read,
   return NULL;
 }
 
+typedef struct {
+  const char *name, *src;
+  int64_t len;
+  fp_read_fn prev;
+  void *prev_user;
+} MemRead;
+
+static uint8_t *read_mem(void *user, const char *path, int64_t *n) {
+  MemRead *m = user;
+  if (strcmp(path, m->name) == 0) {
+    uint8_t *buf = xrealloc(NULL, (size_t)m->len + 1);
+    if (m->len > 0) memcpy(buf, m->src, (size_t)m->len);
+    *n = m->len;
+    return buf;
+  }
+  return m->prev(m->prev_user, path, n);
+}
+
+int fp_append_source(fp_program *p, const char *name, const char *src, int64_t len, char **diag_out) {
+  Ctx *c = p->ctx;
+  World *w = p->w;
+  MemRead mr = {name, src, len, c->read, c->user};
+  c->read = read_mem;
+  c->user = &mr;
+  c->fatal.n = 0;
+  i64 prev_src_over = c->src_overlays.n;
+  int how = setjmp(c->jump);
+  if (!how) {
+    w->lines.n = 0;
+    w->pending.n = 0;
+    load(w, name, 0);
+    parse(w, &p->top, 0, false);
+    if (c->src_overlays.n > prev_src_over) {
+      i64 old_over = p->over.n;
+      c->loading_overlay = true;
+      for (i64 i = prev_src_over; i < c->src_overlays.n; i++) {
+        w->lines.n = 0;
+        w->pending.n = 0;
+        load(w, c->src_overlays.v[i], 0);
+        parse(w, &p->over, 0, false);
+      }
+      c->loading_overlay = false;
+      if (p->linked && p->over.n > old_over) {
+        Ids added = {p->over.v + old_over, p->over.n - old_over, 0};
+        p->lastover = link_overlays(w, &added);
+      }
+    }
+    c->read = mr.prev;
+    c->user = mr.prev_user;
+    if (diag_out) *diag_out = NULL;
+    return 1;
+  }
+  c->loading_overlay = false;
+  c->read = mr.prev;
+  c->user = mr.prev_user;
+  if (diag_out) *diag_out = fatal_text(c, (JumpKind)how);
+  return 0;
+}
+
 static fp_result result_ok(uint8_t *data, size_t n) {
   fp_result r;
   memset(&r, 0, sizeof r);

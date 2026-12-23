@@ -4,13 +4,23 @@ A generator turns a rule database (`docs/RULEDB.md`) into plain source in a host
 
     ports/<lang>/fiat-<lang> --emit-encoder DB OUT
 
-**Status:** all five ports: Python (the reference, `ports/python/fiat/encoder.py`), C (C99), C++ (C++20 header), Rust and TS. Each port's `fiat-<lang>-encrun` compiles or loads the generated file under its strictest warnings.
+**Status:** all five ports: Python (the reference, `ports/python/fiat/encoder.py`), C (C99), C++ (C++20 header), Rust and TS. Each port's `fiat-<lang>-encrun` compiles or loads the generated file under its strictest warnings. See [Assembling from C, C++, Rust, Python and TypeScript](HOST_API.md) for complete examples using generated register types, block builders and higher-level instructions in all five languages.
 
 ## What is generated
 
 - **Classes.** Each register class of the database, its registers by name and value, in the database's order: a dict in Python, an enum (or constants) where the language has one.
 - **One function per rule** that has a form that is linear and not plain pc. Its parameters are the rule's operands in pattern order: a register (by name, or by value in the class), or a 64-bit number. A rule with a linear relative form (docs/RULEDB.md, "Relative operands") takes first the statement's address, a 64-bit number named `at`; an operand that would be named `at` is then `at_`. Its forms without a relative operand ignore `at`. It returns the bytes, or none when no form covers the operands; the caller then assembles with the engine. Its doc comment is the rule's pattern, identity and place.
 - **`BY_ID`**: rule identity to function, for tools that find rules with `--query` or in the model, and the set of rules whose function takes `at` (`TAKES_AT` in Python; the other ports' entries by identity take the address always and drop it where unused).
+
+### Generated API by language
+
+| Language | Register type | Rule function return | Refusal reason | Lookup by rule id |
+|---|---|---|---|---|
+| Python | `CLASSES['<cls>']` (names or ints) | `bytes \| None` | `why(rule_id, *args)` | `BY_ID`, `TAKES_AT` |
+| TypeScript | `CLASS_<cls>` const + union type | `Uint8Array \| null` | `why(id, at, args)` | `BY_ID`, `TAKES_AT` |
+| Rust | `pub enum <Cls>` (`#[repr(i64)]`) | `Option<Vec<u8>>` | `why(id, at, args)` | `BY_ID` |
+| C++20 | `fiat_encoder::regs::<cls>` (`enum class`) | `std::optional<bytes>` | `fiat_encoder::why(id, at, args)` | `by_id`, `find_rule(id)` |
+| C99 | `enum <cls>` (`<cls>_<reg>`) | byte count or `-1` into `out` (`_fiat_max_bytes`) | `_fiat_why_<fn>(..., out, &why)` | `_fiat_encode`, `_fiat_encode_why` |
 
 **Names.** A function is named by the rule's head and one word per operand (its class, or `n` for a number), joined by `_`, every character outside `[A-Za-z0-9_]` written `_`, a leading digit or a keyword of the language prefixed or suffixed with `_`. A name seen before gets `_2`, `_3`, ... in rule order, the first suffix still free. Each function also disambiguates its parameter names after sanitizing them, in operand order. Names are per language: a keyword, a standard library name the language forbids redefining, or a name the generated code itself uses (`BY_ID`, `CLASSES`, `why` in Python, ...) gets `_`; register aliases get no function of their own. Generated code's own names begin with `_fiat_`.
 

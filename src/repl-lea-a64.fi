@@ -1,0 +1,8 @@
+@says "Embedded ISA libraries can put REPL state beyond the signed 21-bit reach of adr"
+rule lea d:reg, t
+| fits(21, t - $)
+    adr d, t
+|
+    adrp d, t
+    add.lo12 d, d, t
+end

@@ -62,6 +62,23 @@ export function parseProgram(path: string, args: readonly string[], overlays: re
   return { world, top, over };
 }
 
+/** Parse Fiat source text under virtual filename `name` and return a Program with its nodes appended to `top`. */
+export function appendSource(prog: Program, name: string, src: string): Program {
+  const prev = prog.world.session.read;
+  prog.world.session.read = (p: string): string | null => (p === name ? src : prev(p));
+  const top: Node[] = [...prog.top];
+  try {
+    prog.world.lines = [];
+    prog.world.meant.clear();
+    prog.world.notes.clear();
+    load(prog.world, name, 0);
+    parse(prog.world, top, 0, false);
+  } finally {
+    prog.world.session.read = prev;
+  }
+  return { world: prog.world, top, over: prog.over };
+}
+
 /** Put overlay rules and shapes above the program's (SPEC 12). Returns the oldest overlay shape. */
 export function linkProgram(w: World, over: readonly Node[]): Shape | null {
   for (const n of over) {
