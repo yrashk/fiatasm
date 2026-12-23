@@ -11,6 +11,10 @@
 
 include "types.fi"
 
+; Scalar register forms count one VM instruction per slot. This cost
+; measures interpreter work in slots, independent of any particular JIT.
+state reg[11]
+
 let r0  : reg = 0
 let r1  : reg = 1
 let r2  : reg = 2

@@ -204,7 +204,7 @@ set r0, 42
     assert encoding in output and "r--  code   @code" in output
     assert "This target is assemble-only." in output
     assert "Use :reset to clear it before changing the target." in output
-    assert "<fiat>/rv64.fi:" in output and "13 05 a0 02" in output
+    assert "<fiat>/gen/rv64-ext.fi:" in output and "13 05 a0 02" in output
     assert output.rstrip().endswith("0x000000000000002a")
 
     branch_and_data = """repl_branch:

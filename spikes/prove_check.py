@@ -220,8 +220,8 @@ def check_encoding_mutations():
         (code, origin, arms), = prove.assemble(arch, [case], FIAT, trace=True)
         witness = f'{arch} {prove.statement(*case, "origin")}'
         required = prove.source_arms(arch)
-        native = os.path.join(ROOT, 'lib', f'{arch}.fi')
-        assert any(key[0] == native and key[2] == arm and required[key].pattern.partition(' |')[0] == pattern
+        native = {os.path.join(ROOT, 'lib', f'{arch}.fi'), os.path.join(ROOT, 'lib', 'gen', f'{arch}-ext.fi')}
+        assert any(key[0] in native and key[2] == arm and required[key].pattern.partition(' |')[0] == pattern
                    for key in arms & required.keys()), (
             f'{witness}: expected a final-round trace for {pattern} arm {arm + 1}'
         )
