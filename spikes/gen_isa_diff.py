@@ -136,6 +136,8 @@ def _synth_cases_from_gen(isa, gen_rel=None):
                 cases.append((head, f'.option rvc\n{head}', head))
             elif base_isa == 'rv64':
                 cases.append((head, f'.option norvc\n{head}', head))
+            elif base_isa == 'a64' and head == 'dmb.ish':
+                cases.append(('dmb.ish', 'dmb ish', head))
             else:
                 cases.append((head, head, head))
             continue
@@ -203,6 +205,33 @@ def _synth_cases_from_gen(isa, gen_rel=None):
             continue
         if base_isa == 'a64' and head == 'svc':
             cases.append(('svc 3', 'svc #3', head))
+            continue
+        if base_isa == 'a64' and head.startswith('b.'):
+            cases.append((f'{head} $', f'{head} .', head))
+            continue
+        if base_isa == 'a64' and head.startswith('csel.'):
+            cc = head.split('.', 1)[1]
+            cases.append((f'{head} x5, x6, x7', f'csel x5, x6, x7, {cc}', head))
+            continue
+        if base_isa == 'a64' and head.startswith('cset.'):
+            cc = head.split('.', 1)[1]
+            cases.append((f'{head} x5', f'cset x5, {cc}', head))
+            continue
+        if base_isa == 'a64' and head == 'add.lo12':
+            cases.append(('add.lo12 x5, x6, 24', 'add x5, x6, #24', head))
+            continue
+        if base_isa == 'a64' and head in ('and.imm', 'orr.imm', 'eor.imm'):
+            op = head.split('.', 1)[0]
+            cases.append((f'{head} x5, x6, 1, 0, 7', f'{op} x5, x6, #0xff', head))
+            continue
+        if base_isa == 'a64' and head in ('lsl', 'lsr', 'asr'):
+            cases.append((f'{head} x5, x6, 3', f'{head} x5, x6, #3', head))
+            continue
+        if base_isa == 'a64' and head in ('ubfx', 'sbfx', 'bfi'):
+            cases.append((f'{head} x5, x6, 4, 8', f'{head} x5, x6, #4, #8', head))
+            continue
+        if base_isa == 'a64' and head in ('ldp', 'stp'):
+            cases.append((f'{head} x5, x6, [x7 + 16]', f'{head} x5, x6, [x7, #16]', head))
             continue
         if base_isa == 'a64' and head in ('ld1', 'ld2', 'ld3', 'ld4', 'st1', 'st2', 'st3', 'st4', 'ld1r', 'ld2r', 'ld3r', 'ld4r') and ops[-1] == '[b:reg]':
             # NEON structure load/store: ld2 v1.4s, v2.4s, [x3] -> ld2 { v1.4s, v2.4s }, [x3]

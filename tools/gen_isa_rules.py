@@ -3233,15 +3233,124 @@ def generate_a64(cache_dir, online=False):
                     tmpl = ''.join(at.itertext()).strip()
                     parts = tmpl.split(None, 1)
                     mnem = parts[0].lower()
-                    if not re.match(r'^[a-z][a-z0-9_.]*$', mnem):
-                        continue
-                    if mnem in existing:
+                    if mnem != 'b.<cond>' and not re.match(r'^[a-z][a-z0-9_.]*$', mnem):
                         continue
                     ops = re.sub(r'\s+', ' ', parts[1].strip()) if len(parts) > 1 else ''
                     # Normalize "{, #0}" / " {,#0}" -> "{,#0}"
                     ops_norm = ops.replace('{, #0}', '{,#0}').replace(' {,#0}', '{,#0}')
                     fixed, var_fields = _parse_a64_bits(rd, enc)
                     if fixed is None:
+                        continue
+
+                    a64_core_meta = isa_core_meta.A64_CORE_META
+                    def _emit_a64_alias(amnem, pat, body_lines, fiat_s, gas_s):
+                        if amnem in existing or (amnem, pat) in seen_rules or (amnem, pat) not in a64_core_meta:
+                            return
+                        seen_rules.add((amnem, pat))
+                        enc_name = enc.attrib.get('name', sec_id)
+                        meta = a64_core_meta[(amnem, pat)]
+                        rl = list(meta['says']) + [f'@from "Arm ARM (A64 XML 2023-12), {sec_id} ({enc_name})"'] + list(meta['props'])
+                        if meta['cost']:
+                            rl.append(meta['cost'])
+                        if len(body_lines) == 1 and not body_lines[0].startswith(('assert ', 'a.require_imm ')):
+                            rl.append(f'rule {amnem} {pat} => {body_lines[0]}' if pat else f'rule {amnem} => {body_lines[0]}')
+                        else:
+                            rl.append(f'rule {amnem} {pat}' if pat else f'rule {amnem}')
+                            rl.extend(f'    {b}' for b in body_lines)
+                            rl.append('end')
+                        buckets[icls].extend(rl)
+                        mnem_set.add(amnem)
+                        test_cases.append((fiat_s, gas_s, icls))
+
+                    # Emit dotted / alias / bitfield / logical-imm / pair rules derived from MRA XML base encodings
+                    if mnem == 'b.<cond>' and fixed == 0x54000000:
+                        for cname, cc in (('eq', 0), ('ne', 1), ('hs', 2), ('lo', 3), ('mi', 4), ('pl', 5),
+                                          ('vs', 6), ('vc', 7), ('hi', 8), ('ls', 9), ('ge', 10), ('lt', 11),
+                                          ('gt', 12), ('le', 13)):
+                            _emit_a64_alias(f'b.{cname}', 't', ['a.require_imm t', f'a.bcc {cc}, t'],
+                                            f'b.{cname} $', f'b.{cname} .')
+                        continue
+                    if mnem == 'csel' and fixed == 0x9A800000:
+                        for cname, cc in (('eq', 0), ('ne', 1), ('hs', 2), ('lo', 3), ('ge', 10), ('lt', 11), ('gt', 12), ('le', 13)):
+                            _emit_a64_alias(f'csel.{cname}', 'd:reg, n:reg, m:reg', [f'a.csel {cc}, d, n, m'],
+                                            f'csel.{cname} x5, x6, x7', f'csel x5, x6, x7, {cname}')
+                    if mnem == 'csinc' and fixed == 0x9A800400:
+                        for cname, cc in (('eq', 0), ('ne', 1), ('hs', 2), ('lo', 3), ('ge', 10), ('lt', 11), ('gt', 12), ('le', 13)):
+                            _emit_a64_alias(f'cset.{cname}', 'd:reg', [f'a.cset {cc}, d'],
+                                            f'cset.{cname} x5', f'cset x5, {cname}')
+                    if mnem == 'add' and fixed == 0x91000000:
+                        _emit_a64_alias('add.lo12', 'd:reg, n:reg, t', [
+                            'a.require_imm t', f'emit 4, 0x{fixed:08X}|((t&0xFFF)<<10)|(n<<5)|d',
+                        ], 'add.lo12 x5, x6, 24', 'add x5, x6, #24')
+                    if mnem == 'sub' and fixed == 0xCB000000:
+                        _emit_a64_alias('neg', 'd:reg, m:reg', [f'a.rrr 0x{fixed:08X}, d, 31, m'],
+                                        'neg x5, x6', 'neg x5, x6')
+                    if mnem == 'orn' and fixed == 0xAA200000:
+                        _emit_a64_alias('mvn', 'd:reg, m:reg', [f'a.rrr 0x{fixed:08X}, d, 31, m'],
+                                        'mvn x5, x6', 'mvn x5, x6')
+                    if mnem == 'ands' and fixed == 0xEA000000:
+                        _emit_a64_alias('tst', 'n:reg, m:reg', [f'a.rrr 0x{fixed:08X}, 31, n, m'],
+                                        'tst x5, x6', 'tst x5, x6')
+                    if mnem == 'madd' and fixed == 0x9B000000:
+                        _emit_a64_alias('mul', 'd:reg, n:reg, m:reg', [f'a.rrr 0x{fixed | (31 << 10):08X}, d, n, m'],
+                                        'mul x5, x6, x7', 'mul x5, x6, x7')
+                    if mnem == 'dmb' and fixed == 0xD50330BF:
+                        _emit_a64_alias('dmb.ish', '', [f'emit 4, 0x{fixed | (0xB << 8):08X}'],
+                                        'dmb.ish', 'dmb ish')
+                    if mnem in ('and', 'orr', 'eor') and fixed in (0x92000000, 0xB2000000, 0xD2000000):
+                        am = f'{mnem}.imm'
+                        _emit_a64_alias(am, 'd:reg, n:reg, N, immr, imms', [
+                            'a.require_imm N', 'a.require_imm immr', 'a.require_imm imms',
+                            f'assert (((N == 1) & ((imms >> 6) == 0) & (imms != 63)) | ((N == 0) & ((((imms >> 5) == 0) & (imms != 31)) | (((imms >> 4) == 2) & (imms != 47)) | (((imms >> 3) == 6) & (imms != 55)) | (((imms >> 2) == 14) & (imms != 59)) | (imms == 60)))) & ((immr >> 6) == 0), "{am}: not a bitmask immediate (N, immr, imms)"',
+                            f'emit 4, 0x{fixed:08X}|(N<<22)|(immr<<16)|(imms<<10)|(n<<5)|d',
+                        ], f'{am} x5, x6, 1, 0, 7', f'{mnem} x5, x6, #0xff')
+                    if mnem == 'ubfm' and fixed == 0xD3400000:
+                        _emit_a64_alias('lsl', 'd:reg, s:reg, n', [
+                            'a.require_imm n', 'assert (n >> 6) == 0, "lsl: shift out of range"',
+                            f'emit 4, 0x{fixed:08X}|(((64-n)&63)<<16)|((63-n)<<10)|(s<<5)|d',
+                        ], 'lsl x5, x6, 3', 'lsl x5, x6, #3')
+                        _emit_a64_alias('lsr', 'd:reg, s:reg, n', [
+                            'a.require_imm n', 'assert (n >> 6) == 0, "lsr: shift out of range"',
+                            f'emit 4, 0x{fixed | (63 << 10):08X}|(n<<16)|(s<<5)|d',
+                        ], 'lsr x5, x6, 3', 'lsr x5, x6, #3')
+                        _emit_a64_alias('ubfx', 'd:reg, n:reg, lsb, width', [
+                            'a.require_imm lsb', 'a.require_imm width',
+                            'assert (lsb >= 0) & (lsb < 64) & (width >= 1) & (width <= 64 - lsb), "ubfx bitfield out of range"',
+                            f'emit 4, 0x{fixed:08X}|(lsb<<16)|((lsb+width-1)<<10)|(n<<5)|d',
+                        ], 'ubfx x5, x6, 4, 8', 'ubfx x5, x6, #4, #8')
+                    if mnem == 'sbfm' and fixed == 0x93400000:
+                        _emit_a64_alias('asr', 'd:reg, s:reg, n', [
+                            'a.require_imm n', 'assert (n >> 6) == 0, "asr: shift out of range"',
+                            f'emit 4, 0x{fixed | (63 << 10):08X}|(n<<16)|(s<<5)|d',
+                        ], 'asr x5, x6, 3', 'asr x5, x6, #3')
+                        _emit_a64_alias('sbfx', 'd:reg, n:reg, lsb, width', [
+                            'a.require_imm lsb', 'a.require_imm width',
+                            'assert (lsb >= 0) & (lsb < 64) & (width >= 1) & (width <= 64 - lsb), "sbfx bitfield out of range"',
+                            f'emit 4, 0x{fixed:08X}|(lsb<<16)|((lsb+width-1)<<10)|(n<<5)|d',
+                        ], 'sbfx x5, x6, 4, 8', 'sbfx x5, x6, #4, #8')
+                    if mnem == 'bfm' and fixed == 0xB3400000:
+                        _emit_a64_alias('bfi', 'd:reg, n:reg, lsb, width', [
+                            'a.require_imm lsb', 'a.require_imm width',
+                            'assert (lsb >= 0) & (lsb < 64) & (width >= 1) & (width <= 64 - lsb), "bfi bitfield out of range"',
+                            f'emit 4, 0x{fixed:08X}|(((64-lsb)&63)<<16)|((width-1)<<10)|(n<<5)|d',
+                        ], 'bfi x5, x6, 4, 8', 'bfi x5, x6, #4, #8')
+                    if mnem == 'ldp' and fixed == 0xA9400000:
+                        _emit_a64_alias('ldp', 'd1:reg, d2:reg, [b:reg + o]', [
+                            'a.require_imm o',
+                            'assert d1 != d2, "ldp needs distinct destinations"',
+                            'assert ((o & 7) == 0) & fits(7, o >> 3), "ldp offset must be 8-byte aligned in -512..504"',
+                            f'emit 4, 0x{fixed:08X}|(((o>>3)&0x7F)<<15)|(d2<<10)|(b<<5)|d1',
+                        ], 'ldp x5, x6, [x7 + 16]', 'ldp x5, x6, [x7, #16]')
+                        continue
+                    if mnem == 'stp' and fixed == 0xA9000000:
+                        _emit_a64_alias('stp', 's1:reg, s2:reg, [b:reg + o]', [
+                            'a.require_imm o',
+                            'assert ((o & 7) == 0) & fits(7, o >> 3), "stp offset must be 8-byte aligned in -512..504"',
+                            f'emit 4, 0x{fixed:08X}|(((o>>3)&0x7F)<<15)|(s2<<10)|(b<<5)|s1',
+                        ], 'stp x5, x6, [x7 + 16]', 'stp x5, x6, [x7, #16]')
+                        continue
+
+                    if mnem in existing:
                         continue
                     # Optional fields that default to 0 when omitted in syntax
                     opt_zero = set()
