@@ -81,7 +81,7 @@ CORE_CHECKS = isa elfcheck libfiat search withcheck optcheck m7 m8 wave3 wave4 w
 ifeq ($(HOST),Linux-x86_64)
 REPL_SRC = src/fiat-repl-linux-x64.fi
 REPL_ASM = build/fiat-x64
-CORE_CHECKS += replcheck
+CORE_CHECKS += replcheck build/fiat-repl-linux-a64
 else ifeq ($(HOST),Linux-aarch64)
 LIBFIAT_ARCH = a64
 REPL_SRC = src/fiat-repl-linux-a64.fi
