@@ -16,7 +16,7 @@ so the two share bugs: they are one oracle used two ways.
 
 usage: mcheck.py ISA [--tests N] [--seed S] [--oracle unicorn|qemu|both] [--rule HEAD]... [--lib FILE] [--no-z3]
        mcheck.py ISA --plant     plant known mistakes in meanings and encodings; each must be caught"""
-import argparse, os, random, re, resource, subprocess, sys, tempfile, time
+import argparse, faulthandler, os, random, re, resource, subprocess, sys, tempfile, time
 from collections import ChainMap, Counter, defaultdict
 
 import importlib.util
@@ -1867,6 +1867,9 @@ def plant(isa_cls, n, seed):
 
 
 def main():
+    faulthandler.enable()
+    if hasattr(sys.stdout, 'reconfigure'):
+        sys.stdout.reconfigure(line_buffering=True)
     ap = argparse.ArgumentParser(description='Check meanings against emulators')
     ap.add_argument('isa', choices=sorted(ISAS))
     ap.add_argument('--tests', type=int, default=3000)

@@ -297,8 +297,10 @@ def main():
         plant(directory, 'rv64-ext.control_jal', 'd = pc + 4\n    pc = t',
               'd = pc + 2\n    pc = t', 'Z3 counterexample', 'means: x10 ==')
         # Machine and meaning agree on addition. A wrong oracle must still fail.
-        plant(directory, 'x64-ext.extra_addsd', 'fp_add(64, 0, old(rax), old(rcx))',
-              'fp_sub(64, 0, old(rax), old(rcx))', 'plain: fp_canon', 'means: fp_canon')
+        plant(directory, 'x64-ext.extra_addsd',
+              '@when addsd xmm15, xmm1\n@when movq rax, xmm15\n@ensure fp_canon(64, rax) == fp_add(64, 0, old(rax), old(rcx))',
+              '@when addsd xmm15, xmm1\n@when movq rax, xmm15\n@ensure fp_canon(64, rax) == fp_sub(64, 0, old(rax), old(rcx))',
+              'plain: fp_canon', 'means: fp_canon')
         # Change only the tested displacement. Report stores use this helper too.
         plant(directory, 'x64.memory_mov_64_store', '@when mov [rcx + 8], rax',
               '@when mov [rcx + 16], rax', 'Z3 counterexample', 'plain: mem2 ==')

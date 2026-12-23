@@ -335,7 +335,7 @@ query means div@538325ea
 ---
 fiat-query 1
 means div@538325ea
-means div@538325ea lib/gen/rv64-ext.fi:903
+means div@538325ea lib/gen/rv64-ext.fi:692
   if (== b 0)
     set d (neg 1)
   else

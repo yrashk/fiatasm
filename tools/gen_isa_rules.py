@@ -80,8 +80,8 @@ RV64_BASE_URL = 'https://raw.githubusercontent.com/riscv/riscv-opcodes/master'
 
 RV64_GROUPS = [
     ('rv_i', 'RV64I Base Integer (remaining)', 'RISC-V Unprivileged ISA v20240411, §2 RV32I/RV64I'),
-    ('rv64_i', 'RV64I 64-bit Word Operations', 'RISC-V Unprivileged ISA v20240411, §5 RV64I'),
     ('rv_m', 'M Extension (Multiply/Divide High)', 'RISC-V Unprivileged ISA v20240411, §12 M Extension'),
+    ('rv64_i', 'RV64I 64-bit Word Operations', 'RISC-V Unprivileged ISA v20240411, §5 RV64I'),
     ('rv64_m', 'RV64M 32-bit Word Multiply/Divide', 'RISC-V Unprivileged ISA v20240411, §12 M Extension'),
     ('rv_a', 'A Extension (32-bit Atomics)', 'RISC-V Unprivileged ISA v20240411, §13 A Extension'),
     ('rv64_a', 'RV64A (64-bit Atomics)', 'RISC-V Unprivileged ISA v20240411, §13 A Extension'),
