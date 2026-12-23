@@ -1,0 +1,17 @@
+module
+meaning drift_step(x:u64) -> u64
+    if x >= 3000
+        t = x - 1777
+        return t >> 1
+    end
+    return x >> 1
+end
+---
+meaning drift(x:u64, n:u64) -> u64
+    n = n & 31
+    while n
+        x = call drift_step(x)
+        n = n - 1
+    end
+    return x
+end

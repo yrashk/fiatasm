@@ -1,0 +1,466 @@
+{
+  "schema_version": 2,
+  "isa": "llvm",
+  "name": "LLVM bitcode (23.1.8)",
+  "status": "implemented",
+  "kind": "target",
+  "library": "lib/llvm.fi",
+  "extension_libraries": [
+    "lib/gen/llvm-ext.fi"
+  ],
+  "lira_library": null,
+  "internal_prefixes": [],
+  "internal_rules": [
+    "llvm.inputs",
+    "llvm.binary",
+    "llvm.bits",
+    "llvm.record",
+    "llvm.operand"
+  ],
+  "pseudo_rules": [
+    "llvm.function",
+    "llvm.module"
+  ],
+  "mnemonic_aliases": {
+    "llvm.icmp.eq": [
+      "icmp"
+    ],
+    "llvm.icmp.ne": [
+      "icmp"
+    ],
+    "llvm.icmp.ugt": [
+      "icmp"
+    ],
+    "llvm.icmp.uge": [
+      "icmp"
+    ],
+    "llvm.icmp.ult": [
+      "icmp"
+    ],
+    "llvm.icmp.ule": [
+      "icmp"
+    ],
+    "llvm.icmp.sgt": [
+      "icmp"
+    ],
+    "llvm.icmp.sge": [
+      "icmp"
+    ],
+    "llvm.icmp.slt": [
+      "icmp"
+    ],
+    "llvm.icmp.sle": [
+      "icmp"
+    ],
+    "llvm.inst.ret": [
+      "ret"
+    ],
+    "llvm.inst.uncondbr": [
+      "uncondbr"
+    ],
+    "llvm.inst.condbr": [
+      "condbr"
+    ],
+    "llvm.inst.switch": [
+      "switch"
+    ],
+    "llvm.inst.indirectbr": [
+      "indirectbr"
+    ],
+    "llvm.inst.invoke": [
+      "invoke"
+    ],
+    "llvm.inst.resume": [
+      "resume"
+    ],
+    "llvm.inst.unreachable": [
+      "unreachable"
+    ],
+    "llvm.inst.cleanupret": [
+      "cleanupret"
+    ],
+    "llvm.inst.catchret": [
+      "catchret"
+    ],
+    "llvm.inst.catchswitch": [
+      "catchswitch"
+    ],
+    "llvm.inst.callbr": [
+      "callbr"
+    ],
+    "llvm.inst.fneg": [
+      "fneg"
+    ],
+    "llvm.inst.add": [
+      "add"
+    ],
+    "llvm.inst.fadd": [
+      "fadd"
+    ],
+    "llvm.inst.sub": [
+      "sub"
+    ],
+    "llvm.inst.fsub": [
+      "fsub"
+    ],
+    "llvm.inst.mul": [
+      "mul"
+    ],
+    "llvm.inst.fmul": [
+      "fmul"
+    ],
+    "llvm.inst.udiv": [
+      "udiv"
+    ],
+    "llvm.inst.sdiv": [
+      "sdiv"
+    ],
+    "llvm.inst.fdiv": [
+      "fdiv"
+    ],
+    "llvm.inst.urem": [
+      "urem"
+    ],
+    "llvm.inst.srem": [
+      "srem"
+    ],
+    "llvm.inst.frem": [
+      "frem"
+    ],
+    "llvm.inst.shl": [
+      "shl"
+    ],
+    "llvm.inst.lshr": [
+      "lshr"
+    ],
+    "llvm.inst.ashr": [
+      "ashr"
+    ],
+    "llvm.inst.and": [
+      "and"
+    ],
+    "llvm.inst.or": [
+      "or"
+    ],
+    "llvm.inst.xor": [
+      "xor"
+    ],
+    "llvm.inst.alloca": [
+      "alloca"
+    ],
+    "llvm.inst.load": [
+      "load"
+    ],
+    "llvm.inst.store": [
+      "store"
+    ],
+    "llvm.inst.getelementptr": [
+      "getelementptr"
+    ],
+    "llvm.inst.fence": [
+      "fence"
+    ],
+    "llvm.inst.cmpxchg": [
+      "cmpxchg"
+    ],
+    "llvm.inst.atomicrmw": [
+      "atomicrmw"
+    ],
+    "llvm.inst.trunc": [
+      "trunc"
+    ],
+    "llvm.inst.zext": [
+      "zext"
+    ],
+    "llvm.inst.sext": [
+      "sext"
+    ],
+    "llvm.inst.fptoui": [
+      "fptoui"
+    ],
+    "llvm.inst.fptosi": [
+      "fptosi"
+    ],
+    "llvm.inst.uitofp": [
+      "uitofp"
+    ],
+    "llvm.inst.sitofp": [
+      "sitofp"
+    ],
+    "llvm.inst.fptrunc": [
+      "fptrunc"
+    ],
+    "llvm.inst.fpext": [
+      "fpext"
+    ],
+    "llvm.inst.ptrtoint": [
+      "ptrtoint"
+    ],
+    "llvm.inst.ptrtoaddr": [
+      "ptrtoaddr"
+    ],
+    "llvm.inst.inttoptr": [
+      "inttoptr"
+    ],
+    "llvm.inst.bitcast": [
+      "bitcast"
+    ],
+    "llvm.inst.addrspacecast": [
+      "addrspacecast"
+    ],
+    "llvm.inst.cleanuppad": [
+      "cleanuppad"
+    ],
+    "llvm.inst.catchpad": [
+      "catchpad"
+    ],
+    "llvm.inst.icmp": [
+      "icmp"
+    ],
+    "llvm.inst.fcmp": [
+      "fcmp"
+    ],
+    "llvm.inst.phi": [
+      "phi"
+    ],
+    "llvm.inst.call": [
+      "call"
+    ],
+    "llvm.inst.select": [
+      "select"
+    ],
+    "llvm.inst.vaarg": [
+      "vaarg"
+    ],
+    "llvm.inst.extractelement": [
+      "extractelement"
+    ],
+    "llvm.inst.insertelement": [
+      "insertelement"
+    ],
+    "llvm.inst.shufflevector": [
+      "shufflevector"
+    ],
+    "llvm.inst.extractvalue": [
+      "extractvalue"
+    ],
+    "llvm.inst.insertvalue": [
+      "insertvalue"
+    ],
+    "llvm.inst.landingpad": [
+      "landingpad"
+    ],
+    "llvm.inst.freeze": [
+      "freeze"
+    ],
+    "llvm.add": [
+      "add"
+    ],
+    "llvm.sub": [
+      "sub"
+    ],
+    "llvm.mul": [
+      "mul"
+    ],
+    "llvm.and": [
+      "and"
+    ],
+    "llvm.or": [
+      "or"
+    ],
+    "llvm.xor": [
+      "xor"
+    ],
+    "llvm.shl": [
+      "shl"
+    ],
+    "llvm.ashr": [
+      "ashr"
+    ],
+    "llvm.lshr": [
+      "lshr"
+    ],
+    "llvm.udiv": [
+      "udiv"
+    ],
+    "llvm.urem": [
+      "urem"
+    ],
+    "llvm.sdiv": [
+      "sdiv"
+    ],
+    "llvm.srem": [
+      "srem"
+    ],
+    "llvm.ret": [
+      "ret"
+    ],
+    "llvm.select": [
+      "select"
+    ],
+    "llvm.freeze": [
+      "freeze"
+    ],
+    "llvm.trunc": [
+      "trunc"
+    ],
+    "llvm.zext": [
+      "zext"
+    ],
+    "llvm.sext": [
+      "sext"
+    ]
+  },
+  "spec_source": {
+    "extractor": "tools/extract_isa_spec.py llvm",
+    "revision": "llvmorg-23.1.8",
+    "upstream": "https://github.com/llvm/llvm-project/tree/llvmorg-23.1.8/llvm/include/llvm/IR",
+    "notes": "Instruction.def catalog. All serialized instructions have wire forms. Each ID has an executable profile on resolved operands. See docs/LLVM.md for restrictions."
+  },
+  "oracle": {
+    "tool": "llvm-dis and opt",
+    "spike": "spikes/llvm_check.py",
+    "dis_roundtrip": true,
+    "semantics_spike": "spikes/llvm_check.py",
+    "smt_prover": null
+  },
+  "manuals": [
+    {
+      "id": "llvm-langref",
+      "title": "LLVM Language Reference Manual",
+      "revision": "23.1.8",
+      "url": "https://github.com/llvm/llvm-project/blob/llvmorg-23.1.8/llvm/docs/LangRef.md"
+    }
+  ],
+  "register_classes": {
+    "implemented": {
+      "reg": "SSA slots v0..v31"
+    },
+    "missing": []
+  },
+  "families": [
+    {
+      "id": "term",
+      "name": "Term instructions",
+      "extension": "LLVM IR",
+      "manual_ref": "llvm-langref: Instruction Reference",
+      "instructions": [
+        "callbr",
+        "catchret",
+        "catchswitch",
+        "cleanupret",
+        "condbr",
+        "indirectbr",
+        "invoke",
+        "resume",
+        "ret",
+        "switch",
+        "uncondbr",
+        "unreachable"
+      ]
+    },
+    {
+      "id": "unary",
+      "name": "Unary instructions",
+      "extension": "LLVM IR",
+      "manual_ref": "llvm-langref: Instruction Reference",
+      "instructions": [
+        "fneg"
+      ]
+    },
+    {
+      "id": "binary",
+      "name": "Binary instructions",
+      "extension": "LLVM IR",
+      "manual_ref": "llvm-langref: Instruction Reference",
+      "instructions": [
+        "add",
+        "and",
+        "ashr",
+        "fadd",
+        "fdiv",
+        "fmul",
+        "frem",
+        "fsub",
+        "lshr",
+        "mul",
+        "or",
+        "sdiv",
+        "shl",
+        "srem",
+        "sub",
+        "udiv",
+        "urem",
+        "xor"
+      ]
+    },
+    {
+      "id": "memory",
+      "name": "Memory instructions",
+      "extension": "LLVM IR",
+      "manual_ref": "llvm-langref: Instruction Reference",
+      "instructions": [
+        "alloca",
+        "atomicrmw",
+        "cmpxchg",
+        "fence",
+        "getelementptr",
+        "load",
+        "store"
+      ]
+    },
+    {
+      "id": "cast",
+      "name": "Cast instructions",
+      "extension": "LLVM IR",
+      "manual_ref": "llvm-langref: Instruction Reference",
+      "instructions": [
+        "addrspacecast",
+        "bitcast",
+        "fpext",
+        "fptosi",
+        "fptoui",
+        "fptrunc",
+        "inttoptr",
+        "ptrtoaddr",
+        "ptrtoint",
+        "sext",
+        "sitofp",
+        "trunc",
+        "uitofp",
+        "zext"
+      ]
+    },
+    {
+      "id": "funcletpad",
+      "name": "Funcletpad instructions",
+      "extension": "LLVM IR",
+      "manual_ref": "llvm-langref: Instruction Reference",
+      "instructions": [
+        "catchpad",
+        "cleanuppad"
+      ]
+    },
+    {
+      "id": "other",
+      "name": "Other instructions",
+      "extension": "LLVM IR",
+      "manual_ref": "llvm-langref: Instruction Reference",
+      "instructions": [
+        "call",
+        "extractelement",
+        "extractvalue",
+        "fcmp",
+        "freeze",
+        "icmp",
+        "insertelement",
+        "insertvalue",
+        "landingpad",
+        "phi",
+        "select",
+        "shufflevector",
+        "vaarg"
+      ]
+    }
+  ]
+}

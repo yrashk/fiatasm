@@ -1,0 +1,17 @@
+module
+meaning update(h:u64, x:u64) -> u64
+    x = x & 255
+    h = h ^ x
+    return h * 1099511628211
+end
+---
+meaning fnv4(h:u64, word:u64) -> u64
+    h = call update(h, word)
+    word = word >> 8
+    h = call update(h, word)
+    word = word >> 8
+    h = call update(h, word)
+    word = word >> 8
+    h = call update(h, word)
+    return h
+end

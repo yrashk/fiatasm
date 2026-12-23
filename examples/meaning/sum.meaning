@@ -1,0 +1,8 @@
+meaning sum(x: u64, n: u64) -> u64
+    n = n & 15
+    while n
+        x = x + n
+        n = n - 1
+    end
+    return x
+end

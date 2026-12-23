@@ -1,0 +1,10 @@
+meaning clamp(x: u64, lo: u64, hi: u64) -> u64
+    if x < lo
+        return lo
+    else
+        if x > hi
+            x = hi
+        end
+    end
+    return x
+end

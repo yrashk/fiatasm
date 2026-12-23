@@ -1,0 +1,8 @@
+meaning gcd(a: u64, b: u64) -> u64
+    while b != 0
+        t = a % b
+        a = b
+        b = t
+    end
+    return a
+end

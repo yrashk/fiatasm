@@ -1,0 +1,18 @@
+module
+meaning step(n:u64) -> u64
+    odd = n & 1
+    if odd
+        n = n * 3
+        return n + 1
+    end
+    return n >> 1
+end
+---
+meaning collatz(n:u64, count:u64) -> u64
+    count = count & 15
+    while count
+        n = call step(n)
+        count = count - 1
+    end
+    return n
+end

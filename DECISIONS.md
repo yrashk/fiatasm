@@ -3,7 +3,604 @@
 Newest first. Date, what, why, what would change it.
 
 - 2026-12-22. Generate core instruction encodings for `rv64` (all 46 RV64IM core rules), `a64` (97 core rules), `x64` (111 core rules), `wasm` (92 core WebAssembly 2.0 opcodes), and `ebpf` (56 core RFC 9669 rules, driven from newly vendored `third_party/isa-specs/ebpf/rfc9669.json`) directly from vendored specs (`third_party/isa-specs/`) into `lib/gen/{rv64,a64,x64,wasm,ebpf}-ext.fi`, keeping `lib/{rv64,a64,x64,wasm,ebpf}.fi` for architectural `state`/registers, shared encoding helpers (`rv.*`, `a.*`, `x.*`, `bpf.insn`, Wasm module container helpers), multi-arm relaxation/scratch rules, and synthetic pseudo-ops. Semantics (`means`), `@property` contracts, `@says`, and `@cost` annotations for migrated `a64`/`x64`/`wasm`/`ebpf` core rules live verbatim in `tools/isa_core_meta.py` and are merged at generation time; generated core rules still dispatch to shared format helpers (`rv.r`/`rv.i`/`rv.s`/`rv.u`/`rv.jal`/`rv.bcc`, `a.rrr`/`a.csel`/`a.cset`/`a.bcc`, `x.jcc`/`x.setcc`/`x.rr`/`x.0frr`/`x.sse`) so Wave 7 trace-arm invariants and self-hosted byte identity are preserved (`lib/rv64.fi` 1,027 → 245 lines, `lib/a64.fi` 2,997 → 1,461 lines, `lib/x64.fi` 3,445 → 1,321 lines, `lib/wasm.fi` 1,033 → 225 lines, `lib/ebpf.fi` 1,147 → 110 lines). Revisit remaining multi-overload hand-written rules (`add`/`sub`/`mov`/`ldr`/`str`) only if a declarative relaxation/addressing-mode layer is added to the generator.
+
+- 2026-12-22. [R300 Quantify the remaining codec gap and test sensitivity](benchmarks/meaning/README.md#r300-quantify-the-remaining-codec-gap-and-test-sensitivity) (#150). Prioritize Zstd encoding for the equal-weight codec objective. Even matching Clang there alone would leave a 3.12% gap in the phase model. Zlib encoding has the largest absolute difference per 256 KiB.
+
+- 2026-12-22. [R299 Separate decoder effects from ordinary link placement](benchmarks/meaning/README.md#r299-separate-decoder-effects-from-ordinary-link-placement) (#150). Keep both layouts in the evaluation. Decoder timings changed little against R223 at controlled placements. The improvements concentrate in the encoders.
+
+- 2026-12-22. [R298 Measure the marginal runtime of five option groups](benchmarks/meaning/README.md#r298-measure-the-marginal-runtime-of-five-option-groups) (#150). Keep the full configuration for comparisons. Removing SIMD hurt all three codec means. No single removal improved all three. These conditional effects need not add up to the full advantage over bitstream alone.
+
+- 2026-12-22. [R297 Measure the cost of enabling the complete codec configuration](benchmarks/meaning/README.md#r297-measure-the-cost-of-enabling-the-complete-codec-configuration) (#150). Document the exact options. Plain llvm-object cannot compile this BMI2 module. The full set cut 126,520 bytes and closed much of the Zstd gap without a clear build-time penalty.
+
+- 2026-12-22. [R296 Time ordinary links and separate encoding from decoding](benchmarks/meaning/README.md#r296-time-ordinary-links-and-separate-encoding-from-decoding) (#150). Check the apparent decoder losses at controlled placements. Even changing only the Clang section option moved the combined LZ4 result by 3.55%.
+
+- 2026-12-22. [R295 Compare the starting and integrated compilers in the same trials](benchmarks/meaning/README.md#r295-compare-the-starting-and-integrated-compilers-in-the-same-trials) (#150). Use the simultaneous comparison for cumulative claims. Build ratios include one in both intervals. The largest runtime improvement was on LZ4. Zstd 1.6.0 remains 7.88% behind Clang.
+
+- 2026-12-22. [R294 Measure frozen codec binaries on disjoint Silesia ranges](benchmarks/meaning/README.md#r294-measure-frozen-codec-binaries-on-disjoint-silesia-ranges) (#150). Keep the new ranges separate from earlier trials. The 5.75% gap agrees closely with R293 despite different data. It does not establish parity on unseen workloads.
+
+- 2026-12-22. [R293 Compare integrated code with Clang at matching function addresses](benchmarks/meaning/README.md#r293-compare-integrated-code-with-clang-at-matching-function-addresses) (#150). Keep the new loop option explicit. The change from R261 at 1.0568 is small across separate runs. Builds now take about 2.5% longer than R258. Use simultaneous placement trials to assess the cumulative changes since R223.
+
+- 2026-12-22. [R292 Select loop memory updates and share narrow count results](benchmarks/meaning/README.md#r292-select-loop-memory-updates-and-share-narrow-count-results) (#150). Keep loop updates optional. The combined policy removed 2.87 million Zstd instructions but saved less than 1% there. Retest against Clang on both releases before attributing the small gains to the compiler.
+
+- 2026-12-22. [R291 Discover low word arithmetic across destructive operands](benchmarks/meaning/README.md#r291-discover-low-word-arithmetic-across-destructive-operands) (#150). Keep projected arithmetic offline. Narrow subtraction reduced LZ4 work but increased Zstd stack traffic by 549,494 accesses. Count alone was faster than combining it with arithmetic on two of three codecs.
+
+- 2026-12-22. [R290 Measure interactions between address selection and reuse](benchmarks/meaning/README.md#r290-measure-interactions-between-address-selection-and-reuse) (#150). Separate indexed updates from reuse in the integration trial. The largest instruction reduction did not predict the fastest combination across codecs. Keep the independent byte and address experiments out of that comparison to isolate their contributions.
+
+- 2026-12-22. [R289 Test guard specialization with shared loop exits](benchmarks/meaning/README.md#r289-test-guard-specialization-with-shared-loop-exits) (#150). Keep the shared loop. Splitting exits alone introduced 477,087 extra copies. Skipping a test in the clone recovered some copies but added stack accesses in the loop versioning experiment.
+
+- 2026-12-22. [R288 Rank ready instructions by peak live values and dependency stalls](benchmarks/meaning/README.md#r288-rank-ready-instructions-by-peak-live-values-and-dependency-stalls) (#150). Reject this scheduling rule. Excluding live-ins and counting IR values before instruction folding gives an unreliable register pressure estimate. Even the smallest increase is 502,046 stack operands.
+
+- 2026-12-22. [R287 Discover six ways to share successively shifted values](benchmarks/meaning/README.md#r287-discover-six-ways-to-share-successively-shifted-values) (#150). Keep the search offline. The fastest graph with explicit byte casts beats Index clearly on PDF alone. At natural placement none improves the rounded control mean.
+
+- 2026-12-22. [R286 Schedule complete read-only regions by output and operand order](benchmarks/meaning/README.md#r286-schedule-complete-read-only-regions-by-output-and-operand-order) (#150). Keep the original order. Counting live outputs and time spent waiting for dependencies may distinguish orders that a walk from each root treats equally. Test those scores next.
+
+- 2026-12-22. [R285 Preserve a frame slot across disjoint signed reads](benchmarks/meaning/README.md#r285-preserve-a-frame-slot-across-disjoint-signed-reads) (#150). Keep the local slot fact for the joint test. The measured saving is in executed work. All six time intervals include one. Leave both broader tracking policies out since they add at least 1.89 million stack operands.
+
+- 2026-12-22. [R284 Derive updates for projected distances with a shared input](benchmarks/meaning/README.md#r284-derive-updates-for-projected-distances-with-a-shared-input) (#150). Keep the solver search and leave selection unchanged. All four alternatives avoid 97,817 stack operands. Only one input has an interval below one for the best matched mean.
+
+- 2026-12-22. [R283 Compare memory destinations and backward coalescing across three codecs](benchmarks/meaning/README.md#r283-compare-memory-destinations-and-backward-coalescing-across-three-codecs) (#150). Prioritize the indexed updates. The larger memory combination improves Zstd by 2.13% but increases LZ4 time by 0.85%. Both backward coalescing policies add over two million stack operands on Zstd.
+
+- 2026-12-22. [R282 Repeat count and byte updates across twelve Silesia inputs](benchmarks/meaning/README.md#r282-repeat-count-and-byte-updates-across-twelve-silesia-inputs) (#150). Carry Count into the joint test. It accounts for almost the entire matched mean improvement by itself. CountLow has three favorable intervals and nine that include one.
+
+- 2026-12-22. [R281 Compare early reads with conditional memory tests](benchmarks/meaning/README.md#r281-compare-early-reads-with-conditional-memory-tests) (#150). Keep the conditional read path. Five of the six intervals favor it over Keep. All six paired intervals for Eager include one.
+
+- 2026-12-22. [R280 Cross count projection and composed addresses with byte updates](benchmarks/meaning/README.md#r280-cross-count-projection-and-composed-addresses-with-byte-updates) (#150). Repeat the two changes separately and together on Silesia. Four paired intervals favor the combination but at natural addresses it rises from 1.0400 to 1.0482 times Clang. The full combination removes the most instructions without giving the best time.
+
+- 2026-12-22. [R279 Cross loop allocation with argument and frame policies](benchmarks/meaning/README.md#r279-cross-loop-allocation-with-argument-and-frame-policies) (#150). Keep the R261 policies. None of the eight alternatives reduces the matched mean for all three codecs. A successful interval repair can displace a value used much more often.
+
+- 2026-12-22. [R278 Compare peeling and pairing on seven block loops](benchmarks/meaning/README.md#r278-compare-peeling-and-pairing-on-seven-block-loops) (#150). Keep the existing loop eligibility. Pairing adds 1.54 million stack operands and peeling adds 4.00 million. Grouping alone saves executed bytes but does not improve matched time.
+
+- 2026-12-22. [R277 Combine private index and displacement operations](benchmarks/meaning/README.md#r277-combine-private-index-and-displacement-operations) (#150). Test JoinLast with count projections and byte updates before adopting it. Only the DVI interval excludes one in its favor and its natural result is slower.
+
+- 2026-12-22. [R276 Derive byte stores and updates from x64 meanings](benchmarks/meaning/README.md#r276-derive-byte-stores-and-updates-from-x64-meanings) (#150). Keep the ISA forms and independent solver check. Leave the compiler experiment disabled pending broader execution results. The new ADD forms tie the latency of separate operations before copies.
+
+- 2026-12-22. [R275 Measure byte memory updates within one block](benchmarks/meaning/README.md#r275-measure-byte-memory-updates-within-one-block) (#150). Model the missing byte forms and retain Low for a combined test. Its SQLite input improves but five of the six intervals include one.
+
+- 2026-12-22. [R274 Check LZ4 block boundaries and trial byte updates](benchmarks/meaning/README.md#r274-check-lz4-block-boundaries-and-trial-byte-updates) (#150). Keep the block checks. Try updates within a basic block next. No policy improves the matched mean by even 0.4%, and the wider constant stores increase executed bytes.
+
+- 2026-12-22. [R273 Rebuild addresses from live indices at pointer choices](benchmarks/meaning/README.md#r273-rebuild-addresses-from-live-indices-at-pointer-choices) (#150). Keep the original address lifetimes. Rebuilding both classes at block entry adds 561,975 stack operands despite eliminating 71,819 LEAs.
+
+- 2026-12-22. [R272 Measure the compiler effect of keeping prefetch hints](benchmarks/meaning/README.md#r272-measure-the-compiler-effect-of-keeping-prefetch-hints) (#150). Keep discarding prefetch hints for now. Honoring all 921 high-locality hints saves 0.03% at matched addresses. Revisit on working sets large enough to test sustained memory latency.
+
+- 2026-12-22. [R271 Combine condition bytes after allocation](benchmarks/meaning/README.md#r271-combine-condition-bytes-after-allocation) (#150). Leave the existing branches in place. Reducing taken and untaken jumps together by 102,614 adds 1,705,484 executed instructions and 375,064 stack operands.
+
+- 2026-12-22. [R270 Combine paired pointer and data equalities before allocation](benchmarks/meaning/README.md#r270-combine-paired-pointer-and-data-equalities-before-allocation) (#150). Keep the separate branches. Neither combined form pays for the extra operations. Test a direct machine implementation with the original allocation next.
+
+- 2026-12-22. [R269 Move a product and a shift across the loop backedge](benchmarks/meaning/README.md#r269-move-a-product-and-a-shift-across-the-loop-backedge) (#150). Keep the original value on the backedge. The latch product saves 414,006 copies but adds 307,838 stack operands and takes 1.18% longer.
+
+- 2026-12-22. [R268 Repeat narrow reads at a successor comparison](benchmarks/meaning/README.md#r268-repeat-narrow-reads-at-a-successor-comparison) (#150). Keep the original read. The best mean saves 0.21% at matched addresses and loses at natural placement. The extra read also requires a proof that the bytes cannot change.
+
+- 2026-12-22. [R267 Fold memory and narrow inputs into compound guards](benchmarks/meaning/README.md#r267-fold-memory-and-narrow-inputs-into-compound-guards) (#150). Retain the current guard lowering. The one additional slice costs 297,264 stack accesses and increases time on PDF and Periodic.
+
+- 2026-12-22. [R266 Split guarded memory choices into control flow](benchmarks/meaning/README.md#r266-split-guarded-memory-choices-into-control-flow) (#150). Keep the conditional moves. The extra branches cost more time than the saved work on five inputs. The experiment did not measure branch misses, so it cannot assign that cost to the predictor alone.
+
+- 2026-12-22. [R265 Reverse a multiply to fold a read beside a large literal](benchmarks/meaning/README.md#r265-reverse-a-multiply-to-fold-a-read-beside-a-large-literal) (#150). Leave the current multiply lowering in place. Reversing the destructive operand shortens some sequences but extends the lifetime of the address. Keep the allocation counterexample with the results.
+
+- 2026-12-22. [R264 Change the physical roles of scratch registers](benchmarks/meaning/README.md#r264-change-the-physical-roles-of-scratch-registers) (#150). Keep the fixed scratch roles. Only one of twelve paired intervals favors a change. The added complexity would affect every instruction in an extended live range.
+
+- 2026-12-22. [R263 Profile the paired compiler on the newer release](benchmarks/meaning/README.md#r263-profile-the-paired-compiler-on-the-newer-release) (#150). Prioritize the dependent reads, pointer choices and live table values in compression. The decoder is also behind on this release. Do not transfer the earlier decoder advantage to the new module.
+
+- 2026-12-22. [R262 Test four ways to branch on a live counter](benchmarks/meaning/README.md#r262-test-four-ways-to-branch-on-a-live-counter) (#150). Keep the ordinary update. The earlier counter result survives a new comparison with the carried address and identical total function sizes. An instruction saved in the latch does not guarantee a faster loop.
+
+- 2026-12-22. [R261 Compare the paired loop compiler with Clang on both releases](benchmarks/meaning/README.md#r261-compare-the-paired-loop-compiler-with-clang-on-both-releases) (#150). Keep the release measurements separate from the paired transformation trials. The remaining Zstd gap is larger than the LZ4 gap on both releases. Profile the newer release next.
+
+- 2026-12-22. [R260 Schedule the inputs of related variable shifts](benchmarks/meaning/README.md#r260-schedule-the-inputs-of-related-variable-shifts) (#150). Keep the current order. Lifting an entire count graph brings its inputs closer together but leaves partial results live across other graphs.
+
+- 2026-12-22. [R259 Compare two, three and four loop visits](benchmarks/meaning/README.md#r259-compare-two-three-and-four-loop-visits) (#150). Keep the two-visit limit. Four visits give a better natural mean than two but cost more code and miss the matched result.
+
+- 2026-12-22. [R258 Pair two loop visits while preserving early exits](benchmarks/meaning/README.md#r258-pair-two-loop-visits-while-preserving-early-exits) (#150). Keep cycle pairing opt-in. It improves the six opening inputs and both Silesia samples, but the xml regression repeats and the five affected functions grow by 1,734 bytes in total.
+
+- 2026-12-22. [R257 Repeat indexed low byte reads on twelve inputs](benchmarks/meaning/README.md#r257-repeat-indexed-low-byte-reads-on-twelve-inputs) (#150). Test the interaction with other changes before considering deployment. Three of twelve matched intervals favor Low. We still need to account for the same pattern in the Zstd decoder.
+
+- 2026-12-22. [R256 Schedule reads around a selected pointer](benchmarks/meaning/README.md#r256-schedule-reads-around-a-selected-pointer) (#150). Leave pointer scheduling unchanged. Only SQLite consistently favors delaying the address and the natural results do not separate the best two variants.
+
+- 2026-12-22. [R255 Separate loop alignment from invariant residency](benchmarks/meaning/README.md#r255-separate-loop-alignment-from-invariant-residency) (#150). Keep the existing alignment and register policy. Removing the stack operand still requires six entry paths and the timing intervals mostly overlap no change.
+
+- 2026-12-22. [R254 Repeat the two-iteration cycle on Silesia](benchmarks/meaning/README.md#r254-repeat-the-two-iteration-cycle-on-silesia) (#150). Prepare a guarded implementation of Adjacent for differential testing. The gain remains around 1.6% after removing x-ray. The xml regression and larger loop body warrant more validation before deployment.
+
+- 2026-12-22. [R253 Separate scaled addresses for two consumers of a table entry](benchmarks/meaning/README.md#r253-separate-scaled-addresses-for-two-consumers-of-a-table-entry) (#150). Repeat Low in isolation. The unchanged LZ4 code also appears faster, so the observed zlib difference overstates the evidence for the transformation.
+
+- 2026-12-22. [R252 Discover exact-width reads with related shift counts](benchmarks/meaning/README.md#r252-discover-exact-width-reads-with-related-shift-counts) (#150). Keep the missing MOVZX form and reproducible search. Leave the loop rewrite out of the compiler. Fewer shifts do not justify joining the reads in the measured decoder.
+
+- 2026-12-22. [R251 Cross carried computations with loop grouping](benchmarks/meaning/README.md#r251-cross-carried-computations-with-loop-grouping) (#150). Keep R245 alone. All twelve direct paired intervals for adding End2 to Header include one. The two independent gains do not add up when used together.
+
+- 2026-12-22. [R250 Duplicate a short loop cycle while retaining both exits](benchmarks/meaning/README.md#r250-duplicate-a-short-loop-cycle-while-retaining-both-exits) (#150). Repeat the two leading layouts on other inputs before adding CFG duplication. Removing over a million executed instructions does not ensure a speedup when the static loop grows.
+
+- 2026-12-22. [R249 Check matched execution on unseen Silesia prefixes](benchmarks/meaning/README.md#r249-check-matched-execution-on-unseen-silesia-prefixes) (#150). The new samples support the R248 gap estimates. Only one of the 36 individual intervals lies entirely below one. Continue to judge changes by complete codec time on fixed inputs.
+
+- 2026-12-22. [R248 Measure the integrated compiler at matched addresses](benchmarks/meaning/README.md#r248-measure-the-integrated-compiler-at-matched-addresses) (#150). Keep the three integrated changes and look for gains that transfer between releases. LZ4 and zlib improve in both runs. The 1.5.7 Zstd gain does not carry over to 1.6.0.
+
+- 2026-12-22. [R247 Carry an intermediate from a load across a backedge](benchmarks/meaning/README.md#r247-carry-an-intermediate-from-a-load-across-a-backedge) (#150). Repeat the best candidate with the integrated loop layout on different data. Five alternatives slow down the mean, including moving the same chain immediately after the load.
+
+- 2026-12-22. [R246 Test the carried address on twelve Silesia files](benchmarks/meaning/README.md#r246-test-the-carried-address-on-twelve-silesia-files) (#150). Retain the existing optional setting. Every matched point estimate improves on this set, but the R239 slowdown on Periodic still matters. The natural ratio of 1.0162 against Clang needs a direct matched comparison.
+
+- 2026-12-22. [R245 Group conditional loop paths in the x64 chain layout](benchmarks/meaning/README.md#r245-group-conditional-loop-paths-in-the-x64-chain-layout) (#150). Use the header-first order under the existing --chain-blocks option. This repeats the R240 gain without changing the header alignment rule. Preserve the original CFG, phi copies and explicit weights on the path choice.
+
+- 2026-12-22. [R244 Schedule table reads and bit merges together](benchmarks/meaning/README.md#r244-schedule-table-reads-and-bit-merges-together) (#150). Do not enable either local schedule. Moving the merges alone increases stack traffic. Combining the schedules reduces it, but all eighteen matched intervals include one.
+
+- 2026-12-22. [R243 Change the order of equally scaled address inputs](benchmarks/meaning/README.md#r243-change-the-order-of-equally-scaled-address-inputs) (#150). Leave index reassociation out of the emitter. The load still waits for the late shift. A smaller instruction count does not establish a shorter dependency chain.
+
+- 2026-12-22. [R242 Skip unused register-only CPU queries](benchmarks/meaning/README.md#r242-skip-unused-register-only-cpu-queries) (#150). Omit only validated queries with no side effects or users. Keep serializing barriers and calls lacking the required memory or exception guarantees. The benefit depends on virtualization and how frequently callers create a context.
+
+- 2026-12-22. [R241 Reserve a register on a short loop cycle](benchmarks/meaning/README.md#r241-reserve-a-register-on-a-short-loop-cycle) (#150). Leave the short-cycle register policy experimental. On top of the carried address only one of six paired intervals excludes no change. The extra edge paths and executed padding make register availability alone a poor acceptance test.
+
+- 2026-12-22. [R240 Repeat the loop layout comparison across Silesia](benchmarks/meaning/README.md#r240-repeat-the-loop-layout-comparison-across-silesia) (#150). Carry Header forward for integration testing. It preserves the existing alignment rule, improves nine input point estimates by at least 1%, and depends less on the unusually large x-ray result than Side does.
+
+- 2026-12-22. [R239 Carry an invariant base plus changing offset through loop joins](benchmarks/meaning/README.md#r239-carry-an-invariant-base-plus-changing-offset-through-loop-joins) (#150). Keep the R233 combination under the existing optional modes. Two trials favor it on average. Periodic regresses and the new state costs a register. Check for the same tradeoff on fresh inputs.
+
+- 2026-12-22. [R238 Sample native time at matching function addresses](benchmarks/meaning/README.md#r238-sample-native-time-at-matching-function-addresses) (#150). Use independent CPU sampling to prioritize structural changes. Keep elapsed comparisons separate from instrumentation. Sample locations after serializing instructions in particular should not be interpreted as individual instruction costs.
+
+- 2026-12-22. [R237 Project word operations through register boundaries](benchmarks/meaning/README.md#r237-project-word-operations-through-register-boundaries) (#150). Require a whole-register result and arbitrary high input bits for an interchangeable word view. Keep IMUL separate because this version of the library lacks the corresponding two-register word meaning.
+
+- 2026-12-21. [R236 Move padding off backedges and repeat branch shortening](benchmarks/meaning/README.md#r236-move-padding-off-backedges-and-repeat-branch-shortening) (#150). Use executed work and paired time to decide whether a second pass justifies the compiler cost. Recomputing branch distances is only useful near the displacement limit.
+
+- 2026-12-21. [R235 Place conditional loop paths as a unit](benchmarks/meaning/README.md#r235-place-conditional-loop-paths-as-a-unit) (#150). Retest the two fastest orders on different inputs. The largest improvement comes from PDF, while both slow Periodic. Counting jumps alone would choose a different order.
+
+- 2026-12-21. [R234 Compare pointer and constant residency in RAX](benchmarks/meaning/README.md#r234-compare-pointer-and-constant-residency-in-rax) (#150). Retain neither policy. A reduction in repeated instructions alone does not justify extending RAX lifetimes through backedges and fixed operands.
+
+- 2026-12-21. [R233 Delay residual addresses in loop-carried views](benchmarks/meaning/README.md#r233-delay-residual-addresses-in-loop-carried-views) (#150). Test moving address calculations to their first dominating use alongside the carried view. Either change alone leaves redundant work in the probe. Keep the combined candidate for further checking, including the cost of a larger function.
+
+- 2026-12-21. [R232 Check free scratch registers in the final code](benchmarks/meaning/README.md#r232-check-free-scratch-registers-in-the-final-code) (#150). Use machine traces only to estimate opportunity. An absent register in the emitted loop does not prove that rewriting the loop leaves it free. Check implicit operands, register aliases, parallel copies and every incoming path before using the scratch register.
+
+- 2026-12-21. [R231 Carry partial computations across unchanged recurrence arms](benchmarks/meaning/README.md#r231-carry-partial-computations-across-unchanged-recurrence-arms) (#150). Keep the recurrence transformation experimental. Placing the new computation on update edges leaves redundant address calculations on the common path. The next comparison tests the placement of those remaining computations.
+
+- 2026-12-21. [R230 Repeat memory updates on the current compiler](benchmarks/meaning/README.md#r230-repeat-memory-updates-on-the-current-compiler) (#150). Keep the indexed form as a candidate for the combined experiment. The workload sensitivity repeats and the simpler update alone does not save time across the six inputs. Leave production unchanged.
+
+- 2026-12-21. [R229 Attribute dynamic work to functions across three codecs](benchmarks/meaning/README.md#r229-attribute-dynamic-work-to-functions-across-three-codecs) (#150). Use executed instruction counts to bound the frequency of a change. Keep native time as the decision criterion. Stack addressing, copies and address generation overlap and their counts cannot be added as independent savings.
+
+- 2026-12-21. [R228 Measure direct counts under matched feature contracts](benchmarks/meaning/README.md#r228-measure-direct-counts-under-matched-feature-contracts) (#150). Compare each target to a control on the same bitcode. Changing feature flags on just one side would conflate backend selection with earlier optimization and hardware availability.
+
+- 2026-12-21. [R227 Emit register count forms under explicit feature contracts](benchmarks/meaning/README.md#r227-emit-register-count-forms-under-explicit-feature-contracts) (#150). Honor positive and negative function attributes even when adjacent functions require different hardware. A defined result for zero supports both LLVM poison policies. Retain the fallback when either the feature or a proved width is absent.
+
+- 2026-12-21. [R226 Discover feature gated direct count forms](benchmarks/meaning/README.md#r226-discover-feature-gated-direct-count-forms) (#150). Use solver results to distinguish total operations from those valid only for nonzero inputs. Keep feature availability separate from equivalence. BMI2 alone does not promise BMI1 or LZCNT.
+
+- 2026-12-21. [R225 Establish the matched baseline for the parity run](benchmarks/meaning/README.md#r225-establish-the-matched-baseline-for-the-parity-run) (#150). Repeat the original control before attributing differences to selection. Preserve linked bitcode, compressor settings and CPU features within each comparison.
+
+- 2026-12-21. [R224 Measure dependencies on overwritten registers](benchmarks/meaning/README.md#r224-measure-dependencies-on-overwritten-registers) (#150). Separate architectural value dependence from timing. Use measured microarchitecture data only to rank legal choices. An instruction with the same latency and micro-op count can put a different edge on a recurrence.
+
+- 2026-12-21. [R223 Summarize the native codec comparison](benchmarks/meaning/README.md#r223-summarize-the-native-codec-comparison) (#150). Keep the combined path opt-in. It clears the six-input aggregate performance and compilation targets, but baseline x86-64, earlier upstream versions and individual placements give different results.
+
+- 2026-12-21. [R222 Reproduce the original baseline at every placement](benchmarks/meaning/README.md#r222-reproduce-the-original-baseline-at-every-placement) (#150). Verify the baseline by replaying the actual object offsets. Agreement on summed code size or the compressed output alone would miss a change in scheduling or internal branch layout.
+
+- 2026-12-21. [R221 Isolate an old destination dependency in bit scans](benchmarks/meaning/README.md#r221-isolate-an-old-destination-dependency-in-bit-scans) (#150). The previous physical destination can affect execution even when its value cannot change the defined output. Compare a zeroing instruction with identical space reserved for a NOP.
+
+- 2026-12-21. [R220 Separate compression and decompression by level](benchmarks/meaning/README.md#r220-separate-compression-and-decompression-by-level) (#150). Use separate phase measurements to check which half of a round trip benefits from the selector. The ratio of phase times cannot simply be averaged to estimate whole-codec improvement.
+
+- 2026-12-21. [R219 Repeat compilation with the integrated executable](benchmarks/meaning/README.md#r219-repeat-compilation-with-the-integrated-executable) (#150). Measure the production binary separately. A large enough sample of reversed pairs can resolve whether a small compiler slowdown lies within the 5% budget.
+
+- 2026-12-21. [R218 Compare the combined selector to Clang across releases](benchmarks/meaning/README.md#r218-compare-the-combined-selector-to-clang-across-releases) (#150). Measure the remaining gap independently from the R130 improvement. A directly targeted build changes intrinsic availability, and the compiler can only be compared on inputs it supports.
+
+- 2026-12-21. [R217 Measure the combined selector against both releases](benchmarks/meaning/README.md#r217-measure-the-combined-selector-against-both-releases) (#150). Check Zstd, zlib and LZ4 together. Changing how copies are lowered can shrink rarely executed functions while changing register pressure in the hot path.
+
+- 2026-12-21. [R216 Combine optional SIMD regions with bitstream selection](benchmarks/meaning/README.md#r216-combine-optional-simd-regions-with-bitstream-selection) (#150). Permit the optional vector passes to run alongside the bitstream selector. Their matchers already check the operand shapes, features and memory ordering. Preserve existing single-option behavior and keep default selection unchanged.
+
+- 2026-12-21. [R215 Stress scan results and flag lifetimes in generated loops](benchmarks/meaning/README.md#r215-stress-scan-results-and-flag-lifetimes-in-generated-loops) (#150). Keep generated control flow in the differential suite. The application audit left one of the three logical producers untested, and changing an address consumer can alter whether the flags survive a load.
+
+- 2026-12-21. [R214 Reuse flag outputs in compound branches](benchmarks/meaning/README.md#r214-reuse-flag-outputs-in-compound-branches) (#150). Track the exact code position where the predicate is consumed. A branch on the first condition in a compound decision can still reuse flags even when the IR comparison is not adjacent to the terminator.
+
+- 2026-12-21. [R213 Project scan results and carry live condition flags](benchmarks/meaning/README.md#r213-project-scan-results-and-carry-live-condition-flags) (#150). A scan result can already satisfy a narrower representation. Track the actual last emission before reusing flags. Keeping a loop header aligned can insert work on a fallthrough backedge.
+
+- 2026-12-21. [R212 Trace the change in compression strategy](benchmarks/meaning/README.md#r212-trace-the-change-in-compression-strategy) (#150). Profile the executed path at each level separately before changing selection. A decoder improvement at level 3 may have little influence when compression dominates.
+
+- 2026-12-21. [R211 Measure native performance on three other releases](benchmarks/meaning/README.md#r211-measure-native-performance-on-three-other-releases) (#150). Vary the upstream code independently of the payload. Match function entries within each release because adding or removing functions changes the available layout.
+
+- 2026-12-21. [R210 Check three other Zstd releases](benchmarks/meaning/README.md#r210-check-three-other-zstd-releases) (#150). Freeze the compiler before varying upstream sources. Distinguish enabling a feature after IR optimization from enabling it when compiling C, which can introduce new intrinsic calls.
+
+- 2026-12-21. [R209 Exercise register reservations after scalar optimization](benchmarks/meaning/README.md#r209-exercise-register-reservations-after-scalar-optimization) (#150). Test the same generated program both before and after IR optimization. Sharing the optimized bitcode isolates instruction selection from the choice of scalar simplifications.
+
+- 2026-12-21. [R208 Repeat on the baseline x86 feature set](benchmarks/meaning/README.md#r208-repeat-on-the-baseline-x86-feature-set) (#150). Use the same options and compare identical feature sets. Separating the instruction availability gate from register allocation makes the result useful on older machines.
+
+- 2026-12-21. [R207 Sequence floating point and wide comparison lowering](benchmarks/meaning/README.md#r207-sequence-floating-point-and-wide-comparison-lowering) (#150). Use separate statements for IR builders with insertion side effects. Ordered inputs in the instruction semantics do not specify the order in which C++ evaluates constructor arguments.
+
+- 2026-12-21. [R206 Repeat the integrated compiler comparison](benchmarks/meaning/README.md#r206-repeat-the-integrated-compiler-comparison) (#150). Validate the object that follows the host sequencing changes independently. Better reuse of flags can change branch encodings, spill choices and instruction alignment for the same input IR.
+
+- 2026-12-21. [R205 Make vector fallback construction order explicit](benchmarks/meaning/README.md#r205-make-vector-fallback-construction-order-explicit) (#150). Do not let C++ function argument evaluation order choose the lowering schedule. Compute the arithmetic value first so the predicate can remain adjacent to the select.
+
+- 2026-12-21. [R204 Match Clang and Fiat function entry addresses](benchmarks/meaning/README.md#r204-match-clang-and-fiat-function-entry-addresses) (#150). Use identical entry locations across compilers and retain the alignment constraints in the Clang object. This controls placement of the functions while leaving instruction choices, internal layout and code size visible.
+
+- 2026-12-21. [R203 Return flat pointer pairs and expand larger lane masks](benchmarks/meaning/README.md#r203-return-flat-pointer-pairs-and-expand-larger-lane-masks) (#150). Keep the two-lane return convention narrow. A 64-bit flat pointer occupies the same register class as an integer here. Increasing a fixed scalarization bound does not change the set of supported vector operators.
+
+- 2026-12-21. [R202 Select explicit BMI2 low field intrinsics](benchmarks/meaning/README.md#r202-select-explicit-bmi2-low-field-intrinsics) (#150). Apply the feature and option gates to explicit intrinsic calls too. Enabling BMI2 during C compilation changes the IR, so the R130 feature-only fixture cannot establish support for that frontend output.
+
+- 2026-12-21. [R201 Combine SIMD grouping and register allocation](benchmarks/meaning/README.md#r201-combine-simd-grouping-and-register-allocation) (#150). Test the combinations independently. Expanding the use of vector registers changes the functions eligible for scalar scratch reservations, so savings from either optimization need not add.
+
+- 2026-12-21. [R200 Discover word operations that tolerate unnormalized inputs](benchmarks/meaning/README.md#r200-discover-word-operations-that-tolerate-unnormalized-inputs) (#150). A proof about the low 32 bits alone cannot justify a clean 64-bit register result. Separate those cases when measuring how often a truncation could disappear.
+
+- 2026-12-21. [R199 Allocate the operands of an inline pointer choice](benchmarks/meaning/README.md#r199-allocate-the-operands-of-an-inline-pointer-choice) (#150). A supported template with known uses, writes and flags can coexist with allocated values across the instruction. Keep a scratch register available for a reloaded input and preserve the barriers on other assembly.
+
+- 2026-12-21. [R198 Reconstruct address phis from invariant components](benchmarks/meaning/README.md#r198-reconstruct-address-phis-from-invariant-components) (#150). Check both sides of a proposed phi elimination. Carrying fewer distinct values can move an address calculation onto every iteration and change the register choices for other values.
+
+- 2026-12-21. [R197 Check indexed memory updates with flexible pointer selection](benchmarks/meaning/README.md#r197-check-indexed-memory-updates-with-flexible-pointer-selection) (#150). Test the interaction between indexed memory updates and allocation directly. Savings from a whole program instruction count can come from a small part of the input distribution.
+
+- 2026-12-21. [R196 Compare compression strategies at fixed input](benchmarks/meaning/README.md#r196-compare-compression-strategies-at-fixed-input) (#150). Change the compression level in the driver alone. The linked backend objects stay identical. Each level can shift work between different match finders, entropy coding and decoding.
+
+- 2026-12-21. [R195 Cross check compression levels and block boundaries](benchmarks/meaning/README.md#r195-cross-check-compression-levels-and-block-boundaries) (#150). Include sizes either side of the 128 KiB Zstd block boundary and compare actual frame bytes. A successful decode alone cannot establish that the compressor made the same choices.
+
+- 2026-12-21. [R194 Measure register barriers for inline alignment](benchmarks/meaning/README.md#r194-measure-register-barriers-for-inline-alignment) (#150). Preserve side effects and placement even for a template with no register clobbers. A smaller object can still run more instructions if a register crosses a different loop edge.
+
+- 2026-12-21. [R193 Check final scratch register reservations](benchmarks/meaning/README.md#r193-check-final-scratch-register-reservations) (#150). A scratch register needs protection from the first read of the defining instruction through the last consumer. Late writes can otherwise overlap a reload at the same instruction.
+
+- 2026-12-21. [R192 Combine register choices with temporary ranges](benchmarks/meaning/README.md#r192-combine-register-choices-with-temporary-ranges) (#150). Use direct paired comparisons with the combined allocator. Savings from a change to a match finder and savings in the encoder can vary independently with input composition.
+
+- 2026-12-21. [R191 Identify the exact outputs of an inline register choice](benchmarks/meaning/README.md#r191-identify-the-exact-outputs-of-an-inline-register-choice) (#150). Only relax a barrier when the exact assembly contract has known effects. Keep a reservation for every fixed scratch register even when the value does not survive the template.
+
+- 2026-12-20. [R190 Measure temporary registers and word writes together](benchmarks/meaning/README.md#r190-measure-temporary-registers-and-word-writes-together) (#150). Measure the exact code that would ship. The temporary register policy and the simplified word writes affect the same instructions and can change each other's allocation and layout.
+
+- 2026-12-20. [R189 Repeat memory updates on a histogram heavy input](benchmarks/meaning/README.md#r189-repeat-memory-updates-on-a-histogram-heavy-input) (#150). Measure the entire round trip as well as instruction savings within the optimized function. Accounting for a larger fraction of executed instructions need not imply the same fraction of run time.
+
+- 2026-12-20. [R188 Compare instruction gaps across six inputs](benchmarks/meaning/README.md#r188-compare-instruction-gaps-across-six-inputs) (#150). Report the mix of functions as well as total instruction counts. A codec may spend most of its time on different stages for different inputs.
+
+- 2026-12-20. [R187 Split scaled address computations by consumer block](benchmarks/meaning/README.md#r187-split-scaled-address-computations-by-consumer-block) (#150). Observe both the final recurrence and the extra reloads. Keeping an invariant base and a varying index available can cost more than keeping the scaled pointer.
+
+- 2026-12-20. [R186 Locate split record reads after scheduling](benchmarks/meaning/README.md#r186-locate-split-record-reads-after-scheduling) (#150). Match addresses where the consumer executes. A produced field address and an actual memory read can move to a different block together.
+
+- 2026-12-20. [R185 Vary the distance for grouped address folding](benchmarks/meaning/README.md#r185-vary-the-distance-for-grouped-address-folding) (#150). Check the final users after code motion. The span in the original bitcode can understate the distance or even put two accesses together that no longer execute in the same block.
+
+- 2026-12-20. [R184 Stress narrow memory operations under pressure](benchmarks/meaning/README.md#r184-stress-narrow-memory-operations-under-pressure) (#150). Test physical register reservations across the other recipes used within them. A shift can be correct in isolation while a nearby address calculation overwrites a reserved scratch register.
+
+- 2026-12-20. [R183 Price clean temporary register implementations](benchmarks/meaning/README.md#r183-price-clean-temporary-register-implementations) (#150). Use a conservative right-operand reservation. It gives up one static placement, avoids coupling the allocator to literal selection and stays inside the five percent compile-time budget in this measurement.
+
+- 2026-12-20. [R182 Combine word results and temporary registers](benchmarks/meaning/README.md#r182-combine-word-results-and-temporary-registers) (#150). Keep the components independently switchable until the joint measurements are in. Sharing a truncation can lengthen a live range and change the decisions made by the allocator.
+
+- 2026-12-20. [R181 Audit physical temporary lifetimes](benchmarks/meaning/README.md#r181-audit-physical-temporary-lifetimes) (#150). Follow reservations through branch relaxation and adjacent instruction replacement. An IR boundary can land inside the final machine instruction when the emitter rewinds bytes.
+
+- 2026-12-20. [R180 Tighten temporary register reservations](benchmarks/meaning/README.md#r180-tighten-temporary-register-reservations) (#150). Check from the first read position of the definition through the last consumer, inclusive. A late write does not make the instruction that performs it safe to omit from the scratch analysis.
+
+- 2026-12-20. [R179 Certify the tightest unsigned width buckets](benchmarks/meaning/README.md#r179-certify-the-tightest-unsigned-width-buckets) (#150). Separate tightness from soundness. A witness may rule out smaller buckets. Only a universal check may reduce the upper bound. In exact mode stop on an inconclusive solver result.
+
+- 2026-12-20. [R178 Swap five functions across five inputs](benchmarks/meaning/README.md#r178-swap-five-functions-across-five-inputs) (#150). Test both replacement directions with both link orders. A function that accounts for many stack accesses may have little independent impact on the round trip.
+
+- 2026-12-20. [R177 Follow feedback paths through outer loops](benchmarks/meaning/README.md#r177-follow-feedback-paths-through-outer-loops) (#150). Validate scheduling and allocation effects on the whole codec. Giving more registers to a critical chain can force spills onto other paths in the same loop.
+
+- 2026-12-20. [R176 Price scalar feedback paths at allocation](benchmarks/meaning/README.md#r176-price-scalar-feedback-paths-at-allocation) (#150). Keep the longest-path estimate separate from register eligibility and semantics. It can rank existing allocations, but a long graph path may combine mutually exclusive blocks.
+
+- 2026-12-20. [R175 Follow dependence cycles through stack slots](benchmarks/meaning/README.md#r175-follow-dependence-cycles-through-stack-slots) (#150). Keep path modeling separate from the compiler. A shared throughput estimate can hide a dependence across a store and a reload. Check the sensitivity to both memory and address costs before choosing a new allocator policy.
+
+- 2026-12-20. [R174 Split live values at block entries](benchmarks/meaning/README.md#r174-split-live-values-at-block-entries) (#150). Count the new assignments on the edges. A shorter interval in the receiving block can impose an extra transfer on every incoming path.
+
+- 2026-12-20. [R173 Discover operand regroupings for shorter live ranges](benchmarks/meaning/README.md#r173-discover-operand-regroupings-for-shorter-live-ranges) (#150). Keep algebraic equivalence and allocation benefit separate. A proven regrouping can shorten the estimated lifetimes of its inputs while adding executed instructions.
+
+- 2026-12-20. [R172 Repeat width inference and word selection](benchmarks/meaning/README.md#r172-repeat-width-inference-and-word-selection) (#150). Keep both comparisons in the report. R130 measures cumulative progress. R154 isolates the incremental effect of removing redundant word normalization and sharing clean truncations.
+
+- 2026-12-20. [R171 Separate compilation costs from execution time](benchmarks/meaning/README.md#r171-separate-compilation-costs-from-execution-time) (#150). Use a separate executable for stage profiling. Verify the wall-clock effect in release builds without probes and keep LLVM module verification in the timed path.
+
+- 2026-12-20. [R170 Stress temporary registers in bitstream loops](benchmarks/meaning/README.md#r170-stress-temporary-registers-in-bitstream-loops) (#150). Count actual assignments in addition to test inputs. The SQLite checks exercised very few temporary homes. Retain the generated workload as an independent differential test even if no new policy ships.
+
+- 2026-12-20. [R169 Assign short local ranges to temporary registers](benchmarks/meaning/README.md#r169-assign-short-local-ranges-to-temporary-registers) (#150). Require an independent clobber check for every lowering before generalizing the temporary register assignments. A successful set of codec tests cannot prove that a fallback recipe leaves a specific register untouched.
+
+- 2026-12-20. [R168 Combine the independent loop experiments](benchmarks/meaning/README.md#r168-combine-the-independent-loop-experiments) (#150). Use the same binary for nested comparisons. The five changes affect instruction order, register pressure and final layout together. Individual changes in guest count or modeled issue pressure do not establish their combined effect on time.
+
+- 2026-12-20. [R167 Model frequently executed paths](benchmarks/meaning/README.md#r167-model-frequently-executed-paths) (#150). Use path replay to explain where a change might help. Verify with matched native timings before adopting it. The memory-order assumption alone changes the modeled cycles of the R154 encoder by more than a factor of ten.
+
+- 2026-12-20. [R166 Hold out three binary inputs](benchmarks/meaning/README.md#r166-hold-out-three-binary-inputs) (#150). Report each input separately. The periodic and source workloads exercise different proportions of search, bit packing and decompression. A speed target on two inputs does not predict a uniform improvement.
+
+- 2026-12-20. [R165 Schedule load chains within a loop](benchmarks/meaning/README.md#r165-schedule-load-chains-within-a-loop) (#150). Measure the whole schedule after allocation. Shorter lifetimes can separate arithmetic from its consumers and introduce copies when a machine instruction overwrites an operand.
+
+- 2026-12-20. [R164 Reassign multiple neighbors for one register](benchmarks/meaning/README.md#r164-reassign-multiple-neighbors-for-one-register) (#150). A spill can overlap several unrelated short intervals that occupy one register at different times. Reassigning just one of those intervals leaves the register unavailable.
+
+- 2026-12-20. [R163 Follow spill slots through branches](benchmarks/meaning/README.md#r163-follow-spill-slots-through-branches) (#150). Distinguish a register surviving until a read from a value merely having one reader. On the R154 source run, over half a million single-read values crossed a translation boundary. Only 835 reached a read in the next two translations without an intervening write to RAX.
+
+- 2026-12-20. [R162 Infer register width bounds from meanings](benchmarks/meaning/README.md#r162-infer-register-width-bounds-from-meanings) (#150). Check physical representation separately from LLVM type. A truncation can share a register when every discarded bit is already zero, but the proof has to hold on every incoming edge.
+
+- 2026-12-20. [R161 Derive shared literal count expressions](benchmarks/meaning/README.md#r161-derive-shared-literal-count-expressions) (#150). Require an allocation check for replacements that bypass a shared producer. Equivalence of the consumed bits does not imply that keeping an older operand live is profitable.
+
+- 2026-12-20. [R160 Keep short circuit paths adjacent](benchmarks/meaning/README.md#r160-keep-short-circuit-paths-adjacent) (#150). Count transfers directly from adjacent dispatched translations. A taken branch count cannot tell us how many branches the processor predicted correctly.
+
+- 2026-12-20. [R159 Repeat the release comparison by placement](benchmarks/meaning/README.md#r159-repeat-the-release-comparison-by-placement) (#150). Report each placement alongside the four-placement result. A ten percent reduction in the aggregate can coexist with smaller gains at individual offsets.
+
+- 2026-12-20. [R158 Price register residency with generated operation costs](benchmarks/meaning/README.md#r158-price-register-residency-with-generated-operation-costs) (#150). A stack access has a latency and also consumes an instruction slot. Test the trade directly before changing which values win registers.
+
+- 2026-12-20. [R157 Combine spill priorities and register forwarding](benchmarks/meaning/README.md#r157-combine-spill-priorities-and-register-forwarding) (#150). Keep the R154 policy as the reference for subsequent trials. Count savings in the encoder need confirmation on both complete inputs.
+
+- 2026-12-20. [R156 Reuse stack copies across machine instructions](benchmarks/meaning/README.md#r156-reuse-stack-copies-across-machine-instructions) (#150). Keep the additional register facts experimental. Eliminating a stack reference can trade a load-port operation for a dependent register copy, and every path through the byte emitter must invalidate stale facts.
+
+- 2026-12-20. [R155 Check the whole result of word bit operations](benchmarks/meaning/README.md#r155-check-the-whole-result-of-word-bit-operations) (#150). Require word forms to establish a fully zero-extended result even outside the field mask domain. Keep the current emission path until the simpler code shows a benefit with the new allocator.
+
+- 2026-12-20. [R154 Reprice spilled definitions and address dependencies](benchmarks/meaning/README.md#r154-reprice-spilled-definitions-and-address-dependencies) (#150). Treat the spill penalty as a ranking heuristic. The choice of a home changes both copies and operand folding. The number of references removed alone cannot determine runtime.
+
+- 2026-12-20. [R153 Verify both orientations of a register select](benchmarks/meaning/README.md#r153-verify-both-orientations-of-a-register-select) (#150). Keep the compiler experiment separate from the conditions checker. The proof covers independent register payloads. It leaves register allocation, conditional memory reads and any intervening flag clobbers to separate checks.
+
+- 2026-12-20. [R152 Repeat the checkpoint on three inputs](benchmarks/meaning/README.md#r152-repeat-the-checkpoint-on-three-inputs) (#150). Keep the same R130 baseline and report more than one input. Repeated reversed trials narrow the runtime intervals. Compilation is sensitive to host contention, so check the timed objects directly and retain the uncertainty estimates.
+
+- 2026-12-20. [R151 Discover unary memory updates](benchmarks/meaning/README.md#r151-discover-unary-memory-updates) (#150). Keep memory updates in the research harness. A register operation and its memory twin can share arithmetic without sharing latency. Require a memory cost and an end-to-end gain before enabling this fold.
+
+- 2026-12-20. [R150 Reprice branches after allocation](benchmarks/meaning/README.md#r150-reprice-branches-after-allocation) (#150). Retain the R145 layout. Weighting edges by unresolved copies reduced executed jumps, but paid for a second layout pass and gave no reliable speedup.
+
+- 2026-12-20. [R149 Recheck encoder and decoder headroom after block chaining](benchmarks/meaning/README.md#r149-recheck-encoder-and-decoder-headroom-after-block-chaining) (#150). Investigate the encoder and match finder before more decoder work. Substitution in both directions still shows a gap for each. Keep these controls separate from the normal ABI and intact module.
+
+- 2026-12-20. [R148 Share loop spill slots and keep early reads in registers](benchmarks/meaning/README.md#r148-share-loop-spill-slots-and-keep-early-reads-in-registers) (#150). Keep both spill changes behind `--loop-spills`. The R147 groups fit the compile budget after scanning stack slots in banks. Early register copies still need a stack store. Retest before enabling either by default.
+
+- 2026-12-20. [R147 Coalesce spill slots at joins](benchmarks/meaning/README.md#r147-coalesce-spill-slots-at-joins) (#150). Bitsets cut the cost of checking slot interference. Keep the allocator unchanged until a joint test shows a runtime benefit.
+
+- 2026-12-20. [R146 Retain early consumers of shared bases](benchmarks/meaning/README.md#r146-retain-early-consumers-of-shared-bases) (#150). Keep shared-base ranking local to the experiment. A second home covered early reads with fewer copies. Test it together with spill-slot coalescing before deciding whether to add it to the emitter.
+
+- 2026-12-20. [R145 Chain loop blocks by edge weight](benchmarks/meaning/README.md#r145-chain-loop-blocks-by-edge-weight) (#150). Offer the two edge preferences together on x86-64. Both inputs improved. Keep it opt-in until other large programs confirm the tradeoff.
+
+- 2026-12-20. [R144 Account for allocated scale operands](benchmarks/meaning/README.md#r144-account-for-allocated-scale-operands) (#150). Keep the scaled-address loan prototype local. General use needs explicit scratch effects for all emitters that could intervene between a definition and its last use.
+
+- 2026-12-20. [R143 Borrow RSI for short live ranges](benchmarks/meaning/README.md#r143-borrow-rsi-for-short-live-ranges) (#150). Reject unconditional scratch loans. Early loans increased the instruction count and late loans covered too few dynamic accesses. Check the scratch requirements of address forms next.
+
+- 2026-12-20. [R142 Track reloads by register](benchmarks/meaning/README.md#r142-track-reloads-by-register) (#150). Keep reload tracking experimental. Extra state at each emitter site needs a measurable advantage. Reconsider it if a consumer can use a different register directly.
+
+- 2026-12-20. [Measure scratch reuse inside translation blocks](benchmarks/meaning/README.md#r141-scratch-register-opportunities) (#150). Test same-register reuse and local RSI allocation separately. An idle interval alone does not establish liveness or predict runtime.
+
+- 2026-12-20. [Limit projected unary results to private counts](benchmarks/meaning/README.md#r140-project-shift-counts) (#150). The count consumer's meaning proves upper bits irrelevant. Generalizing to other contexts gave no reliable timing improvement. Revisit with register-pressure evidence.
+
+- 2026-12-20. [Reject both record packing prototypes](benchmarks/meaning/README.md#r139-packed-record-reads) (#150). Shifts added copies. Stack snapshots removed decoder instructions without consistent runtime gains. Revisit with cheaper field extraction or direct register reuse.
+
+- 2026-12-20. [Check both AND operands in the BMI2 modes](benchmarks/meaning/README.md#r138-match-both-field-operands) (#150). The same meaning and cost cover both orders and remove another 15 table reads statically. Runtime effects alone were small. Revisit scheduling when it improves both inputs across repeats.
+
+- 2026-12-20. [Limit read scheduling to placement experiments](benchmarks/meaning/README.md#r137-delay-work-inside-a-block) (#150). Shorter live ranges led to extra copies and no clear source runtime improvement. Retest after eliminating dependent table reads.
+
+- 2026-12-20. [Keep guard splitting optional](benchmarks/meaning/README.md#r136-split-guards) (#150). Two conditional edges avoid materializing comparison results and can skip loads. Branch prediction still affects whether this pays. Revisit after measuring over a wider workload mix.
+
+- 2026-12-20. [Prioritize match finding and encoding](benchmarks/meaning/README.md#r135-codec-function-swaps) (#150). Both swaps helped in two link orders and both reverse swaps hurt. Recheck after optimizing these paths or adding a workload with a different profile.
+
+- 2026-12-20. [Delay reads across private writes](benchmarks/meaning/README.md#r134-delayed-reads) (#150). The new option shortened decoder live ranges on both inputs. Keep default selection until results exceed placement and control variation. Next isolate encoder and match-finder costs.
+
+- 2026-12-20. [Keep private field removal opt-in](benchmarks/meaning/README.md#r133-unread-private-fields) (#150). It reduced stack traffic independently of spills, but the source-input timing changes were within control variation. Revisit after reducing live ranges across the same region.
+
+- 2026-12-20. [Retain backedge reservations](benchmarks/meaning/README.md#r132-backedge-reservations-on-two-inputs) (#150). Pricing reduced spill traffic with the local priority boost, but grew code and missed the second-input gate. Revisit after shrinking the set of live values.
+
+- 2026-12-20. [Measure executed spill slots](benchmarks/meaning/README.md#r131-decoder-spill-attribution) (#150). Giving loop temporaries four times the weight cut decoder traffic while adding spills to two other hot functions. Revisit with selective coalescing and a second input.
+
+- 2026-12-18. [Keep BMI2 bitstream selection experimental](benchmarks/meaning/README.md#r130-bitstream-regions) (#150). Pairing the field and suffix reduced stack traffic compared with priority boosting. Zstd missed the 5% gate at two offsets. Revisit after reducing decoder spills and measuring other inputs.
+
+- 2026-12-18. [Enable nonzero x86-64 scans](benchmarks/meaning/README.md#r129-executed-vector-coverage) (#150). Zstd improved at every placement. Keep vector grouping experimental. It nearly matched Clang's count of executed vector-register instructions but did little for runtime alone. Revisit after isolating arithmetic from copies and measuring additional inputs.
+
+- 2026-12-17. [Rank direct and synthesized saturation together](benchmarks/meaning/README.md#r128-saturating-arithmetic) (#150). Enable the proved SSE2 forms for private two-load operations. Keep region matching opt-in. Controlled zlib gains over scalar expansion held across placements, but a natural repeat saved 4.5%. Test another input distribution before changing the default. NEON saturation needs a model for FPSR.QC.
+
+- 2026-12-17. [Keep SSE2 subtraction regions opt-in](benchmarks/meaning/README.md#r127-sse2-subtraction-regions) (#150). zlib improved at every placement, but the smallest median gain was 4.5%. Reconsider after testing direct saturating forms with executable meanings and costs against the same 5% gate.
+
+- 2026-12-17. [Select private SIMD expressions](benchmarks/meaning/README.md#r126-fixed-integer-vectors) (#150). Enable the proved register forms. Keep grouped transfers experimental after two LZ4 placements lost over 14%. Revisit when selection can keep shared vector values in registers and win across layouts.
+
+- 2026-12-17. [Keep paired iterations experimental](benchmarks/meaning/README.md#r125-paired-iterations-across-placements) (#150). A 47% natural scan gain fell below 3% at three offsets. No codec saved 5% across layouts. Reconsider if a transformation reduces work across placements on real inputs.
+
+- 2026-12-17. [Control function placement](benchmarks/meaning/README.md#r124-function-placement-controls) (#150). A 16-byte move changed LZ4 timing with the same instruction bodies. Compare multiple layouts before enabling R123. Revisit when the gain holds across placements and repeated runs.
+
+- 2026-12-17. [Delay frame setup on early returns](docs/LLVM.md#delay-frame-setup-on-early-returns) (#150). Entry transfers and frame guards cut executed instructions, but the combined SQLite build ran slower in repeated tests. Keep the default. Reconsider after testing broader save placement and measuring native runtime.
+
+- 2026-12-17. [Swap SQLite call graph groups at fixed addresses](benchmarks/meaning/README.md#r122-sqlite-call-graph-swaps) (#150). The remainder gap spans multiple groups. Test shared sources of register traffic before specializing any one group. Revisit if a held-out workload shows a concentrated runtime cost.
+
+- 2026-12-17. [Measure the remaining interpreter choices](benchmarks/meaning/README.md#r121-executed-interpreter-regions) (#150). Even hindsight closed only 4.32% of the instruction gap to Clang among the 17 modes. Skip an online selector for these choices. Reconsider if new implementations remove substantially more executed work and improve native runtime.
+
+- 2026-12-17. [Repair short intervals in place](docs/LLVM.md#repair-short-loop-intervals) (#150). Reusing interference masks avoided whole-function replay. Changed blocks covered under 1% of SQLite execution, even with a training profile. Keep the default until a broader pass shows a repeatable native gain.
+
+- 2026-12-17. [Compare actual allocations before committing loop plans](docs/LLVM.md#check-loop-plans-against-allocation) (#150). Full replay cut stack traffic relative to R118 but repeated allocation cost up to 40% more in the initial builds. Keep full and bounded replay opt-in. Revisit if local interference checks can preserve the benefit without replaying whole functions.
+
+- 2026-12-17. [Propagate costs and register preferences across loop edges](docs/LLVM.md#plan-across-multi-block-loop-edges) (#150). Keep R118 opt-in. Coverage increased but the ten profiled SQLite functions traded fewer register copies for more stack accesses. Revisit when the planner can account for interference outside each window.
+
+- 2026-12-17. [Plan complete single-block loops](docs/LLVM.md#plan-instruction-forms-registers-and-loop-order-together) (#150). Keep the six-plan search opt-in. SQLite slowed in both native trials. Only 20 selected loops executed. Measure coverage of multi-block regions before expanding the search budget.
+
+- 2026-12-17. [Compare paths from the same physical origin](docs/LLVM.md#compare-dependency-paths-after-allocation) (#150). Keep the experiment opt-in. Few reloads could be rebuilt. LZ4 emitted identical code to R115 and a fixed-layout comparison gave mixed results. Revisit if a wider region exposes more competing paths.
+
+- 2026-12-17. [Reuse physical values within blocks](docs/LLVM.md#reuse-physical-values-within-blocks) (#150). Keep the pass opt-in. Two runs favored SQLite and penalized LZ4. Isolating rewrite families in a differently linked driver did not reproduce the same ranking. Reconsider the default after testing matched layouts and dependency lengths across workloads.
+
+- 2026-12-17. [Fold physical register chains](docs/LLVM.md#fold-physical-register-chains) (#150). Retain typed events during emission so a generated rule can replace the last write without decoding bytes. Keep all flags live, preserve application reads and stop at labels. LZ4 improved in two runs. Revisit longer windows once they can track intervening writes and preserve relocation offsets within the compile budget.
+
+- 2026-12-17. [Allocate across scalar calls](docs/LLVM.md#allocate-across-scalar-calls) (#150). Keep caller clobbers between argument reads and result writes. Forward comparison flags into adjacent selects. Retain the existing register ranking and layout after the broader alternatives increased vector spills or slowed SQLite. Revisit when longer native runs show a gain across workloads.
+
+- 2026-12-17. [Select indexed address plans](docs/LLVM.md#select-indexed-address-plans) (#150). Prove fixed-stride register sequences offline. Split a constant field from a shared address only when every use can encode it at the original access width. Keep the allocator's existing home for the variable component. Revisit the limited instruction families if a broader grammar yields cheaper products without extra scratch registers.
+
+- 2026-12-17. [Fuse constant parameters and field addresses](docs/LLVM.md#fuse-constant-parameters-and-field-addresses) (#150). Use the source layout to compute byte offsets, check the target field before emission and keep the base register live until the memory access. Each of the current binary operations can transmit either input, so two such instructions cannot cover a four-input tree. Revisit the bound for targets with wider operations or a different cost objective.
+
+- 2026-12-17. [Index sparse graphs and compose chains](docs/LLVM.md#index-sparse-graphs-and-compose-chains) (#150). Retain only occupied graph rows and compose longer chains through proven two-input values. Cap the scan at 32 instructions to bound repeated work on misses. Revisit the input and operation limits using the coverage census before increasing depth.
+
+- 2026-12-17. [Enumerate connected register graphs](docs/LLVM.md#enumerate-connected-register-graphs) (#150). Generate the edge index from all connected three-node wirings within the leaf input bound. Retain an alternate destination when its cost beats the default plus a return copy. Revisit the dense opcode grid before extending the node bound.
+
+- 2026-12-17. [Select shared register graphs](docs/LLVM.md#select-shared-register-graphs) (#150). Search physical register states offline so a cheaper sequence must also preserve every live input and escaping result. Index plans by opcode, operand order and liveness. Revisit the fixed graph shape and the cost of final return moves before growing the tables.
+
+- 2026-12-17. [Search partitions by semantic dependencies](docs/LLVM.md#discover-operand-partitions-and-prefix-depth) (#150). Treat the immediate guard as a capacity. Prove which parent bits survive each prefix and whether the inverse reaches a legal seed. Bound search by visited prefixes. Revisit if the single-register grammar misses cheaper multi-register constructions.
+
+- 2026-12-17. [Infer inverse circuits offline](docs/LLVM.md#infer-inverse-circuits-from-forward-meanings) (#150). Fit both operands from SMT preimages, then prove reconstruction and bounded progress. A mutation that matches every probe still fails the universal check. Revisit the circuit family for nonlinear immediate mappings.
+
+- 2026-12-17. [Check wider seeds and variable shifts offline](docs/LLVM.md#use-wider-seeds-and-variable-shifts) (#150). Prove signed progress for the shortest admitted shift and verify every longer encoding. The emitter needs one trailing-zero count per saved digit. Revisit greedy selection if shorter legal shifts improve the corpus.
+
+- 2026-12-17. [Prove a bounded constant expansion offline](docs/LLVM.md#construct-wide-constants) (#150). Check both reconstruction and the maximum number of digits before generating a fixed buffer. Admit a cheaper two-slot literal after checking its fields. Revisit fixed digit widths when wider seeds or variable shifts reduce code size.
+
+- 2026-12-17. [Check leaf immediate fields against their helpers](docs/LLVM.md#derive-leaf-immediate-ranges) (#150). Exhaustive replay scales poorly to signed 32-bit literals. Require agreement between the guard, field, unbound meaning and sampled bytes. Revisit the source recognizer when the model exposes structured encoding bodies.
+
+- 2026-12-17. [Factor leaf encodings within checked bounds](docs/LLVM.md#discover-register-constraints-and-encoding-fields) (#150). Generate register placements from the bound dependencies and costs. Replace byte arrays only after replaying the learned fields over every supported tuple. A wider range needs fresh checks because unobserved register and displacement bits can be constant within one grid.
+
+- 2026-12-17. [Generate finite leaf tables](docs/LLVM.md#generated-memory-and-branch-forms) (#150). Enumerate literal and jump bindings so each encoding comes from Fiat. Supply the ABI and tie three-address destinations to an input. Revisit these limits when register pressure or table size warrants a more general allocator or encoder.
+
+- 2026-12-17. [Keep inductive transitions opt-in](docs/LLVM.md#carry-a-loop-result) (#150). The arithmetic proofs held, but no application objects changed and the generated suite grew. Revisit after accounting for setup and live state. Use [eBPF leaves](docs/LLVM.md#generate-a-register-only-leaf-backend) to test automatic target selection separately from whole-function ABI support.
+
+- 2026-12-17. [Keep connected loop recoloring opt-in](docs/LLVM.md#connected-loop-joins) (#150). Six of 808 accepted changes lowered estimated backedge work. Neither native workload showed a repeatable 10% gain. Revisit if a search that can also change loop computations shows enough end-to-end benefit to justify its compile time.
+
+- 2026-12-17. [Keep joint block search offline](docs/LLVM.md#joint-block-oracle) (#150). Three native trials missed the 10% threshold against R97. Revisit a production selector if testing blocks with multiple live outputs in their original control flow shows a repeatable gain at that scale.
+
+- 2026-12-17. [Compose parameter projections across consumers](docs/LLVM.md#share-parameterized-results-across-consumers) (#150). Prove each result with independent symbolic fields, then share identical register computations within a bounded window. Charge the union of disappearing producers. Revisit the common-base restriction when additional matches justify wider search.
+
+- 2026-12-17. [Enumerate address graph wiring](docs/LLVM.md#discover-address-graphs) (#150). Generate small connected graphs offline and prove their field equations. Require every use of a removed producer to be covered. Revisit independent parameter wires when distinct constants and observers can be handled within the emission budget.
+
+- 2026-12-17. [Compose address and predicate proofs](docs/LLVM.md#fuse-addresses-and-memory-predicates) (#150). Keep the load at its original observation point and check exact literal reconstruction before allocating away the extension. Revisit nonadjacent consumers only with a memory dependence check and measured benefit.
+
+- 2026-12-17. [Choose representations in the emitter](docs/LLVM.md#select-representations-during-machine-emission) (#150). Check bounded low-bit obligations on allocated producers. Reuse the offline proofs and costs, and retain the previous SSA passes as explicit controls. Revisit joint planning if accounting for multiple observers improves measured runtime.
+
+- 2026-12-16. [Prove representation invariants around feedback](docs/LLVM.md#prove-two-input-representations-across-loop-feedback) (#150). Permit arbitrary high bits only when all internal consumers tolerate them and the exit observes the required result. Collect observers during memory sharing. Revisit multiple exits once restoration costs can be charged per observer.
+
+- 2026-12-16. [Share signed homes at bounded joins](docs/LLVM.md#share-signed-representations-across-joins) (#150). Use SMT transfer permissions and charge canonical restorations before lifting a region. Preserve fused x86 memory predicates. Reconsider general variable inputs when the planner can account for additional dependencies and register pressure.
+
+- 2026-12-16. [Index RV64 productions by demanded high bits](docs/LLVM.md#select-mixed-domain-rv64-regions) (#150). Preserve canonical homes at shared boundaries and alias a sole sign extension to a proved producer. Revisit multiple competing representations when joint selection can account for conversion and live-range costs within the emission budget.
+
+- 2026-12-16. [Charge the union of live results](docs/LLVM.md#rewrite-partial-dags-with-several-live-outputs) (#150). Keep opaque instructions in place and rebuild pure dependencies at the first live output that uses them. A prior live result can make a different decomposition cheaper. Retain the contiguous control because shorter arithmetic can also disconnect a feedback graph. Revisit output order if greedy selection leaves substantial measurable headroom.
+
+- 2026-12-16. [Close the regional grammar over pairs of parameters](docs/LLVM.md#generalize-regional-proofs-into-a-rewrite-grammar) (#150). Derive reusable transitions offline and keep the leaf allocator as a separate control. Local reductions duplicated shared work in the first implementation. Check the complete root before emission. Revisit the two-parameter bound when wider regions justify the online cost.
+
+- 2026-12-16. [Bound regional search by total instruction cost](docs/LLVM.md#bound-regional-synthesis-offline) (#150). Keep the oracle offline. Search connected two-input RV64 DAGs before exposing backend output. Report separate bounds when the budget or solver is exhausted. Repeated inconclusive matches made the uncapped experiment expensive. Revisit the proof budget if unresolved cheap candidates dominate the gap.
+
+- 2026-12-16. [Factor joint outputs by producer and input order](docs/LLVM.md#select-a-register-result-and-several-predicates-together) (#150). Independent predicate proofs compose when the same physical producer supplies unchanged flags. Stop at the first unsupported comparison. Revisit nonadjacent uses only with flag liveness and an explicit scheduling cost.
+
+- 2026-12-16. [Resolve alignment after branch shortening](docs/LLVM.md#choose-machine-decompositions-during-final-layout) (#150). Reserving the longest sequence and padding gap makes later edits shrink-only. It can leave some branches long. Revisit branch relaxation if the added footprint outweighs fewer executed padding instructions.
+
+- 2026-12-16. [Price register assignments separately](docs/LLVM.md#select-machine-plans-after-allocation) (#150). A fresh destination can make a slice read cheaper than a copy and mask. Keep the previous emitter as a control and record dynamic padding separately. The local score misses alignment effects in trained SQLite.
+
+- 2026-12-16. [Share a grammar across widths](docs/LLVM.md#project-the-grammar-across-integer-widths) (#150). Require every operator to commute with low-bit projection and prove guards separately at each width. Preserve the i64 control. A smaller IR grew promoted SQLite text by 16 bytes. Revisit cast pricing when the selector can compare normalization and register costs.
+
+- 2026-12-16. [Measure grammar use before optimization](benchmarks/meaning/README.md#r831-unoptimized-bitcode) (#150). Report raw O0, promotion only and O2 separately. Keep the rule tables fixed and compare executed results against Clang. Width counts describe available expressions and cannot predict which ones have a cheaper equivalent.
+
+- 2026-12-16. [Separate register contracts from logical widths](docs/LLVM.md#discover-machine-operand-representations) (#150). A wider register comparison can save a prefix when high bits are known. Require a separate proof for raw slices and exact access width for memory. Revisit the four input contracts when selection can expose additional known bits.
+
+- 2026-12-16. [Compose proved parameter rules](docs/LLVM.md#discover-parameter-relationships-across-a-graph) (#150). Keep one pending literal per subtree so a table over local operations handles a variable number of inputs. Require a universal implication for conditional rewrites. The sampled guard grid can miss identities. Extend it only with independent tests of the added coverage.
+
+- 2026-12-16. [Learn the expression grammar in cost order](docs/LLVM.md#discover-a-decomposition-grammar) (#150). An operator-first tie-break filled much of the state budget with additions. Prefer simpler inputs on ties. Keep model experiments in separate processes because the reader caches meanings by path. Check recurrence results with and without the pass since simplification changes which loops still have coupled values.
+
+- 2026-12-16. [Compose proved transitions for two live outputs](docs/LLVM.md#search-larger-graphs-with-two-live-outputs) (#150). Match after allocation so copy and register overlap checks use the actual homes. Paths with intervening arithmetic reduced the generated tests but had no hits on SQLite or Zstd. Measure how often other graph shapes occur before enlarging the table.
+
+- 2026-12-16. [Separate predicate discovery from workload evaluation](docs/LLVM.md#discover-predicate-covers-without-a-corpus) (#150). Generate cheaper rules from Fiat meanings and costs offline. Require a proof for each local predicate. Keep two-output results out of the emitter until it can check flag lifetimes and copy costs.
+
+- 2026-12-16. [Fold nearby field addresses as a group](docs/LLVM.md#fold-shared-field-addresses) (#150). Keeping the base and index live can cost more than keeping a single address. Limit the fold to four nearby accesses and reject the group if any use needs a materialized pointer. Revisit those bounds with evidence from higher-pressure blocks.
+
+- 2026-12-16. [Select narrow sign tests and logical immediates offline](docs/LLVM.md#shorten-register-dependencies-on-x86-64) (#150). The allocator already keeps narrow values zero extended. Compare those bits directly when the generated guard matches. Keep loop padding until removing it improves native time. The padding experiment saved over 600,000 instructions but increased simulated instruction misses.
+
+- 2026-12-16. [Reserve only registers used by signed division](docs/LLVM.md#choose-registers-for-signed-division-and-branch-edges) (#150). The old inline recipe treated a divide like a call. Generated constant programs need no divider. General division still needs RDX:RAX. Keep the portable recipe on AArch64 and RV64 until their register constraints have equivalent tests.
+
+- 2026-12-16. [Forward address and predicate operands](docs/LLVM.md#forward-address-and-predicate-operands) (#150). A scaled address can use one extra LEA while saving several instructions. Count the whole lowering and check native time before ruling out such trades. Revisit frame rematerialization if repeated call arguments outweigh the saved loads and stores.
+
+- 2026-12-16. [Keep allocator substitutions in a separate benchmark](docs/LLVM.md#compare-register-assignments) (#150). Cutting spills increased copies at joins. Charging for those copies recovered most of the extra moves, but neither that change nor frequency ranking consistently improved SQLite runtime. Revisit the ranking if native trials show a repeatable gain within the compile budget.
+
+- 2026-12-16. [Preserve read width and placement when folding memory operands](docs/LLVM.md#fold-memory-operands-and-narrow-results) (#150). Value equality over a total byte array cannot exclude a fault on an extra byte. Check the read width separately. Emit a signed load at the original read and share its result with the cast. Delay a mask test only through an adjacent single-use chain.
+
+- 2026-12-16. [Share the homes of forwarded dispatch state](docs/LLVM.md#share-dispatch-loop-state) (#150). SQLite and Clang both use a single main opcode jump. Duplicating Fiat's dispatch reduced simulated indirect misses but increased simulated instruction misses. Native results did not justify the extra code. Reconsider duplication if hardware profiles show a repeatable gain over shared homes alone.
+
+- 2026-12-16. [Reconcile spill registers on individual edges](docs/LLVM.md#split-spills-at-hot-joins) (#150). A common free register across every predecessor limited R70 to 35 carries on SQLite. Charge for each repair even on untrained paths. This kept 58 carries and reduced the number of edge loads from 104 to 76 in the R71 comparison. Revisit this policy if the extra branches cost more than the saved reads.
+
+- 2026-12-16. [Keep the stack home valid across hot joins](docs/LLVM.md#split-spills-at-hot-joins) (#150). Charge a fill on every incoming block, including cold paths. This avoids new edge stubs and leaves other exits unchanged. Revisit edge-specific fills if profiles show that missing common registers account for substantial reload traffic.
+
+- 2026-12-16. [Require profile metadata for hot and cold placement](docs/LLVM.md#separate-hot-and-cold-blocks) (#150). Static frequency estimates alone slowed SQLite. Measured branch weights on separate SQL improved native runtime even after giving R68 the same profiled bitcode. Use the existing loop policy without profiles. Revisit the default if static estimates improve held-out workloads. Keep the training cost separate from emission time.
+
+- 2026-12-16. [Measure both directions of function replacement](benchmarks/meaning/README.md#r68-sqlite-function-swaps) (#150). Keep both bodies linked, verify addresses and reverse their order. The interpreter led the seven swaps. Its footprint and sensitivity to simulated cache size justify testing hot and cold block placement before redesigning allocation. Revisit that priority if native placement experiments leave runtime unchanged or hardware counters show little frontend pressure.
+
+- 2026-12-16. [Give dispatch computations credit for switch fan-out](docs/LLVM.md#keep-dispatch-inputs-in-registers) (#150). SQLite's interpreter spilled its opcode before every dispatch. Reusing the last stack value removed the reload but left the store. Giving both the key and the counter priority cut estimated interpreter stack accesses from 11.98 million to 9.48 million. Excluding the key left 11.14 million. Revisit the priority if switches with uneven case frequencies displace hotter state.
+
+- 2026-12-16. [Keep the stack home across a block pair](docs/LLVM.md#fold-memory-comparisons-and-carry-spills) (#150). A second register copy can save repeated loads without changing joins. Taking every available pair shrank x86-64 SQLite text but slowed the first trial. Requiring an unconditional edge eliminated every candidate in SQLite. Discount the second block when the edge branches and revisit the estimate with dynamic edge counts.
+
+- 2026-12-16. [Derive scalar arithmetic from bound meanings](docs/LLVM.md#derive-binary-fp-forms) (#150). Matching primitive names alone admitted a negated multiply. Check the entire wrapper symbolically, then run concrete edge cases. Keep the generated forms tied to two ABI lanes until a wider FP allocator needs more.
+- 2026-12-16. [Measure FP reuse separately from layout](benchmarks/meaning/README.md#r65-sqlite-comparison) (#150). Removing FP transfers alone saved 0.12% of x86-64 SQLite text. Compact callee saves and short branches accounted for most of the reduction. Revisit loop padding if branch shortening hurts hot loops.
+- 2026-12-16. [Emit a complete binary64 SQLite module](benchmarks/meaning/README.md#r64-standalone-sqlite) (#150). SQLite's long-double literals still produced extended operations with only LONGDOUBLE_TYPE set to double. Use a binary64 frontend profile for both backends and keep the R63 mixed run for the default long-double ABI. Revisit this choice when the emitter supports x87 and binary128.
+- 2026-12-16. [Dispatch dense switches through relative tables](docs/LLVM.md#lower-scalar-floating-point-and-variadic-calls) (#150). The linear opcode chain put 65% of native SQLite samples in sqlite3VdbeExec. Tables cut median time by 58% in a paired test. Recheck the density threshold on other interpreters.
+- 2026-12-16. [Measure mixed SQLite with two controls](benchmarks/meaning/README.md#r63-mixed-sqlite) (#150). Splitting a module changes linkage and internal calling conventions. Compile the same partitions with Clang to isolate code generation and retain the original module as the application baseline.
+
+- 2026-12-16. [Reuse a result register across a chain](docs/LLVM.md#reuse-a-result-register-across-a-chain) (#150). A forward pass misses a free destination when a producer already shares its register with another instruction. Trace existing ties backwards within a block, preserving the final register and all prior reservations. Counting every matching input as a required tie missed immediate multiplies with independent destinations. Keep this pass opt-in because all three Zstandard row widths slowed in the four-build rotation. Revisit the default after measuring execution dependencies and code alignment.
+
+- 2026-12-15. [Let a count occupy its own shift reservation](docs/LLVM.md#keep-repeated-shift-counts-in-a-fixed-register) (#150). Excluding every value from RCX forced a copy even when the shift preserved that value. The offline check identifies the common register. Reserve it for a repeated count only if its entire live range fits. Revisit splitting at competing counts if the extra copies at region boundaries pay for themselves.
+
+- 2026-12-15. [Share scalar storage across casts](docs/LLVM.md#share-scalar-storage-across-casts) (#150). Narrow integer values already occupy zero-extended scalar locations. Trace uses through lossless casts before ranking live ranges so even overlapping names can share a register or stack slot. Leave LLVM types and pointer provenance intact. Revisit the rule if any target starts leaving high bits unspecified.
+
+- 2026-12-15. [Discard private prefetch inputs](docs/LLVM.md#discard-private-prefetch-inputs) (#150). The backend already skipped the hint, but address calculations still consumed registers. Walk backward from omitted hints before allocation and stop at shared values and unrecognized effects. This removed 49 LEAs in three Zstandard matchers. Revisit when a target starts emitting prefetch instructions.
+
+- 2026-12-15. [Allocate across inline masks](docs/LLVM.md#allocate-registers-across-byte-masks) (#150). The register allocator treated internal markers and even omitted prefetch hints as external calls. Use the comparison meaning and the surrounding sequence's register effects to reserve vector scratch space. Cache the broadcast only within a block and clear it across other emitted calls. Keep lifetime markers visible to memory analysis. Revisit cross-block reuse when vector liveness can cover joins.
+
+- 2026-12-15. [Trace each result bit to a byte comparison](docs/LLVM.md#lower-simd-byte-masks) (#150). Clang packs equality predicates through shuffles on x86-64 and interleaved loads and shifts on AArch64. A bit map lets one check cover both layouts and reject permutations. Emit a register-local sequence at each original load, reserving scratch registers through the existing call barrier. Revisit that conservative reservation if profiling finds costly spills around masks.
+
+- 2026-12-15. [Track stack arguments separately from integer registers](docs/LLVM.md#pass-integer-aggregates-between-functions) (#150). A SysV byval copy occupies outgoing stack space while later integers can still use registers. AArch64 passes the result buffer in x8 and keeps x0 available. Check both call directions against Clang because identical mistakes in the two Fiat endpoints can survive a round trip. Revisit the two-lane representation when supporting general aggregate operations.
+
+- 2026-12-15. [Match scalar intrinsics against portable meanings](docs/LLVM.md#lower-scalar-llvm-intrinsics) (#150). Zstd exposed gaps in the direct emitter even though the instruction library already described the operations. Prove the lane equivalences when generating the backend. Keep whole-program CRC checks separate from module acceptance because an emitted object alone tells us little about ABI correctness.
+
+- 2026-12-15. [Compare forms and register ties as a pair](docs/LLVM.md#learn-instruction-and-register-choices-together) (#150). A destructive addition depends on where the allocator puts both inputs. Train on the four allocated variants and check the selected bytes against the measured ones. Keep this policy optional because register reuse alone slightly beat the learned table on SQLite and the codec timings varied. Revisit with training data that includes surrounding live registers and memory operations.
+
+- 2026-12-15. [Keep the calibrated scheduler opt-in](docs/LLVM.md#calibrate-schedule-selection-offline) (#150). A mask trained on 992 paired native measurements rejected 78 schedules in validation. Of those, 60 ran faster than source order. The default retained a small overall advantage. Revisit when independent inputs show a consistent benefit and the training set covers more memory-heavy loops.
+
+- 2026-12-15. [Keep load pairs together during scheduling](docs/LLVM.md#schedule-integer-operations-inside-loops) (#150). Ranking local orders by dependency time and temporary pressure alone lost 35 folded loads and added 320 bytes to CRC-32. Preserve load adjacency and require an improvement in one estimate with no regression in the other. Revisit when the scheduler can price folded instructions directly.
+
+- 2026-12-15. [Share synchronized pointer advances after allocation](docs/LLVM.md#share-synchronized-pointer-advances) (#150). Keeping the original pointers in LLVM IR preserves provenance and lets the emitter check both register assignments. An indexed load saves one update per match at the cost of entry arithmetic and sometimes an exit repair. Revisit the choice for short scans if profiles show the edge costs dominate.
+
+- 2026-12-15. [Generate local laws and walk the loop graph](docs/LLVM.md#combine-interacting-loop-recurrences) (#150). R49 needed an explicit input count and a fixed pair of updates. Recording contributions per node handles irregular fan-out and mixed signs without another family of loop templates. Counting both outgoing values and their incoming phis overestimated pressure. Charge once per state plus space for the local results. Revisit this estimate when interference or missed opportunities justify a liveness pass.
+
+- 2026-12-15. [Compute both local accumulators before merging](docs/LLVM.md#combine-interacting-loop-recurrences) (#150). Merging every two inputs slowed Adler-32 even after reducing copies. Seeding the whole unrolled block with its first input shortened both dependencies. Skip candidates that exceed the target register budget. Revisit the estimate if measured spills justify tracking exact live ranges before rewriting.
+
+- 2026-12-15. [Pair inputs on short feedback paths](docs/LLVM.md#shorten-loop-carried-arithmetic) (#150). A 32-operation window changed allocation enough to lose the spill recovery in the register pressure test. A limit of 16 keeps that case intact. Skip serial inputs because both native Adler-32 runs slowed down after regrouping the second sum. Revisit the limit with a pressure estimate and repeatable native measurements.
+
+- 2026-12-15. [Keep a stack copy for later uses](docs/LLVM.md#reuse-registers-inside-loop-blocks) (#150). Restricting early writes to single-use casts missed an LZ4 value that also feeds two outgoing phi edges. Let the next consumer use its destination early and preserve the stack value for both exits. Revisit longer regions when measured reload savings justify tracking extra copies across edges.
+
+- 2026-12-15. [Split stack inputs at loop entry](docs/LLVM.md#split-a-live-range-around-a-dependent-load) (#150). Giving every input of a dependent load higher global priority displaced a repeatedly used pointer in zlib. Favor bases in ordinary allocation and borrow RAX for one scalar where the entire loop permits it. Leave its stack slot valid. Revisit this restriction if shorter regions can cover scratch uses without adding reloads on hot edges.
+
+- 2026-12-15. [Select arithmetic at its result width](docs/LLVM.md#lower-scalar-funnel-shifts-and-x86-operands) (#150). The LZ4 scan already executed fewer instructions than Clang's. Traces instead showed redundant extensions and copies around the loops. Match LEA and IMUL to LLVM meanings offline and check the actual operand range during emission. [The zlib latch](benchmarks/meaning/README.md#r45-scalar-code-generation-and-bzip2) still reloads invariant operands. Revisit allocation when a change shortens that dependency chain without introducing other hot spills.
+
+- 2026-12-15. [Combine bounds at direct calls](docs/LLVM.md#infer-bounds-from-callers) (#150). Require a closed set of callers and use the weakest guarantee. Stop at a loaded pointer until there is evidence for the target allocation. [Use dependency costs for spill placement](docs/LLVM.md#price-dependencies-before-spilling). Reconsider changing GPR priority when a broader benchmark rewards it consistently.
+
+- 2026-12-15. [Check both read extents at the last possible iteration](docs/LLVM.md#bound-a-loop-scan) (#150). A loop limit bounds the distance traveled. Each pointer still needs independent evidence of readable storage. Keep the scalar path when the compiler lacks that evidence. Revisit argument and allocation tracking when callers supply more precise extents.
+
+- 2026-12-15. [Separate word equality from read permission](docs/LLVM.md#compare-byte-sequences) (#150). Prove that success skips a byte prefix and keep the original mismatches. Require full read bounds by default. Keep speculative page reads opt-in because a readable page can contain unrelated objects. Revisit loop coverage when the compiler can infer bounds on both recurrences.
+
+- 2026-12-15. [Choose loop tests and register pairs together](docs/LLVM.md#decompose-loop-tests) (#150). Comparing an updated counter can end the old value's lifetime before the write. Search offline for a sufficient inductive range and check the inputs during compilation. Reserve a shared register only when both live ranges fit without interference. Revisit the pairing policy if additional spills outweigh the saved edge copies.
+
+- 2026-12-15. [Separate loop layout from allocation order](docs/LLVM.md#allocate-and-lay-out-loops) (#150). Use natural loop membership for spill weights and place likely fallthroughs after computing live ranges. Keep original stack homes for invariants so exit paths and deferred edge copies can still read them. Revisit static successor ranking with measured branch frequencies.
+
+- 2026-12-15. [Select memory operands around allocation](docs/LLVM.md#select-memory-operands) (#150). A sole adjacent consumer can absorb a simple read without crossing a possible write. Only allocation reveals which remaining operands live in spill slots. Reuse the same proved operand orders at both points. Widen the window only with alias checks and evidence from profiles.
+
+- 2026-12-15. [Use bounded memory reuse and pointer recurrences](docs/LLVM.md#reuse-addresses-and-memory) (#150). Prove local identities offline. Check loop structure and alias guards on the input before allocating registers. Drop memory facts at joins to avoid running a fixed-point analysis. Reconsider that limit if profiles show redundant loads across joins.
+
+- 2026-12-15. [Search for constant and address reductions offline](docs/LLVM.md#discover-strength-reductions) (#150). Keep input literals, search grammar and proof obligations separate. The ELF compiler looks up proved expressions and keeps its general lowering for misses. Expand the grammar if unsupported divisors show up in profiles.
+
+- 2026-12-15. [Allocate by live segment in the LLVM reader](docs/LLVM.md#compile-a-scalar-module-to-elf) (#150). A single interval spanning unrelated blocks excluded volatile registers at calls the value never crossed. Use per-instruction register masks and backward edges as a loop hint. Revisit the masks for large functions if occupied-range scans dominate compile time.
+
+- 2026-12-15. [Emit scalar objects in process](docs/LLVM.md#compile-a-scalar-module-to-elf) (#150). Share generated register forms and unsigned conditions with `fiatm`. Write ELF64 with Linux ABI structures to avoid an assembler subprocess. Revisit the separate writer if `lib/elf-obj.fi` gains data relocations, local symbols, RV64 flags and an in-process interface for native buffers.
+
+- 2026-12-15. [Use an optional LLVM reader and object assembler](docs/LLVM.md#compile-a-scalar-module-to-elf) (#150). The field listing preserves bits but lacks SSA references and layout information. Use LLVM for those inputs and ELF relocations. Keep instruction selection and allocation in Fiat. Revisit MC when direct emission can reproduce cross-module relocations. A dedicated stack slot per value inflated codec code size, so reuse intervals and keep live values in saved registers.
+
+- 2026-12-15. [Bind LLVM operations after resolving operands](docs/LLVM.md#resolved-meanings) (#150). A bitcode reference can denote an SSA result, a constant or a block. Use standalone meanings for resolved effects, as in Lira. Revisit the call and exception contracts when the importer owns activation records.
+
+- 2026-12-15. [Separate LLVM bitcode records from executable meanings](docs/LLVM.md) (#150). LLVM shares wire codes across types and keeps attributes in separate blocks. Track typed rules and portable graph covers separately. Keep the AIR pin stable when LLVM changes.
+
+- 2026-12-15. [Check guarded register results](docs/FUNCTIONS.md#discovery-and-verification) (#150). A partial bit scan or divide can implement a total operation when the exceptional input takes a separate path. Search short zero tests and constant or identity results. Revisit the guard grammar for signed overflow and more than one exceptional case.
+
+- 2026-12-15. [Allocate long register recipes offline](docs/FUNCTIONS.md#discovery-and-verification) (#150). Expanding two counts during emission pushed an eight-node graph over two microseconds. Emit long sequences inline from the generated table. Revisit the 20-node cutoff when we have runtime and code-size profiles for mixed workloads.
+
+- 2026-12-15. [Compose register results before allocation](docs/FUNCTIONS.md#discovery-and-verification) (#150). Reuse proved leaves so a target can keep a shorter cover when it has one. Enumerate small immediate encodings and keep the register fallback for wider fields. Revisit the lookup window if larger constants dominate code size.
+
+- 2026-12-15. [Bind immediate fields at emission](docs/FUNCTIONS.md#late-bound-immediates) (#150). Sampling missed valid constants and a table per value would grow with the field range. Prove a register sequence once, then validate the field and load the constant at emission. Revisit direct field packing when we can verify the target encoder over the same domain.
+
+- 2026-12-15. [Index register results by the source ISA pattern](docs/FUNCTIONS.md#compiling-register-results-across-isas) (#150). This keeps the source vocabulary tied to the loaded libraries and lets a graph use operations from different ISAs. Keep this narrow value contract separate from the architectural frame and the structured language. Revisit once the selector can represent multiple outputs and explicit flag dependencies.
+
+- 2026-12-15. [Lower host trees into the function IR](docs/MEANING_API.md#direct-machine-code) (#150). Share final analysis, allocation and emission with the text path. A separate typed frontend avoids tokenization and keeps text parsing available as an independent test oracle. Bindings exchange bounded records to keep native structure layouts private. Revisit the record transport if profiling points to conversion costs in a production caller.
+
+- 2026-12-15. [Expose structured builders in all five ports](docs/MEANING_API.md) (#150). Keep named operands and nested statements available to callers before lowering. Rendering through the existing parsers preserves the language checks and gives the ports a common comparison format. Revisit the text boundary when measuring in-process compilation of constructed trees.
+
+- 2026-12-15. [Induce small conditional-step rules offline](docs/FUNCTIONS.md#discovering-rules-for-conditional-steps) (#150). Searching expression chains against the target meanings finds signed operands and contractions without adding a matcher per identity. A separate two-step check finds updates that stabilize. Keep register positions bounded so the generated code can select an encoding directly. Revisit larger graphs after measuring missed covers and regeneration cost.
+
+- 2026-12-15. [Factor pure countdown steps before pairing them](docs/FUNCTIONS.md#factoring-a-recurrence) (#150). Factoring cuts repeated work even when the trip count is too small to repay a second copy of the body. Keep a single copy for unknown bounds and size mode. Revisit the two-copy limit after measuring longer loops and their instruction footprint.
+
+- 2026-12-14. [Trace pure helpers at countdown edges](docs/FUNCTIONS.md#pure-helpers-and-countdown-loops) (#150). A bounded pair of traces preserves argument snapshots and lets the selector budget speculative work without allocating a general CFG. Keep the entry guard to preserve zero trips. Revisit larger regions and unrolling after measuring the additional code bytes against the new loop corpus.
+
+- 2026-12-14. [Bound expansion by work, register pressure and size](docs/FUNCTIONS.md#call-optimization) (#150). Fresh value identities preserve argument snapshots through nested calls. Whole-tree admission keeps the speed path to one emission and gives a deterministic fallback for expensive or branching callees. Size mode can afford both layouts. Revisit partial expansion with data on mixed control flow, especially calls inside loops.
+
+- 2026-12-14. [Close scalar calls over earlier definitions](docs/FUNCTIONS.md#direct-scalar-calls) (#150). Acyclic modules bound stack depth and let the emitter patch forward calls without an external linker. Six integer arguments cover the common register subset. The 12-binding caller cap keeps a call within the existing branch expansion bound. Revisit with measured pressure, interprocedural alias contracts for buffers or a need for external symbols.
+
+- 2026-12-14. [Map two equal-length ranges](docs/FUNCTIONS.md#two-buffer-maps) (#150). Snapshot semantics make overlapping results unambiguous. Prove local byte effects and traversal choices offline, then emit complete layouts by table lookup. Keep byte-only size layouts because unrolling costs space on RV64IM. Revisit independent cursors when their bounds and alias contracts can be checked across ports.
+
+- 2026-12-14. [Search for ordered components](docs/FUNCTIONS.md#ordered-coupled-updates) (#150). Stable partitioning loses update order when one accumulator reads the other. Probe isolated inputs, synthesize short terms and check their joint recurrence symbolically. Keep the restricted search offline. Revisit the decomposition for feedback loops or a producer that reads the counter.
+
+- 2026-12-14. [Learn legal partitions](docs/FUNCTIONS.md#partitioning-two-updates) (#150). Symbolic exchanges let the existing reductions handle two writes, including some shared destinations, without growing the online search. Keep size mode conservative because partitioning grew the held-out binaries. Revisit the grammar when coupled updates can be synthesized and independently checked.
+
+- 2026-12-14. [Discover bounded reductions offline](docs/FUNCTIONS.md#bounded-reductions) (#150). The scalar execution gap was concentrated in a few short loops. Check each finite recurrence and target composition before emitting a small table. Scan text as borrowed slices to keep parsing within the compilation budget. Revisit the search grammar when more loops need multiple accumulators or wider bounds.
+
+- 2026-12-14. [Precompute rank choices](docs/FUNCTIONS.md#ranking-a-function) (#150). Disabling rescoring alone left most scalar functions unchanged. Share last-use and edge information across targets, propagate critical-site masks once, and use compact emission for register-resident leaves. Keep the traced emitter as a byte oracle. Revisit fixed path classification if correlated rewrites on independent paths cause measured regressions.
+
+- 2026-12-14. [Rank after allocation](docs/FUNCTIONS.md#ranking-a-function) (#150). An isolated latency estimate missed copies and independent work. Compare bounded alternatives using ready times and micro-ops from the existing cost annotations. The x64 rolling loop still loses to Clang. Revisit the four-wide assumption and copy penalty with native dependency-chain measurements.
+
 - 2026-12-14. Extend `@cost N` backward-compatibly to `@cost <lat> [uops=<U>]` (`#150`), keeping bare `@cost N` as shorthand for `lat=N, uops=1` and allowing `@cost 0 uops=1` for rename-eliminated `mov` on x86-64/AArch64. `tools/annotate_costs.py` extracts `#uOps` alongside `Latency` from `llvm-mca` (253 multi-uop rules across `lib/x64.fi` and `lib/gen/{x64,a64}-ext.fi`), `fiatm synth` supports `--rank latency|throughput|size` (with `cost` alias for `latency`), `tools/cost_check.py` adds 4-way independent native throughput loops (`imul` parallel `0.424 ns` < serial `1.362 ns`; 1-uop `add` `0.156 ns` < 3-uop `xchg` `0.429 ns`), and `tests/query/cases.txt` verifies byte-identical `notes @cost` handling across all five ports. Revisit per-instruction port pressure or pair-fusion rules only if real-kernel profiling shows scalar `(lat, uops)` is insufficient.
+- 2026-12-14. [Use one guarded byte cursor](docs/FUNCTIONS.md#byte-buffers) (#150). A literal guard on the remaining count lets all ports check a sequence of accesses without solving arbitrary pointer inequalities. Drop that fact at joins. Revisit this limit with a dataflow analysis for multiple ranges. Repeated wide literals initially made RV64IM XXH64 2,328 bytes. Reserving stable homes across loops reduced that cost. Charging every scalar backedge for the longer buffer test also grew six scalar loops by four bytes each, so only buffer functions pay that allowance.
+
+- 2026-12-14. [Select register regions offline](docs/FUNCTIONS.md#register-selection-and-fusion) (#150). Match result expressions against Fiat meanings and check candidate encodings before distribution. Restrict speculative choices to register values at a return. Keep countdown loops in the benchmark and report their cost separately. Revisit broader regions when path-sensitive liveness and effect checks are available.
+
+- 2026-12-14. [Learn local folds offline](docs/FUNCTIONS.md#immediates-and-branches) (#150). Sample matches require an SMT counterexample check before entering the compiler. Keep the source-constant membership mask even for linear encodings. A branch fallthrough can establish a nonzero divisor only if no edge enters at the divide. Removing this check produced an x64 divide fault on a backedge. Revisit when a general control-flow analysis can prove the fact on every incoming edge.
+
+- 2026-12-14. Give [function meanings](docs/FUNCTIONS.md) a separate input mode (#150). This lets the tools compile or interpret loops without changing instruction proofs or the bootstrap lexer. Keep emission in C99 and regenerate register patterns from the target libraries offline. A fixed home for every temporary cost 180 bytes on the six-argument x64 example. Reusing dying inputs cut it to 117. Revisit allocation across edges when edge copies and their costs can be checked on a larger corpus.
+
+- 2026-12-14. Keep the [direct allocator](spikes/select/alloc/fused/README.md) experimental (#150). Register retention reduced code size on three ISAs. Selecting around live ties saved only 96 additional bytes across the x64 corpus. Revisit after removing mandatory stores for block-local intermediates.
+
+- 2026-12-14. Retain three [experimental selection objectives](spikes/select/alloc/emit/README.md) (#150). Pricing a live destructive input removed 117 of 120 extra x64 moves. Keep the comparison opt-in until more targets expose competing choices and native workloads show a repeatable benefit.
+
+- 2026-12-14. Keep [late binding](spikes/select/alloc/dag/README.md) offline (#150). Sharing reduces text size on all three targets relative to unshared selection, but the first-use cost dominates planning. Revisit after checking parameter families once and measuring native emission on unseen constants.
+
+- 2026-12-14. Keep [multi-instruction selection](spikes/select/alloc/multi/README.md) experimental (#150). Charging for live operands reduced the number of selected sites from 1,237 to 198. Native throughput did not improve consistently. Require wider coverage and evidence from hot paths before enabling it by default.
+
+- 2026-12-14. Leave physical registers to LLVM in the [template experiment](spikes/select/alloc/README.md) (#150). Keeping the same templates and removing fixed registers reduced text size on all three targets. Revisit inline assembly if it blocks better combinations.
+
+- 2026-12-14. Keep the block selector in `spikes/select` (#150). Composing results from `fiatm synth` covered more i64 operations. Four- and five-instruction windows disappeared when direct synthesis saw the same literals. Compare allocated code before making this a backend.
+
 - 2026-12-14. Add inert `@cost N` annotations on core integer rules in `lib/{x64,a64,rv64}.fi` with absent `@cost` meaning **undetermined** (`-1`), never silently defaulted to `1` (`#150`). `fiatm synth --rank cost` (default) strictly prefers known `@cost` over undetermined and minimizes total cost, while `--rank size` minimizes encoded bytes. `tools/cost_check.py` (`make costcheck`) validates tier monotonicity on the host CPU (native serial-dependency loops assembled with `build/fiat`, x86-64 on Linux and arm64 on macOS) and against `llvm-mca` across all three ISAs. Native x86-64 timing immediately exposed Intel/AMD 3-cycle Slow LEA on 3-component SIB `lea [b + i*s + o]` (`1.168 ns`, `@cost 3`) vs 1-cycle `lea [b + o]` (`0.393 ns`, `@cost 1`). Revisit per-CPU cost overrides via overlays when tuning for a specific microarchitecture.
 
 - 2026-12-14. Implement Tier 1 and Tier 2 instruction synthesis from meanings in C (`fiatm synth`, `tools/fm/smt.{h,c}`, `tools/fm/synth.{h,c}`, `#150`): concrete VM filtering with varied clobbered scalars, bottom-up observational-equivalence deduplication with cached intermediate states (depth 1–3), lazy `fiat --probe` encodability checks, and deterministic `rlimit`-bounded Z3 CEGIS proofs over a bidirectional pipe. Keeps synthesis offline outside the core assembler, establishes a fast C foundation and oracle before language ports or a C++20 Tier 3 engine. Revisit solver transport (linked Bitwuzla/Z3 C API) if CEGIS call counts dominate.

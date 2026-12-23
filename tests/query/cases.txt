@@ -266,11 +266,11 @@ stmt 0x4002c4 +3 mov r1 , r2
           rule opt.gk.ensure@147a92d3 arm 0
             stmt 0x4002c7 +0 ghost opt_bb_seq [ 0 ] = opt_bb_seq [ 0 ] + 1
             stmt 0x4002c7 +0 ghost opt_bb_cur = opt_bb_seq [ 0 ]
-        stmt 0x4002c7 +0 let ~1430.0.0.2.0.sver = opt_rv [ r2 ]
+        stmt 0x4002c7 +0 let ~1435.0.0.2.0.sver = opt_rv [ r2 ]
         stmt 0x4002c7 +0 ghost opt_rv [ r1 ] = opt_rv [ r1 ] + 1
         stmt 0x4002c7 +0 ghost opt_cp_gen [ r1 ] = opt_bb_cur
         stmt 0x4002c7 +0 ghost opt_cp_src [ r1 ] = r2
-        stmt 0x4002c7 +0 ghost opt_cp_sver [ r1 ] = ~1430.0.0.2.0.sver
+        stmt 0x4002c7 +0 ghost opt_cp_sver [ r1 ] = ~1435.0.0.2.0.sver
         stmt 0x4002c7 +0 ghost opt_k_gen [ r1 ] = 0
 
 === line-overlay-shape
@@ -389,7 +389,7 @@ query means movsd@c2fe7aff
 ---
 fiat-query 1
 means movsd@c2fe7aff
-means movsd@c2fe7aff lib/x64.fi:2226
+means movsd@c2fe7aff lib/x64.fi:2352
   set d (load 8 (+ b o))
   set (index xmmh (idx d)) 0
 
@@ -399,7 +399,7 @@ query means mov@e4eafff7
 ---
 fiat-query 1
 means mov@e4eafff7
-means mov@e4eafff7 lib/x64.fi:376
+means mov@e4eafff7 lib/x64.fi:377
   store 8 (+ (+ b (* i s)) o) sreg
 
 === means-standalone-lira
@@ -442,7 +442,123 @@ query notes @clobbers
 ---
 fiat-query 1
 notes @clobbers
-rule x.imm@f061c66d lib/x64.fi:225
+rule x.imm@f061c66d lib/x64.fi:226
   note @clobbers r11
-rule div@a06e404e lib/x64.fi:1342
+rule div@a06e404e lib/x64.fi:1468
   note @clobbers rax , rdx
+
+=== encode-x64-word-read
+program lib/x64.fi
+query encode movzx2 r9d, [r12 + 128]
+---
+fiat-query 1
+encode movzx2 r9d, [r12 + 128]
+bytes 45 0f b7 8c 24 80 00 00 00
+stmt 0x0 +9 movzx2 r9d , [ r12 + 128 ]
+  rule movzx2@c935f305 arm 0
+    stmt 0x0 +0 x.require_imm 128
+      rule x.require_imm@f7b44cd0 arm 0
+    stmt 0x0 +3 emit 1 , 64 | ( ( r9d >> 3 ) << 2 ) | ( r12 >> 3 ) , 15 , 183
+    stmt 0x3 +6 x.mem r9d , r12 , 128
+      rule x.mem@3bb49950 arm 2
+        stmt 0x3 +0 assert fits ( 32 , 128 ) , "displacement must fit signed 32 bits"
+        stmt 0x3 +1 emit 1 , 128 | ( ( r9d & 7 ) << 3 ) | ( r12 & 7 )
+        stmt 0x4 +1 x.sib r12
+          rule x.sib@38393ef2 arm 0
+            stmt 0x4 +1 emit 1 , 36
+        stmt 0x5 +4 emit 4 , 128
+
+=== encode-x64-byte-store-imm
+program lib/x64.fi
+query encode mov1 [r12 + 128], 255
+---
+fiat-query 1
+encode mov1 [r12 + 128], 255
+bytes 41 c6 84 24 80 00 00 00 ff
+stmt 0x0 +9 mov1 [ r12 + 128 ] , 255
+  rule mov1@620f267b arm 0
+    stmt 0x0 +0 x.require_imm 128
+      rule x.require_imm@f7b44cd0 arm 0
+    stmt 0x0 +0 x.require_imm 255
+      rule x.require_imm@f7b44cd0 arm 0
+    stmt 0x0 +0 assert fits ( 8 , 255 ) | ( ( 255 >= 0 ) & ( 255 <= 255 ) ) , "expected a byte"
+    stmt 0x0 +8 x.rm 64 , 198 , 0 , r12 , 128
+      rule x.rm@10296811 arm 0
+        stmt 0x0 +2 emit 1 , 64 | ( ( 0 >> 3 ) << 2 ) | ( r12 >> 3 ) , 198
+        stmt 0x2 +6 x.mem 0 , r12 , 128
+          rule x.mem@3bb49950 arm 2
+            stmt 0x2 +0 assert fits ( 32 , 128 ) , "displacement must fit signed 32 bits"
+            stmt 0x2 +1 emit 1 , 128 | ( ( 0 & 7 ) << 3 ) | ( r12 & 7 )
+            stmt 0x3 +1 x.sib r12
+              rule x.sib@38393ef2 arm 0
+                stmt 0x3 +1 emit 1 , 36
+            stmt 0x4 +4 emit 4 , 128
+    stmt 0x8 +1 emit 1 , 255
+
+=== encode-x64-byte-add-imm
+program lib/x64.fi
+query encode add1 [r13 + -128], -1
+---
+fiat-query 1
+encode add1 [r13 + -128], -1
+bytes 41 80 45 80 ff
+stmt 0x0 +5 add1 [ r13 + - 128 ] , - 1
+  rule add1@43ad6bd8 arm 0
+    stmt 0x0 +0 x.require_imm - 128
+      rule x.require_imm@f7b44cd0 arm 0
+    stmt 0x0 +0 x.require_imm - 1
+      rule x.require_imm@f7b44cd0 arm 0
+    stmt 0x0 +0 assert fits ( 8 , ( - 1 ) ) | ( ( ( - 1 ) >= 0 ) & ( ( - 1 ) <= 255 ) ) , "expected a byte"
+    stmt 0x0 +4 x.rm 64 , 128 , 0 , r13 , - 128
+      rule x.rm@10296811 arm 0
+        stmt 0x0 +2 emit 1 , 64 | ( ( 0 >> 3 ) << 2 ) | ( r13 >> 3 ) , 128
+        stmt 0x2 +2 x.mem 0 , r13 , - 128
+          rule x.mem@3bb49950 arm 0
+            stmt 0x2 +1 emit 1 , 64 | ( ( 0 & 7 ) << 3 ) | ( r13 & 7 )
+            stmt 0x3 +0 x.sib r13
+              rule x.sib@38393ef2 arm 0
+            stmt 0x3 +1 emit 1 , - 128
+    stmt 0x4 +1 emit 1 , - 1
+
+=== encode-x64-byte-add-reg
+program lib/x64.fi
+query encode add [r8 + 0], sil
+---
+fiat-query 1
+encode add [r8 + 0], sil
+bytes 41 00 70 00
+stmt 0x0 +4 add [ r8 + 0 ] , sil
+  rule add@5b4d7d58 arm 0
+    stmt 0x0 +0 x.require_imm 0
+      rule x.require_imm@f7b44cd0 arm 0
+    stmt 0x0 +4 x.rm 64 , 0 , sil , r8 , 0
+      rule x.rm@10296811 arm 0
+        stmt 0x0 +2 emit 1 , 64 | ( ( sil >> 3 ) << 2 ) | ( r8 >> 3 ) , 0
+        stmt 0x2 +2 x.mem sil , r8 , 0
+          rule x.mem@3bb49950 arm 0
+            stmt 0x2 +1 emit 1 , 64 | ( ( sil & 7 ) << 3 ) | ( r8 & 7 )
+            stmt 0x3 +0 x.sib r8
+              rule x.sib@38393ef2 arm 0
+            stmt 0x3 +1 emit 1 , 0
+
+=== encode-x64-imul-low-word
+program lib/x64.fi
+query encode imul r9d, edx
+---
+fiat-query 1
+encode imul r9d, edx
+bytes 44 0f af ca
+stmt 0x0 +4 imul r9d , edx
+  rule imul@50f1eb0e arm 0
+    stmt 0x0 +4 emit 1 , 64 | ( ( r9d >> 3 ) << 2 ) | ( edx >> 3 ) , 15 , 175 , 192 | ( ( r9d & 7 ) << 3 ) | ( edx & 7 )
+
+=== encode-x64-imul-low-alias
+program lib/x64.fi
+query encode imul eax, eax
+---
+fiat-query 1
+encode imul eax, eax
+bytes 40 0f af c0
+stmt 0x0 +4 imul eax , eax
+  rule imul@50f1eb0e arm 0
+    stmt 0x0 +4 emit 1 , 64 | ( ( eax >> 3 ) << 2 ) | ( eax >> 3 ) , 15 , 175 , 192 | ( ( eax & 7 ) << 3 ) | ( eax & 7 )

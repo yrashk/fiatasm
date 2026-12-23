@@ -1,0 +1,135 @@
+meaning xxh64(p: bytes, n: u64, seed: u64) -> u64
+    length = n
+    h = seed + 2870177450012600261
+    if n >= 32
+        a = seed + 11400714785074694791
+        a = a + 14029467366897019727
+        b = seed + 14029467366897019727
+        c = seed
+        d = seed - 11400714785074694791
+        while n >= 32
+            lane = load64 p 0
+            lane = lane * 14029467366897019727
+            a = a + lane
+            left = a << 31
+            right = a >> 33
+            a = left | right
+            a = a * 11400714785074694791
+            lane = load64 p 8
+            lane = lane * 14029467366897019727
+            b = b + lane
+            left = b << 31
+            right = b >> 33
+            b = left | right
+            b = b * 11400714785074694791
+            lane = load64 p 16
+            lane = lane * 14029467366897019727
+            c = c + lane
+            left = c << 31
+            right = c >> 33
+            c = left | right
+            c = c * 11400714785074694791
+            lane = load64 p 24
+            lane = lane * 14029467366897019727
+            d = d + lane
+            left = d << 31
+            right = d >> 33
+            d = left | right
+            d = d * 11400714785074694791
+            advance p 32
+        end
+        left = a << 1
+        right = a >> 63
+        h = left | right
+        left = b << 7
+        right = b >> 57
+        lane = left | right
+        h = h + lane
+        left = c << 12
+        right = c >> 52
+        lane = left | right
+        h = h + lane
+        left = d << 18
+        right = d >> 46
+        lane = left | right
+        h = h + lane
+        a = a * 14029467366897019727
+        left = a << 31
+        right = a >> 33
+        a = left | right
+        a = a * 11400714785074694791
+        h = h ^ a
+        h = h * 11400714785074694791
+        h = h + 9650029242287828579
+        b = b * 14029467366897019727
+        left = b << 31
+        right = b >> 33
+        b = left | right
+        b = b * 11400714785074694791
+        h = h ^ b
+        h = h * 11400714785074694791
+        h = h + 9650029242287828579
+        c = c * 14029467366897019727
+        left = c << 31
+        right = c >> 33
+        c = left | right
+        c = c * 11400714785074694791
+        h = h ^ c
+        h = h * 11400714785074694791
+        h = h + 9650029242287828579
+        d = d * 14029467366897019727
+        left = d << 31
+        right = d >> 33
+        d = left | right
+        d = d * 11400714785074694791
+        h = h ^ d
+        h = h * 11400714785074694791
+        h = h + 9650029242287828579
+    end
+    h = h + length
+    while n >= 8
+        lane = load64 p 0
+        advance p 8
+        lane = lane * 14029467366897019727
+        left = lane << 31
+        right = lane >> 33
+        lane = left | right
+        lane = lane * 11400714785074694791
+        h = h ^ lane
+        left = h << 27
+        right = h >> 37
+        h = left | right
+        h = h * 11400714785074694791
+        h = h + 9650029242287828579
+    end
+    if n >= 4
+        lane = load32 p 0
+        advance p 4
+        lane = lane * 11400714785074694791
+        h = h ^ lane
+        left = h << 23
+        right = h >> 41
+        h = left | right
+        h = h * 14029467366897019727
+        h = h + 1609587929392839161
+    end
+    while n >= 1
+        lane = load8 p 0
+        advance p 1
+        lane = lane * 2870177450012600261
+        h = h ^ lane
+        left = h << 11
+        right = h >> 53
+        h = left | right
+        h = h * 11400714785074694791
+    end
+    lane = h >> 33
+    h = h ^ lane
+    h = h * 14029467366897019727
+    lane = h >> 29
+    h = h ^ lane
+    h = h * 1609587929392839161
+    lane = h >> 32
+    h = h ^ lane
+    return h
+end

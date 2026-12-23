@@ -1,0 +1,206 @@
+; Scalar memory forms for offline LLVM selection. Include after lib/x64.fi.
+; Each form reads exactly one integer and leaves memory unchanged.
+
+@from "Intel SDM vol 2A, CMP: 80 /7 ib"
+@says "Compare 8 bits at base plus displacement with a signed byte"
+@cost 5
+rule cmp1 [b:reg + o], v
+    x.require_imm o
+    x.require_imm v
+    assert fits(8, v), "expected signed byte"
+    x.rm 0x40, 0x80, 7, b, o
+    emit 1, v
+end
+means
+    a = load(1, b + o)
+    c = zext(8, v)
+    r = zext(8, a - c)
+    zf = r == 0
+    sf = lshr(r, 7)
+    cf = ult(a, c)
+    of = lshr((a ^ c) & (a ^ r), 7)
+    af = lshr(a ^ c ^ r, 4) & 1
+    pf = (cpop(r & 255) & 1) == 0
+end
+
+@from "Intel SDM vol 2A, CMP: 83 /7 ib"
+@says "Compare 16 bits at base plus displacement with a signed byte"
+@cost 5
+rule cmp2 [b:reg + o], v
+    x.require_imm o
+    x.require_imm v
+    assert fits(8, v), "expected signed byte"
+    emit 1, 0x66
+    x.rm 0x40, 0x83, 7, b, o
+    emit 1, v
+end
+means
+    a = load(2, b + o)
+    c = zext(16, v)
+    r = zext(16, a - c)
+    zf = r == 0
+    sf = lshr(r, 15)
+    cf = ult(a, c)
+    of = lshr((a ^ c) & (a ^ r), 15)
+    af = lshr(a ^ c ^ r, 4) & 1
+    pf = (cpop(r & 255) & 1) == 0
+end
+
+@from "Intel SDM vol 2A, CMP: 83 /7 ib"
+@says "Compare 32 bits at base plus displacement with a signed byte"
+@cost 5
+rule cmp4 [b:reg + o], v
+    x.require_imm o
+    x.require_imm v
+    assert fits(8, v), "expected signed byte"
+    x.rm 0x40, 0x83, 7, b, o
+    emit 1, v
+end
+means
+    a = load(4, b + o)
+    c = zext(32, v)
+    r = zext(32, a - c)
+    zf = r == 0
+    sf = lshr(r, 31)
+    cf = ult(a, c)
+    of = lshr((a ^ c) & (a ^ r), 31)
+    af = lshr(a ^ c ^ r, 4) & 1
+    pf = (cpop(r & 255) & 1) == 0
+end
+
+@from "Intel SDM vol 2A, CMP: 83 /7 ib"
+@says "Compare 64 bits at base plus displacement with a signed byte"
+@cost 5
+rule cmp8 [b:reg + o], v
+    x.require_imm o
+    x.require_imm v
+    assert fits(8, v), "expected signed byte"
+    x.rm 0x48, 0x83, 7, b, o
+    emit 1, v
+end
+means
+    a = load(8, b + o)
+    c = zext(64, v)
+    r = zext(64, a - c)
+    zf = r == 0
+    sf = lshr(r, 63)
+    cf = ult(a, c)
+    of = lshr((a ^ c) & (a ^ r), 63)
+    af = lshr(a ^ c ^ r, 4) & 1
+    pf = (cpop(r & 255) & 1) == 0
+end
+
+; Signed memory forms for the scalar selector.
+@from "Intel SDM vol 2B, MOVSX: REX.W 0F BE /r"
+@says "Sign extend one byte from memory to 64 bits"
+@cost 5
+rule movsx1 d:reg, [b:reg + o]
+    x.require_imm o
+    emit 1, 0x48|((d>>3)<<2)|(b>>3), 0x0F, 0xBE
+    x.mem d, b, o
+end
+means d = sext(8, load(1, b + o))
+
+@from "Intel SDM vol 2B, MOVSX: REX.W 0F BF /r"
+@says "Sign extend a 16-bit word from memory to 64 bits"
+@cost 5
+rule movsx2 d:reg, [b:reg + o]
+    x.require_imm o
+    emit 1, 0x48|((d>>3)<<2)|(b>>3), 0x0F, 0xBF
+    x.mem d, b, o
+end
+means d = sext(16, load(2, b + o))
+
+@from "Intel SDM vol 2B, MOVSXD: REX.W 63 /r"
+@says "Sign extend a 32-bit word from memory to 64 bits"
+@cost 5
+rule movsx4 d:reg, [b:reg + o]
+    x.require_imm o
+    x.rm 0x48, 0x63, d, b, o
+end
+means d = sext(32, load(4, b + o))
+
+@from "Intel SDM vol 2B, TEST: F6 /0"
+@says "Test a 8-bit memory operand against an immediate mask"
+@cost 5
+rule test1 [b:reg + o], v
+    x.require_imm o
+    x.require_imm v
+    assert fits(8, v), "mask outside signed immediate range"
+    x.rm 0x40, 0xF6, 0, b, o
+    emit 1, v
+end
+means
+    a = load(1, b + o)
+    r = a & zext(8, v)
+    cf = 0
+    of = 0
+    af = undefined
+    zf = r == 0
+    sf = lshr(r, 7)
+    pf = (cpop(r & 255) & 1) == 0
+end
+
+@from "Intel SDM vol 2B, TEST: F7 /0"
+@says "Test a 16-bit memory operand against an immediate mask"
+@cost 5
+rule test2 [b:reg + o], v
+    x.require_imm o
+    x.require_imm v
+    assert fits(16, v), "mask outside signed immediate range"
+    emit 1, 0x66
+    x.rm 0x40, 0xF7, 0, b, o
+    emit 2, v
+end
+means
+    a = load(2, b + o)
+    r = a & zext(16, v)
+    cf = 0
+    of = 0
+    af = undefined
+    zf = r == 0
+    sf = lshr(r, 15)
+    pf = (cpop(r & 255) & 1) == 0
+end
+
+@from "Intel SDM vol 2B, TEST: F7 /0"
+@says "Test a 32-bit memory operand against an immediate mask"
+@cost 5
+rule test4 [b:reg + o], v
+    x.require_imm o
+    x.require_imm v
+    assert fits(32, v), "mask outside signed immediate range"
+    x.rm 0x40, 0xF7, 0, b, o
+    emit 4, v
+end
+means
+    a = load(4, b + o)
+    r = a & zext(32, v)
+    cf = 0
+    of = 0
+    af = undefined
+    zf = r == 0
+    sf = lshr(r, 31)
+    pf = (cpop(r & 255) & 1) == 0
+end
+
+@from "Intel SDM vol 2B, TEST: F7 /0"
+@says "Test a 64-bit memory operand against an immediate mask"
+@cost 5
+rule test8 [b:reg + o], v
+    x.require_imm o
+    x.require_imm v
+    assert fits(32, v), "mask outside signed immediate range"
+    x.rm 0x48, 0xF7, 0, b, o
+    emit 4, v
+end
+means
+    a = load(8, b + o)
+    r = a & zext(64, v)
+    cf = 0
+    of = 0
+    af = undefined
+    zf = r == 0
+    sf = lshr(r, 63)
+    pf = (cpop(r & 255) & 1) == 0
+end

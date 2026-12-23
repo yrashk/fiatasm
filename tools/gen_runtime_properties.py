@@ -163,6 +163,9 @@ def packed_body(target, op, width):
     body = []
     logic = {'and': 'a & b', 'andn': '~a & b', 'orr': 'a | b',
              'orn': 'a | ~b', 'eor': 'a ^ b', 'bic': 'a & ~b'}
+    # NEON saturation also updates FPSR.QC. Keep it out of this pure model.
+    if op in ('sqadd','sqsub','uqadd','uqsub') and (target != 'sse' or width not in (8,16)):
+        return []
     if op.startswith('low64_'):
         op = op.removeprefix('low64_')
         if op not in logic:
@@ -196,7 +199,7 @@ def lane_body(op, w, xs, ys):
     mask = (1 << w)-1
     pair = op in ('addp','sminp','smaxp','uminp','umaxp')
     name = op[:-1] if pair else op
-    signed = name in ('smin','smax','cmgt','cmge','sabd','shsub','shadd','srhadd','smulh')
+    signed = name in ('smin','smax','cmgt','cmge','sabd','shsub','shadd','srhadd','smulh','sqadd','sqsub')
     shuffle = op.startswith(('zip','uzp','trn'))
     def read(source, lane):
         word, shift = divmod(lane*w,64)
@@ -224,6 +227,13 @@ def lane_body(op, w, xs, ys):
                 cmp = '<' if name.endswith('min') else '>'
                 body.append(f'choose = 0 - (a {cmp} b)')
                 val = 'b ^ ((a ^ b) & choose)'
+            elif name in ('sqadd','sqsub','uqadd','uqsub'):
+                low = -(1 << (w-1)) if signed else 0
+                high = low + mask
+                sign = '+' if name.endswith('add') else '-'
+                body += [f't = a {sign} b', f'below = 0 - (t < {low})',
+                         f'above = 0 - (t > {high})']
+                val = f'(t & ~(below | above)) | (below & {low}) | (above & {high})'
             elif name in ('sabd','uabd'):
                 val = '((a - b) ^ ((a - b) >> 63)) - ((a - b) >> 63)'
             elif name in ('shadd','uhadd','shsub','uhsub','srhadd','urhadd'):

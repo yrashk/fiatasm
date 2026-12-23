@@ -24,6 +24,7 @@ Invariants enforced by generated files:
 import argparse
 import functools
 import gen_runtime_properties
+import simd_costs
 import csv
 import io
 import json
@@ -43,6 +44,7 @@ sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import isa_core_meta  # noqa: E402
 import isa_coverage  # noqa: E402
 import tileir_spec  # noqa: E402
+import llvm_spec
 
 
 def read_spec(vendor_rel, url, cache_path=None, online=False, timeout=90):
@@ -5562,7 +5564,7 @@ def generate_x64(cache_dir, online=False):
         'setnl': 'setge', 'setnle': 'setg',
         'jz': 'je', 'jnz': 'jne', 'jnb': 'jae', 'jnbe': 'ja', 'jnl': 'jge', 'jnle': 'jg',
     }
-    x64_core_heads = {m for m, _ in x64_core_meta if m not in existing}
+    x64_core_heads = {m for m, _ in x64_core_meta}
     if x64_core_heads:
         xed_txt = read_spec(
             'x64/datafiles/xed-isa.txt', f'{XED_BASE_URL}/xed-isa.txt',
@@ -6817,11 +6819,21 @@ def generate_ebpf(cache_dir=None, online=False):
         pat = re.sub(r'\s+', ' ', sig[len(mnem):].strip())
         meta = ebpf_core_meta.get((mnem, pat))
         if meta is not None:
-            out.extend(meta['says'])
+            out.extend(meta.get('says', []))
         out.append(f'@from "{from_str}"')
         if meta is not None:
-            out.extend(meta['props'])
+            out.extend(meta.get('props', []))
+            if meta.get('cost'):
+                out.append(meta['cost'])
         out.extend(rule_lines)
+        if meta is not None and meta.get('means'):
+            ms = meta['means']
+            if '\n' in ms:
+                out.append('means')
+                out.extend('    ' + l for l in ms.splitlines())
+                out.append('end')
+            else:
+                out.append(f'means {ms}')
         mnem_set.add(mnem)
         rules += 1
         tests.extend(test_pairs)
@@ -7570,7 +7582,7 @@ def _preserve_existing_costs(out_path, text):
 
 def main():
     ap = argparse.ArgumentParser(description='Generate Fiat ISA extension rules from vendored/official machine-readable specs')
-    supported = ['rv64', 'a64', 'x64', 'wasm', 'ebpf', 'spirv', 'air', 'tileir']
+    supported = ['rv64', 'a64', 'x64', 'wasm', 'ebpf', 'spirv', 'air', 'llvm', 'tileir']
     ap.add_argument('isas', nargs='*', choices=supported, help='ISAs to generate')
     ap.add_argument('--all', action='store_true', help='Generate all supported ISAs')
     ap.add_argument('--online', action='store_true', help='Fetch from upstream URLs instead of third_party/isa-specs/')
@@ -7595,6 +7607,7 @@ def main():
             text, mnems, rules, tests = generate_a64(args.cache_dir, online=args.online)
             stext, smnems, srules, stests = generate_a64_simd(args.cache_dir, online=args.online)
             spath = os.path.join(GEN_DIR, 'a64-simd.fi')
+            stext = simd_costs.annotate(stext, 'a64')
             with open(spath, 'w', encoding='utf-8') as f:
                 f.write(stext)
             print(f'wrote {os.path.relpath(spath, ROOT)}: {smnems} mnemonics, {srules} rules, {len(stests)} oracle tests')
@@ -7607,6 +7620,7 @@ def main():
             print(f'wrote {os.path.relpath(out_path, ROOT)}: {mnems} mnemonics, {rules} rules, {len(tests)} oracle tests')
             stext, smnems, srules, stests = generate_x64_sse(args.cache_dir, online=args.online)
             spath = os.path.join(GEN_DIR, 'x64-sse.fi')
+            stext = simd_costs.annotate(stext, 'x64')
             with open(spath, 'w', encoding='utf-8') as f:
                 f.write(stext)
             print(f'wrote {os.path.relpath(spath, ROOT)}: {smnems} mnemonics, {srules} rules, {len(stests)} oracle tests')
@@ -7626,6 +7640,14 @@ def main():
             text, mnems, rules, tests = generate_ebpf(args.cache_dir, online=args.online)
         elif isa == 'spirv':
             text, mnems, rules, tests = generate_spirv(args.cache_dir, online=args.online)
+        elif isa == 'llvm':
+            def read_llvm(name):
+                url = llvm_spec.BASE + "/" + llvm_spec.FILES[name]
+                cache = os.path.join(args.cache_dir, 'llvm', name) if args.cache_dir else None
+                return read_spec('llvm/' + name, url, cache, online=args.online).decode('utf-8')
+            text, mnems, rules, tests = llvm_spec.generate(
+                read_llvm('Instruction.def'), read_llvm('LLVMBitCodes.h'), read_llvm('InstrTypes.h'),
+                read_llvm('LangRef.md'))
         elif isa == 'air':
             text, mnems, rules, tests = generate_air(args.cache_dir, online=args.online)
         elif isa == 'tileir':

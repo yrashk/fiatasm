@@ -1,5 +1,7 @@
 # Meanings and How They Are Checked
 
+See [whole-function meanings](FUNCTIONS.md) for the standalone `.meaning` language and `fiatm synth --target`.
+
 A rule says which bytes a statement becomes. A **meaning** says what the statement does to the machine. Fiat's cores skip meanings, so they never change a byte. Tools read them: a simulator runs programs on them, a prover proves Lira lowerings and optimizations from them, and a lifter turns machine code back into Lira with them. [`SPEC.md`](../SPEC.md) §15 is the normative language; this guide explains the idea and, mostly, how we know the meanings are right.
 
 ## 1. What a meaning looks like
@@ -24,6 +26,8 @@ The meaning language is small: assignments, `store`, `pc = E`, `if` ... `else` .
 Portable Lira statements have meanings too, in `lib/lira-means.fi`, so `add r0, r1` and its lowering on each ISA can be compared.
 
 Coverage today: RV64IM with F/D/A/Zb*; AArch64 integer, scalar FP and the generated ARMv8.0–8.7 rules; x86-64 integer, flags, SSE2 scalar and packed FP, MXCSR, plus the generated scalar extensions (BMI1/2, CRC32, `cmpxchg`, ...). SIMD files (`a64-simd`, VEX/AVX) have none yet.
+
+The [LLVM library](LLVM.md#resolved-meanings) covers 67 core instruction IDs under explicit operand and runtime assumptions. Run `make llvmcheck` to check the typed and resolved forms.
 
 ## 2. Why meanings live next to rules
 

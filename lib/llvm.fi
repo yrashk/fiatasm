@@ -1,0 +1,94 @@
+; llvm.fi – LLVM bitcode, bitstream, record and typed SSA interfaces.
+; Layer: virtual ISA. v0 and v1 are arguments. Results occupy consecutive
+; SSA slots. No machine registers or memory. Reuse the bitstream writer.
+include "air.fi"
+state reg[32]
+state result : 64
+ghost llvm.next = 0
+
+@says "module v2 with a two-argument C function and relative value IDs"
+@from "LLVM Bitcode File Format, MODULE_BLOCK, TYPE_BLOCK and FUNCTION_BLOCK"
+rule
+    llvm.function name
+    body...
+    llvm.end
+=>
+    assert len(name) > 0, "missing LLVM function name"
+    ghost air_bc[0] = 0
+    ghost air_bc[1] = 0
+    ghost air_bc[2] = 2
+    ghost air_bc[3] = $
+    emit 1, "BC", 0xc0, 0xde
+    air.bc.block 8
+        air.bc.rec 1, 2
+        air.bc.block 17
+            air.bc.rec 1, 4
+            air.bc.rec 7, 64
+            air.bc.rec 21, 0, 0, 0, 0
+            air.bc.rec 7, 1
+            air.bc.rec 7, 32
+        air.bc.end
+        air.bc.head 8, 21
+        air.bc.oper 0, len(name), 1, 0
+        air.bc.oper 0, 0, 0, 0
+        air.bc.oper 0, 0, 0, 0
+        air.bc.oper 0, 0, 0, 0
+        air.bc.oper 0, 0, 0, 0
+        air.bc.vbr 6, 0
+        air.bc.block 12
+            air.bc.rec 1, 1
+            ghost llvm.next = 2
+            ghost llvm_type[0] = 64
+            ghost llvm_type[1] = 64
+            body...
+            assert llvm.next == 0, "missing llvm.ret"
+        air.bc.end
+    air.bc.end
+    air.bc.strtab name
+end
+
+; Record mode uses eight-bit abbreviation IDs, as in air.bc.block.
+
+@from "LLVM Bitcode File Format, Bitcode Magic Number"
+rule
+    llvm.module
+    body...
+    llvm.endmodule
+=>
+    ghost air_bc[0] = 0
+    ghost air_bc[1] = 0
+    ghost air_bc[2] = 2
+    ghost air_bc[3] = $
+    ghost llvm_record[0] = 0
+    emit 1, "BC", 0xc0, 0xde
+    body...
+    assert llvm_record[0] == 0, "short LLVM record"
+    assert air_bc[0] == 0, "unaligned LLVM module"
+end
+
+@from "LLVM Bitcode File Format, UNABBREV_RECORD"
+rule llvm.record id, n
+    assert (llvm_record[0] == 0) & (n >= 0), "bad LLVM record length"
+    air.bc.head id, n
+    ghost llvm_record[0] = n
+end
+
+@from "LLVM Bitcode File Format, UNABBREV_RECORD"
+rule llvm.operand x
+    assert llvm_record[0] > 0, "unexpected LLVM operand"
+    air.bc.vbr 6, x
+    ghost llvm_record[0] = llvm_record[0] - 1
+end
+
+@from "LLVM Bitcode File Format, Fixed Width Integers"
+rule llvm.bits w, x
+    assert (w > 0) & (w <= 64), "bad LLVM field width"
+    if w > 8
+        air.bc.bits 8, x & 255
+        llvm.bits w - 8, x >> 8
+    else
+        air.bc.bits w, x & ((1 << w) - 1)
+    end
+end
+
+include "gen/llvm-ext.fi"

@@ -82,6 +82,7 @@ end
 @given a0, b0, mem
 @when lddw r0, 0x76543210fedcba98
 @ensure result("lddw", 64)
+@cost 2
 rule lddw d:reg, v
     bpf.require_imm v
     emit 1, 0x18, d
@@ -91,6 +92,7 @@ rule lddw d:reg, v
     emit 2, 0
     emit 4, (v >> 32) & 0xFFFFFFFF
 end
+means d = v
 
 
 ; ---- Jumps, calls, and exit (offsets in 8-byte instruction units from next insn) ----

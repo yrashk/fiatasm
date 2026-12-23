@@ -252,6 +252,21 @@ def update_tileir(cache_dir):
     }
 
 
+def update_llvm(cache_dir):
+    import llvm_spec
+    files = {}
+    for name, path in llvm_spec.FILES.items():
+        rel = 'llvm/' + name
+        cache = os.path.join(cache_dir, rel) if cache_dir else None
+        write_vendored(rel, fetch_url(f'{llvm_spec.BASE}/{path}', cache), files)
+    return {
+        'upstream': 'https://github.com/llvm/llvm-project',
+        'revision': llvm_spec.VERSION,
+        'license': 'Apache-2.0 WITH LLVM-exception',
+        'files': files,
+    }
+
+
 def update_air(cache_dir):
     files = {}
     for dst_name, rel_url in AIR_FILES:
@@ -271,7 +286,7 @@ def main():
     ap = argparse.ArgumentParser(description='Fetch and vendor upstream machine-readable ISA specs')
     updaters = {
         'rv64': update_rv64, 'a64': update_a64, 'x64': update_x64, 'wasm': update_wasm,
-        'spirv': update_spirv, 'air': update_air, 'tileir': update_tileir,
+        'spirv': update_spirv, 'air': update_air, 'llvm': update_llvm, 'tileir': update_tileir,
     }
     ap.add_argument('isas', nargs='*', choices=list(updaters), help='ISAs to update')
     ap.add_argument('--all', action='store_true', help='Update all vendored ISAs')

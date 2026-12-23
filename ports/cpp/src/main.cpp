@@ -46,7 +46,9 @@ int run(std::span<const std::string> argv) {
 }
 }  // namespace
 
+#include "../../common/meaning.h"
 int main(int argc, char **argv) {
+  if (argc > 1 && !strcmp(argv[1], "--eval-meaning")) return m_command(argc - 2, (const char *const *)(argv + 2));
   const std::vector<std::string> args(argv, argv + argc);
   return fiat::cli::on_big_stack([&] { return run(args); });
 }

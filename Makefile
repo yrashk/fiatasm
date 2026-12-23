@@ -224,7 +224,31 @@ encodercheck: fiat0
 	  python3 tests/ruledb_check.py --lib lib/$$t.fi --db "$$db"; \
 	  python3 tests/encoder_check.py --lib lib/$$t.fi --db "$$db" ports/python/fiat-py ports/c/fiat-c ports/cpp/fiat-cpp ports/rust/fiat-rust ports/ts/fiat-ts; \
 	done
-portcheck: fiat0 build/fiatm
+# Optional in-process backend. The language interpreters remain standalone.
+MEANING_SRC = tools/fm/function.c tools/fm/compile.c tools/fm/records.c
+MEANING_DEPS = $(MEANING_SRC) tools/fm/*.h ports/common/meaning.h ports/c/include/fiat/compile.h ports/c/include/fiat/meaning.h ports/c/include/fiat/dag.h
+NODE_INCLUDE ?= /usr/include/node
+build/libmeaning.so: $(MEANING_DEPS)
+	@mkdir -p build
+	$(CC) -std=c99 -Wall -Wextra -O3 -fPIC -shared $(MEANING_SRC) -o $@
+build/meaning.node: $(MEANING_DEPS) ports/ts/compile.c
+	@mkdir -p build
+	$(CC) -std=c99 -Wall -Wextra -O3 -fPIC -shared -I$(NODE_INCLUDE) $(MEANING_SRC) ports/ts/compile.c -o $@
+.PHONY: meaning-dag-check
+meaning-dag-check: build/fiat build/fiatm build/libmeaning.so
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; \
+	  python3 tools/function_dag.py > "$$tmp"; cmp "$$tmp" tools/fm/function_dag.h
+	python3 tests/meaning_dag_check.py
+.PHONY: meaning-compile-check
+meaning-compile-check: build/fiatm build/libmeaning.so build/meaning.node
+	$(CC) -std=c99 -O2 -Wall -Wextra -Iports/c/include tests/meaning_api/lower.c -Lbuild -lmeaning -o build/meaning-lower
+	LD_LIBRARY_PATH=build:$$LD_LIBRARY_PATH build/meaning-lower
+	FP_COMPILE=1 python3 tests/meaning_api_check.py ports/c/fiat-c ports/cpp/fiat-cpp ports/python/fiat-py ports/rust/fiat-rust ports/ts/fiat-ts
+.PHONY: meaning-api-check
+meaning-api-check: build/fiatm
+	python3 tests/meaning_api_check.py $(PORTS)
+portcheck: fiat0 build/fiatm meaning-api-check
+	python3 tests/function_check.py $(PORTS)
 	@set -e; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' 0; \
 	for t in x64 a64 rv64; do $(F) src/fiat-$$t.fi "$$dir/c-$$t"; done; \
 	for p in $(PORTS); do \
@@ -302,7 +326,7 @@ lint:
 	python3 tools/lint.py
 	python3 tools/isa_coverage.py --check
 regen-isa:
-	python3 tools/extract_isa_spec.py rv64 a64 x64 wasm tileir
+	python3 tools/extract_isa_spec.py rv64 a64 x64 wasm tileir llvm
 	python3 tools/gen_isa_rules.py --all
 update-isa-specs:
 	python3 tools/update_isa_specs.py --all --regen
@@ -314,6 +338,41 @@ isa: build/fiat0 build/fiat build/fiatm
 	python3 spikes/isa_diff.py
 	python3 spikes/operand_roundtrip.py
 	python3 spikes/gen_isa_diff.py
+.PHONY: llvmcheck
+llvmcheck: build/fiat0 build/fiat build/fiatm
+	python3 spikes/llvm_check.py
+	python3 spikes/llvm_oracle_check.py
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_strength.py > "$$tmp"; cmp "$$tmp" tools/llvm_strength.h
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_masks.py > "$$tmp"; cmp "$$tmp" tools/llvm_masks.h
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_simd.py > "$$tmp"; cmp "$$tmp" tools/llvm_simd.h
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_simd_regions.py > "$$tmp"; cmp "$$tmp" tools/llvm_simd_regions.h
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_simd_blocks.py > "$$tmp"; cmp "$$tmp" tools/llvm_simd_blocks.h
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_bitstream.py > "$$tmp"; cmp "$$tmp" tools/llvm_bitstream.h
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_unary.py > "$$tmp"; cmp "$$tmp" tools/llvm_unary.h
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_memory.py > "$$tmp"; cmp "$$tmp" tools/llvm_memory.h
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_address_graphs.py > "$$tmp"; cmp "$$tmp" tools/llvm_address_graphs.h
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_strides.py > "$$tmp"; cmp "$$tmp" tools/llvm_strides.h
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_post.py > "$$tmp"; cmp "$$tmp" tools/llvm_post.h
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_regions.py > "$$tmp"; cmp "$$tmp" tools/llvm_regions.h
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_guards.py > "$$tmp"; cmp "$$tmp" tools/llvm_guards.h
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_grammar.py > "$$tmp"; cmp "$$tmp" tools/llvm_grammar.h
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_regional.py > "$$tmp"; cmp "$$tmp" tools/llvm_regional.h
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_mixed.py > "$$tmp"; cmp "$$tmp" tools/llvm_mixed.h
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_demand.py > "$$tmp"; cmp "$$tmp" tools/llvm_demand.h
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_compat.py > "$$tmp"; cmp "$$tmp" tools/llvm_compat.h
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_emit_reps.py > "$$tmp"; cmp "$$tmp" tools/llvm_emit_reps.h
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_parameters.py > "$$tmp"; cmp "$$tmp" tools/llvm_parameters.h
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_observers.py > "$$tmp"; cmp "$$tmp" tools/llvm_observers.h
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_machine.py > "$$tmp"; cmp "$$tmp" tools/llvm_machine.h
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_layout.py > "$$tmp"; cmp "$$tmp" tools/llvm_layout.h
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_outputs.py > "$$tmp"; cmp "$$tmp" tools/llvm_outputs.h
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_representations.py > "$$tmp"; cmp "$$tmp" tools/llvm_representations.h
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_compact.py > "$$tmp"; cmp "$$tmp" tools/llvm_compact.h
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_flexible.py > "$$tmp"; cmp "$$tmp" tools/llvm_flexible.h
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_fp_forms.py > "$$tmp"; cmp "$$tmp" tools/llvm_fp_forms.h
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_schedule.py > "$$tmp"; cmp "$$tmp" tools/llvm_schedule.h
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_carry.py > "$$tmp"; cmp "$$tmp" tools/llvm_carry.h
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; python3 tools/llvm_joint.py > "$$tmp"; cmp "$$tmp" tools/llvm_joint.h
 aircheck: build/fiat0 $(HOST_FIAT)
 	python3 spikes/air_check.py $(HOST_FIAT) $(if $(AIR_LLVM_BIN),--llvm-bin "$(AIR_LLVM_BIN)")
 air-metal: build/fiat0 $(HOST_FIAT)
@@ -330,8 +389,8 @@ build/libfiat_blob_x64.h: build/libfiat-x64.bin
 	@{ echo 'static const unsigned char fiat_blob_bytes[] = {'; od -An -tx1 -v $< | awk '{for(i=1;i<=NF;i++) printf "0x%s,", $$i; print ""}'; echo '}; static const size_t fiat_blob_size = sizeof fiat_blob_bytes;'; } > $@
 build/libfiat_blob_a64.h: build/libfiat-a64.bin
 	@{ echo 'static const unsigned char fiat_blob_bytes[] = {'; od -An -tx1 -v $< | awk '{for(i=1;i<=NF;i++) printf "0x%s,", $$i; print ""}'; echo '}; static const size_t fiat_blob_size = sizeof fiat_blob_bytes;'; } > $@
-FM_SRC = tools/fm/fiatm.c tools/fm/means.c tools/fm/vm.c tools/fm/sim.c tools/fm/serve.c tools/fm/mach.c tools/fm/ieee.c tools/fm/dis.c tools/fm/dis_main.c tools/fm/lift.c tools/fm/smt.c tools/fm/synth.c
-build/fiatm: $(FM_SRC) tools/fm/*.h
+FM_SRC = tools/fm/fiatm.c tools/fm/means.c tools/fm/vm.c tools/fm/sim.c tools/fm/serve.c tools/fm/mach.c tools/fm/ieee.c tools/fm/dis.c tools/fm/dis_main.c tools/fm/lift.c tools/fm/smt.c tools/fm/synth.c tools/fm/function.c
+build/fiatm: $(FM_SRC) $(MEANING_DEPS)
 	@mkdir -p build
 	$(CC) -std=c99 -O2 -Wall -Wextra -o $@ $(FM_SRC) -lm
 LIBFIAT_ARCH ?= x64
@@ -397,6 +456,28 @@ wave6: build/fiat build/fiatm
 	python3 spikes/lsp_check.py
 synthcheck: build/fiat build/fiatm
 	python3 tests/synth_check.py
+	python3 tests/function_check.py
+.PHONY: functioncheck
+functioncheck: build/fiat build/fiatm
+	@set -e; tmp=$$(mktemp); trap 'rm -f "$$tmp"' 0; \
+	  python3 tools/function_patterns.py > "$$tmp"; cmp "$$tmp" tools/fm/function_patterns.h; \
+	  python3 tools/function_folds.py > "$$tmp"; cmp "$$tmp" tools/fm/function_folds.h; \
+	  python3 tools/function_regions.py > "$$tmp"; cmp "$$tmp" tools/fm/function_regions.h; \
+	  python3 tools/function_costs.py > "$$tmp"; cmp "$$tmp" tools/fm/function_costs.h; \
+	  python3 tools/function_latches.py; \
+	  python3 tools/function_factor.py > "$$tmp"; cmp "$$tmp" tools/fm/function_factor.h; \
+	  python3 tools/function_induce.py > "$$tmp"; cmp "$$tmp" tools/fm/function_induce.h; \
+	  python3 tools/function_recurrences.py --check-emission > "$$tmp"; cmp "$$tmp" tools/fm/function_recurrences.h; \
+	  python3 tools/function_grammar.py --check-emission > "$$tmp"; cmp "$$tmp" tools/fm/function_grammar.h; \
+	  python3 tools/function_coupled.py --check-emission > "$$tmp"; cmp "$$tmp" tools/fm/function_coupled.h; \
+	  python3 tools/function_memory.py > "$$tmp"; cmp "$$tmp" tools/fm/function_memory.h; \
+	  python3 tools/function_maps.py --check-emission > "$$tmp"; cmp "$$tmp" tools/fm/function_maps.h
+	python3 benchmarks/meaning/run.py --count 1000 --repeat 0 --partitions
+	python3 benchmarks/meaning/buffers.py --count 10000 --trials 0 --repeat 0
+	python3 benchmarks/meaning/systems.py --trials 0 --repeat 0
+	python3 benchmarks/meaning/systems.py --trials 0 --repeat 0 --rank size
+	python3 benchmarks/meaning/calls.py --trials 0 --repeat 1
+	python3 benchmarks/meaning/calls.py --trials 0 --repeat 1 --policy size
 costcheck: build/fiat
 	python3 tools/cost_check.py
 .PHONY: prove-lowering prove-sequences prove-models synthcheck costcheck
@@ -444,3 +525,60 @@ build/memcheck-x64 build/memcheck-a64: src/*.fi spikes/memcheck.fi
 build/lexdump-x64 build/lexdump-a64: src/*.fi spikes/lexdump.fi
 build/blockdump-x64 build/blockdump-a64: src/*.fi spikes/blockdump.fi
 .PHONY: all fiat0 smoke check lint portcheck portperf encodercheck regen-isa update-isa-specs gen-isa tileircheck isa aircheck air-metal air-gpu spirvcheck examples examples-test examples-check elfcheck libfiat search withcheck optcheck bench-opt m7 m8 wave3 wave4 wave6 wave7 types ssacheck conform fiat selfhost cross machocheck lux blocks lexer memcheck lexdump blockdump embed wasm twins settle semantics observe translate reverse site clean replcheck means
+
+# Optional whole-module compiler. Keep LLVM out of the bootstrap.
+LLVM_CONFIG ?= llvm-config
+# Optional scalar leaf experiment. ABI order is result, then argument registers.
+LEAF_DEPS = build/fiat build/fiatm lib/llvm.fi lib/gen/llvm-ext.fi tools/llvm_leaf.py tools/llvm_leaf_graph.py tools/llvm_leaf_regions.py tools/llvm_covers.py tools/function_costs.py tools/function_folds.py tools/function_dag.py tools/llvm_strength.py tools/means.py
+build/llvm_leaf.h: $(LEAF_DEPS) lib/ebpf.fi lib/gen/ebpf-ext.fi
+	python3 tools/llvm_leaf.py ebpf exit r0 r1 r2 r3 r4 r5 > $@.tmp && mv $@.tmp $@
+build/llvm-leaf: tools/llvm_leaf.cpp build/llvm_leaf.h
+	$(CXX) $$($(LLVM_CONFIG) --cxxflags) -std=c++20 -O2 -Ibuild $< \
+	  $$($(LLVM_CONFIG) --ldflags --libs --link-shared core bitreader) -o $@
+build/leaf-rv64/llvm_leaf.h: $(LEAF_DEPS) lib/rv64.fi lib/gen/rv64-ext.fi
+	mkdir -p $(@D)
+	python3 tools/llvm_leaf.py rv64 'jalr x0, x1, 0' x10 x11 x12 x13 x14 x15 --arg 0 > $@.tmp && mv $@.tmp $@
+build/llvm-leaf-rv64: tools/llvm_leaf.cpp build/leaf-rv64/llvm_leaf.h
+	$(CXX) $$($(LLVM_CONFIG) --cxxflags) -std=c++20 -O2 -Ibuild/leaf-rv64 $< \
+	  $$($(LLVM_CONFIG) --ldflags --libs --link-shared core bitreader) -o $@
+.PHONY: llvm-leaf-check
+llvm-leaf-check: build/llvm-leaf build/llvm-leaf-rv64
+	python3 spikes/llvm_leaf_check.py
+
+build/llvm-placement: benchmarks/meaning/backedges.h benchmarks/meaning/windows.h
+build/llvm-placement: EXTRA_PLACEMENT = -DFIAT_PLACEMENT_BENCH
+build/llvm-object build/llvm-placement: tools/llvm_object.cpp tools/llvm_count_forms.h build/libmeaning.so tools/llvm_elf.h tools/llvm_native.h tools/llvm_spills.h tools/llvm_private.h tools/llvm_guards.h tools/llvm_post.h tools/llvm_abi.h tools/llvm_fp.h tools/llvm_fp_forms.h tools/llvm_vector.h tools/llvm_packed.h tools/llvm_bitstream_match.h tools/llvm_bitstream.h tools/llvm_unary.h tools/llvm_simd_blocks.h tools/llvm_simd_regions.h tools/llvm_simd.h tools/llvm_masks.h tools/fm/register_forms.h tools/llvm_strength.h tools/llvm_memory.h tools/llvm_address_graphs.h tools/llvm_strides.h tools/llvm_regions.h tools/llvm_grammar.h tools/llvm_regional.h tools/llvm_mixed.h tools/llvm_demand.h tools/llvm_compat_match.h tools/llvm_compat.h tools/llvm_emit_reps.h tools/llvm_regional_match.h tools/llvm_parameters.h tools/llvm_observers.h tools/llvm_machine.h tools/llvm_layout.h tools/llvm_outputs.h tools/llvm_representations.h tools/llvm_compact.h tools/llvm_flexible.h tools/llvm_loops.h tools/llvm_cycles.h tools/llvm_carry.h tools/llvm_schedule.h tools/llvm_joint.h tools/llvm_loop_plan.h
+	$(CXX) $$($(LLVM_CONFIG) --cxxflags) -std=c++20 -pthread -fexceptions -O2 -Iports/c/include $(EXTRA_PLACEMENT) $< \
+	  -Lbuild -lmeaning -Wl,-rpath,'$$ORIGIN' $$($(LLVM_CONFIG) --ldflags --libs --link-shared core bitreader analysis) -o $@
+# Optional x86-64 allocation experiment. Only this binary links CodeGen.
+build/llvm-allocation: tools/llvm_object.cpp benchmarks/meaning/sqlite_pbqp.h build/llvm-object
+	$(CXX) $$($(LLVM_CONFIG) --cxxflags) -std=c++20 -pthread -fexceptions -O2 -Iports/c/include -DFIAT_PBQP_BENCH $< \
+	  -Lbuild -lmeaning -Wl,-rpath,'$$ORIGIN' $$($(LLVM_CONFIG) --ldflags --libs --link-shared core bitreader analysis native codegen) -o $@
+.PHONY: llvm-object-check
+llvm-object-check: build/llvm-object llvm-leaf-check
+	$(CXX) $$($(LLVM_CONFIG) --cxxflags) -std=c++20 -fexceptions spikes/llvm_post_check.cpp \
+	  -Lbuild -lmeaning -Wl,-rpath,'$$ORIGIN' $$($(LLVM_CONFIG) --ldflags --libs --link-shared core) -o build/llvm-post-check
+	build/llvm-post-check
+	python3 spikes/llvm_object_check.py
+	python3 spikes/llvm_simd_check.py
+	python3 spikes/llvm_simd_region_check.py
+	python3 spikes/llvm_simd_block_check.py
+	python3 spikes/llvm_bitstream_check.py
+	python3 spikes/llvm_counts_check.py
+	python3 spikes/llvm_updates_check.py
+	python3 spikes/llvm_address_views_check.py
+	python3 spikes/llvm_cpuid_check.py
+	python3 spikes/llvm_triangle_check.py
+	python3 spikes/llvm_cycles_check.py
+	python3 spikes/llvm_private_check.py
+	python3 spikes/llvm_guard_check.py
+
+# Offline x86-64 experiment. No production compiler target depends on it.
+build/oracle-blocks: benchmarks/meaning/blocks.cpp
+	mkdir -p build
+	$(CXX) $$($(LLVM_CONFIG) --cxxflags) -std=c++20 -fexceptions -O2 $< \
+	  $$($(LLVM_CONFIG) --ldflags --libs --link-shared core irreader) -o $@
+.PHONY: block-oracle-check
+block-oracle-check: build/fiat build/llvm-object build/oracle-blocks
+	python3 benchmarks/meaning/blocks.py build/block-test
+	python3 benchmarks/meaning/replay_blocks.py --verify build/block-test/measured.csv

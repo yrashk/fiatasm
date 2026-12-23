@@ -1,0 +1,16 @@
+module
+meaning zig_step(x:u64) -> u64
+    if x < 37
+        return x + 91
+    end
+    return x >> 1
+end
+---
+meaning zig(x:u64, n:u64) -> u64
+    n = n & 7
+    while n
+        x = call zig_step(x)
+        n = n - 1
+    end
+    return x
+end
