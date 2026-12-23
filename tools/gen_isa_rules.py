@@ -1867,8 +1867,9 @@ def checked_immediates(prefix):
         @functools.wraps(generate)
         def checked(*args, **kwargs):
             text, mnemonics, rules, tests = generate(*args, **kwargs)
+            lines = text.split('\n')
             out = []
-            for line in text.split('\n'):
+            for idx, line in enumerate(lines):
                 header, arrow, body = line.partition('=>')
                 parts = header.split(None, 2)
                 if (len(parts) != 3 or parts[0] != 'rule'
@@ -1880,6 +1881,11 @@ def checked_immediates(prefix):
                 if not fields:
                     out.append(line)
                     continue
+                if not arrow and idx + 1 < len(lines):
+                    nxt = lines[idx + 1].lstrip()
+                    if nxt.startswith('|') or nxt.startswith(f'{prefix}.require_imm '):
+                        out.append(line)
+                        continue
                 out.append(header.rstrip())
                 out.extend(f'    {prefix}.require_imm {field}' for field in fields)
                 if arrow:
@@ -5546,6 +5552,10 @@ def generate_x64(cache_dir, online=False):
     x64_core_meta = isa_core_meta.X64_CORE_META
     xed_to_fiat = {
         'ret_near': 'ret',
+        'movsxd': 'movsx',
+        'movsd_xmm': 'movsd',
+        'cmpxchg_lock': 'lock.cmpxchg',
+        'xadd_lock': 'lock.xadd',
         'cmovz': 'cmove', 'cmovnz': 'cmovne', 'cmovnb': 'cmovae', 'cmovnbe': 'cmova',
         'cmovnl': 'cmovge', 'cmovnle': 'cmovg',
         'setz': 'sete', 'setnz': 'setne', 'setnb': 'setae', 'setnbe': 'seta',
@@ -5573,11 +5583,12 @@ def generate_x64(cache_dir, online=False):
             core_lines.extend(meta['props'])
             if meta['cost']:
                 core_lines.append(meta['cost'])
-            if len(body_lines) == 1 and not body_lines[0].startswith(('assert ', 'x.require_imm ')):
+            if len(body_lines) == 1 and not body_lines[0].startswith(('assert ', 'x.require_imm ', '|')):
                 core_lines.append(f'rule {mnem} {pat} => {body_lines[0]}' if pat else f'rule {mnem} => {body_lines[0]}')
             else:
                 core_lines.append(f'rule {mnem} {pat}' if pat else f'rule {mnem}')
-                core_lines.extend(f'    {b}' for b in body_lines)
+                for b in body_lines:
+                    core_lines.append(b if b.startswith('|') else f'    {b}')
                 core_lines.append('end')
             mnem_set.add(mnem)
             test_cases.append((fiat_s, gas_s, 'base'))
@@ -5590,7 +5601,7 @@ def generate_x64(cache_dir, online=False):
                 continue
             ic_low = ic_m.group(1).lower()
             mnem = xed_to_fiat.get(ic_low, ic_low)
-            if mnem not in x64_core_heads:
+            if mnem not in x64_core_heads and not (ic_low == 'jmp' and ('jmp.short' in x64_core_heads or 'jmp.near' in x64_core_heads)):
                 continue
             ext = ex_m.group(1)
             cur_pat = None
@@ -5602,14 +5613,69 @@ def generate_x64(cache_dir, online=False):
                     ops_str = s.split(':', 1)[1].split('#', 1)[0].strip()
                     toks = cur_pat.split()
                     cur_pat = None
-                    if any(t in toks for t in ('not64', 'mode16', 'mode32')) or 'MEM0' in ops_str or 'MEM1' in ops_str:
+                    if any(t in toks for t in ('not64', 'mode16', 'mode32')):
                         continue
                     if any(t.startswith(('REP=', 'LOCK=')) for t in toks):
                         continue
                     hexes = [int(t, 16) for t in toks if re.match(r'^0x[0-9A-Fa-f]{2}$', t)]
                     if mnem == 'nop' and '0b1001_0' in toks and 'SRM[0b000]' in toks and 'not_refining_f3' in toks:
                         hexes = [0x90]
+
+                    # 0. Memory-operand core rules (xchg, lock.cmpxchg, lock.xadd, movsd, movss)
+                    if 'MEM0' in ops_str or 'MEM1' in ops_str:
+                        if mnem == 'xchg' and (mnem, '[b:reg + o], s:reg') in x64_core_meta and hexes == [0x87] and 'MEM0:rw:v' in ops_str:
+                            _emit_x64_core(mnem, '[b:reg + o], s:reg', ext, [
+                                'x.require_imm o',
+                                f'x.rm 0x48, 0x{hexes[0]:02X}, s, b, o',
+                            ], 'xchg [rdx + 8], rax', 'xchg qword ptr [rdx + 8], rax')
+                        elif mnem in ('lock.cmpxchg', 'lock.xadd') and (mnem, '[b:reg + o], s:reg') in x64_core_meta and len(hexes) == 2 and hexes[0] == 0x0F and ':v' in ops_str:
+                            _emit_x64_core(mnem, '[b:reg + o], s:reg', ext, [
+                                'x.require_imm o',
+                                f'emit 1, 0xF0, 0x48|((s>>3)<<2)|(b>>3), 0x0F, 0x{hexes[1]:02X}',
+                                'x.mem s, b, o',
+                            ], f'{mnem} [rdx + 8], rcx', f'lock {mnem.split(".", 1)[1]} qword ptr [rdx + 8], rcx')
+                        elif mnem in ('movsd', 'movss') and len(hexes) == 2 and hexes[0] == 0x0F:
+                            pfx = 0xF2 if mnem == 'movsd' else 0xF3
+                            if hexes[1] == 0x10 and (mnem, 'd:xmm, [b:reg + o]') in x64_core_meta:
+                                _emit_x64_core(mnem, 'd:xmm, [b:reg + o]', ext, [
+                                    'x.require_imm o',
+                                    f'emit 1, 0x{pfx:02X}, 0x40|((d>>3)<<2)|(b>>3), 0x0F, 0x10',
+                                    'x.mem d, b, o',
+                                ], f'{mnem} xmm8, [rdx + 8]', f'{mnem} xmm8, [rdx + 8]')
+                            elif hexes[1] == 0x11 and (mnem, '[b:reg + o], s:xmm') in x64_core_meta:
+                                _emit_x64_core(mnem, '[b:reg + o], s:xmm', ext, [
+                                    'x.require_imm o',
+                                    f'emit 1, 0x{pfx:02X}, 0x40|((s>>3)<<2)|(b>>3), 0x0F, 0x11',
+                                    'x.mem s, b, o',
+                                ], f'{mnem} [rdx + 8], xmm8', f'{mnem} [rdx + 8], xmm8')
+                        continue
+
+                    # 0b. PUSH / POP short-opcode forms (0b0101_0 / 0b0101_1 SRM[rrr])
+                    if mnem == 'push' and (mnem, 'r:reg') in x64_core_meta and '0b0101_0' in toks and 'SRM[rrr]' in toks:
+                        _emit_x64_core('push', 'r:reg', ext, ['emit 1, 0x40|(r>>3), 0x50|(r&7)'], 'push r8', 'push r8')
+                        continue
+                    if mnem == 'pop' and (mnem, 'r:reg') in x64_core_meta and '0b0101_1' in toks and 'SRM[rrr]' in toks:
+                        _emit_x64_core('pop', 'r:reg', ext, ['emit 1, 0x40|(r>>3), 0x58|(r&7)'], 'pop r8', 'pop r8')
+                        continue
+
                     if not hexes:
+                        continue
+
+                    # 0c. JMP short (0xEB) / near (0xE9)
+                    if ic_low == 'jmp' and hexes == [0xEB] and 'BRDISP8()' in toks and ('jmp.short', 't') in x64_core_meta:
+                        _emit_x64_core('jmp.short', 't', ext, [
+                            'x.require_imm t',
+                            'assert fits(8, t - $ - 2), "short jump displacement must fit signed 8 bits"',
+                            'emit 1, 0xEB, t - $ - 2',
+                        ], 'jmp.short $', '1:\njmp 1b')
+                        continue
+                    if ic_low == 'jmp' and hexes == [0xE9] and 'BRDISP32()' in toks and ('jmp.near', 't') in x64_core_meta:
+                        _emit_x64_core('jmp.near', 't', ext, [
+                            'x.require_imm t',
+                            'assert fits(32, t - $ - 5), "near jump displacement must fit signed 32 bits"',
+                            'emit 1, 0xE9',
+                            'emit 4, t - $ - 5',
+                        ], 'jmp.near $', '1:\njmp 1b')
                         continue
 
                     # 1. Zero-operand instructions (nop, ret, syscall, ud2, cdq, cqo, mfence, lfence, sfence)
@@ -5661,18 +5727,74 @@ def generate_x64(cache_dir, online=False):
                             _emit_x64_core(mnem, unary_pat, ext, [f'x.leg 0, 1, 0, 0xF7, {reg_ext}, {var}'], f'{mnem} rax', f'{mnem} rax')
                         continue
 
-                    # 5. Rotates by imm8 (rol, ror -> 0xC1 /reg imm8)
+                    # 4b. TEST r64, imm32 (0xF7 /0 SIMMz) and TEST r64, r64 (0x85)
+                    if mnem == 'test' and (mnem, 'd:reg, v') in x64_core_meta and 'MOD=3' in toks and hexes == [0xF7] and 'REG[0b000]' in toks and 'SIMMz()' in toks:
+                        _emit_x64_core('test', 'd:reg, v', ext, [
+                            'x.require_imm v',
+                            'assert fits(32, v), "test immediate must fit 32 signed bits"',
+                            'emit 1, 0x48|(d>>3), 0xF7, 0xC0|(d&7)',
+                            'emit 4, v',
+                        ], 'test rax, 127', 'test rax, 127')
+                        continue
+                    if mnem == 'test' and (mnem, 'd:reg, s:reg') in x64_core_meta and 'MOD=3' in toks and hexes == [0x85]:
+                        _emit_x64_core('test', 'd:reg, s:reg', ext, ['x.rr 0x85, s, d'], 'test rax, rcx', 'test rax, rcx')
+                        continue
+
+                    # 4c. XCHG r64, r64 (0x87 / 0x90+rd)
+                    if mnem == 'xchg' and (mnem, 'd:reg, s:reg') in x64_core_meta and 'MOD=3' in toks and hexes == [0x87]:
+                        _emit_x64_core('xchg', 'd:reg, s:reg', ext, [
+                            '| d == 0 & s != 0',
+                            'emit 1, 0x48|(s>>3), 0x90|(s&7)',
+                            '|',
+                            'x.rr 0x87, s, d',
+                        ], 'xchg rdi, rsi', 'xchg rdi, rsi')
+                        continue
+
+                    # 4d. MOVSXD r64, r32 (0x63)
+                    if ic_low == 'movsxd' and ('movsx', 'd:reg, s:reg32') in x64_core_meta and 'MOD=3' in toks and hexes == [0x63]:
+                        _emit_x64_core('movsx', 'd:reg, s:reg32', ext, ['x.rr 0x63, d, s'], 'movsx rdi, esi', 'movsxd rdi, esi')
+                        continue
+
+                    # 4e. IMUL r64, r64, imm8/imm32 (0x6B / 0x69)
+                    if mnem == 'imul' and (mnem, 'd:reg, s:reg, v') in x64_core_meta and 'MOD=3' in toks and hexes == [0x6B]:
+                        _emit_x64_core('imul', 'd:reg, s:reg, v', ext, [
+                            '| fits(8, v)',
+                            'x.require_imm v',
+                            'emit 1, 0x48|((d>>3)<<2)|(s>>3), 0x6B, 0xC0|((d&7)<<3)|(s&7), v',
+                            '|',
+                            'x.require_imm v',
+                            'assert fits(32, v), "imul immediate must fit signed 32 bits"',
+                            'emit 1, 0x48|((d>>3)<<2)|(s>>3), 0x69, 0xC0|((d&7)<<3)|(s&7)',
+                            'emit 4, v',
+                        ], 'imul rdi, rsi, 7', 'imul rdi, rsi, 7')
+                        continue
+
+                    # 5. Shifts & rotates by imm8 (rol, ror, shl, shr, sar -> 0xC1 /reg imm8) and by CL (0xD3 /reg)
                     if (mnem, 'd:reg, n') in x64_core_meta and 'MOD=3' in toks and 'RM[nnn]' in toks and hexes == [0xC1] and 'UIMM8()' in toks:
                         rg_m = next((re.match(r'^REG\[0b([01]{3})\]$', t) for t in toks if t.startswith('REG[0b')), None)
                         if rg_m:
                             reg_ext = int(rg_m.group(1), 2)
-                            _emit_x64_core(mnem, 'd:reg, n', ext, [
-                                'x.require_imm n',
-                                f'x.leg.i8 0, 1, 0, 0xC1, {reg_ext}, d, n',
-                            ], f'{mnem} rax, 3', f'{mnem} rax, 3')
+                            if mnem in ('shl', 'shr', 'sar'):
+                                _emit_x64_core(mnem, 'd:reg, n', ext, [
+                                    'x.require_imm n',
+                                    f'emit 1, 0x48|(d>>3), 0xC1, 0x{0xC0 | (reg_ext << 3):02X}|(d&7), n',
+                                ], f'{mnem} rax, 3', f'{mnem} rax, 3')
+                            else:
+                                _emit_x64_core(mnem, 'd:reg, n', ext, [
+                                    'x.require_imm n',
+                                    f'x.leg.i8 0, 1, 0, 0xC1, {reg_ext}, d, n',
+                                ], f'{mnem} rax, 3', f'{mnem} rax, 3')
+                        continue
+                    if (mnem, 'd:reg, "cl"') in x64_core_meta and 'MOD=3' in toks and 'RM[nnn]' in toks and hexes == [0xD3] and 'XED_REG_CL' in ops_str:
+                        rg_m = next((re.match(r'^REG\[0b([01]{3})\]$', t) for t in toks if t.startswith('REG[0b')), None)
+                        if rg_m:
+                            reg_ext = int(rg_m.group(1), 2)
+                            _emit_x64_core(mnem, 'd:reg, "cl"', ext, [
+                                f'emit 1, 0x48|(d>>3), 0xD3, 0x{0xC0 | (reg_ext << 3):02X}|(d&7)',
+                            ], f'{mnem} rdi, cl', f'{mnem} rdi, cl')
                         continue
 
-                    # 6. 2-op MOD=3 reg-reg (0x0F map: cmovcc, bsf, bsr, popcnt, bt/bts/btr/btc, SSE2)
+                    # 6. 2-op MOD=3 reg-reg (0x0F map: cmovcc, bsf, bsr, popcnt, bt/bts/btr/btc, imul, movzx, movsx, movq, movsd/movss, SSE2)
                     if 'MOD=3' not in toks or 'REG[rrr]' not in toks or 'RM[nnn]' not in toks:
                         continue
                     if not (len(hexes) == 2 and hexes[0] == 0x0F):
@@ -5686,6 +5808,31 @@ def generate_x64(cache_dir, online=False):
                     elif 'osz_refining_prefix' in toks or 'REFINING66()' in toks:
                         pp = 1
 
+                    if mnem in ('movzx', 'movsx') and (mnem, 'd:reg, s:reg8') in x64_core_meta and 'GPR8_B()' in ops_str:
+                        _emit_x64_core(mnem, 'd:reg, s:reg8', ext, [f'x.0frr 0x{op:02X}, d, s'], f'{mnem} rdi, sil', f'{mnem} rdi, sil')
+                        continue
+                    if mnem in ('movzx', 'movsx') and (mnem, 'd:reg, s:reg16') in x64_core_meta and 'GPR16_B()' in ops_str:
+                        _emit_x64_core(mnem, 'd:reg, s:reg16', ext, [f'x.0frr 0x{op:02X}, d, s'], f'{mnem} rdi, si', f'{mnem} rdi, si')
+                        continue
+                    if mnem == 'movq' and op == 0x6E and pp == 1 and (mnem, 'd:xmm, s:reg') in x64_core_meta and 'GPR64_B()' in ops_str:
+                        _emit_x64_core('movq', 'd:xmm, s:reg', ext, [
+                            'emit 1, 0x66, 0x48|((d>>3)<<2)|(s>>3), 0x0F, 0x6E, 0xC0|((d&7)<<3)|(s&7)',
+                        ], 'movq xmm0, rax', 'movq xmm0, rax')
+                        continue
+                    if mnem == 'movq' and op == 0x7E and pp == 1 and (mnem, 'd:reg, s:xmm') in x64_core_meta and 'GPR64_B()' in ops_str:
+                        _emit_x64_core('movq', 'd:reg, s:xmm', ext, [
+                            'emit 1, 0x66, 0x48|((s>>3)<<2)|(d>>3), 0x0F, 0x7E, 0xC0|((s&7)<<3)|(d&7)',
+                        ], 'movq rax, xmm0', 'movq rax, xmm0')
+                        continue
+                    if mnem in ('movsd', 'movss') and op == 0x10 and (mnem, 'd:xmm, s:xmm') in x64_core_meta:
+                        pfx = 0xF2 if mnem == 'movsd' else 0xF3
+                        _emit_x64_core(mnem, 'd:xmm, s:xmm', ext, [f'x.sse 0x{pfx:02X}, 0x10, d, s'], f'{mnem} xmm8, xmm1', f'{mnem} xmm8, xmm1')
+                        continue
+                    if mnem == 'imul' and op == 0xAF and (mnem, 'd:reg, s:reg') in x64_core_meta:
+                        _emit_x64_core('imul', 'd:reg, s:reg', ext, [
+                            'emit 1, 0x48|((d>>3)<<2)|(s>>3), 0x0F, 0xAF, 0xC0|((d&7)<<3)|(s&7)',
+                        ], 'imul rdi, rsi', 'imul rdi, rsi')
+                        continue
                     if (mnem, 'd:reg, s:reg') in x64_core_meta:
                         if mnem in ('bt', 'bts', 'btr', 'btc'):
                             _emit_x64_core(mnem, 'd:reg, s:reg', ext, [f'x.leg 1, 1, {pp}, 0x{op:02X}, s, d'], f'{mnem} rax, rcx', f'{mnem} rax, rcx')

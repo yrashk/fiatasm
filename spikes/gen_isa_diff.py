@@ -112,6 +112,7 @@ def _synth_cases_from_gen(isa, gen_rel=None):
         'x64': {
             'reg': (['rax', 'rcx', 'rdx', 'r9'], ['rax', 'rcx', 'rdx', 'r9']),
             'reg32': (['eax', 'ecx', 'edx', 'r9d'], ['eax', 'ecx', 'edx', 'r9d']),
+            'reg16': (['ax', 'cx', 'dx', 'r9w'], ['ax', 'cx', 'dx', 'r9w']),
             'reg8': (['al', 'cl', 'dl', 'r9b'], ['al', 'cl', 'dl', 'r9b']),
             'xmm': (['xmm1', 'xmm2', 'xmm3', 'xmm10'], ['xmm1', 'xmm2', 'xmm3', 'xmm10']),
             'ymm': (['ymm1', 'ymm2', 'ymm3', 'ymm10'], ['ymm1', 'ymm2', 'ymm3', 'ymm10']),
@@ -188,8 +189,46 @@ def _synth_cases_from_gen(isa, gen_rel=None):
             ps, gs = ('p1.z', 'p1/z') if is_z else ('p1', 'p1')
             cases.append((f'{head} z1.{arr_l}, {ps}, [x3]', f'{head} {{ z1.{arr_l} }}, {gs}, [x3]', head))
             continue
+        if base_isa == 'x64' and head in ('jmp.short', 'jmp.near') and ops == ['t']:
+            if head == 'jmp.short':
+                cases.append(('jmp.short $', '1:\njmp 1b', head))
+            else:
+                cases.append(('jmp.near $', '.byte 0xe9\n.long -5', head))
+            continue
         if base_isa == 'x64' and ops == ['t']:
             cases.append((f'{head} $', f'1:\n{head} 1b', head))
+            continue
+        if base_isa == 'x64' and head in ('push', 'pop') and ops == ['r:reg']:
+            cases.append((f'{head} r8', f'{head} r8', head))
+            continue
+        if base_isa == 'x64' and head in ('lock.cmpxchg', 'lock.xadd') and ops == ['[b:reg + o]', 's:reg']:
+            op = head.split('.', 1)[1]
+            cases.append((f'{head} [rdx + 8], rcx', f'lock {op} qword ptr [rdx + 8], rcx', head))
+            continue
+        if base_isa == 'x64' and head == 'test' and ops == ['d:reg', 'v']:
+            cases.append(('test rcx, 3', 'test rcx, 3', head))
+            continue
+        if base_isa == 'x64' and head == 'xchg' and ops == ['d:reg', 's:reg']:
+            cases.append(('xchg rax, r9', 'xchg rax, r9', head))
+            cases.append(('xchg rdi, rdi', 'xchg rdi, rdi', head))
+            continue
+        if base_isa == 'x64' and head == 'xchg' and ops == ['[b:reg + o]', 's:reg']:
+            cases.append(('xchg [rdx + 8], rcx', 'xchg qword ptr [rdx + 8], rcx', head))
+            continue
+        if base_isa == 'x64' and head in ('movsd', 'movss') and ops == ['d:xmm', 's:xmm']:
+            cases.append((f'{head} xmm8, xmm1', f'{head} xmm8, xmm1', head))
+            continue
+        if base_isa == 'x64' and head in ('movsd', 'movss') and ops == ['d:xmm', '[b:reg + o]']:
+            cases.append((f'{head} xmm8, [rdx + 8]', f'{head} xmm8, [rdx + 8]', head))
+            continue
+        if base_isa == 'x64' and head in ('movsd', 'movss') and ops == ['[b:reg + o]', 's:xmm']:
+            cases.append((f'{head} [rdx + 8], xmm8', f'{head} [rdx + 8], xmm8', head))
+            continue
+        if base_isa == 'x64' and head == 'movsx' and ops == ['d:reg', 's:reg32']:
+            cases.append(('movsx rdi, esi', 'movsxd rdi, esi', head))
+            continue
+        if base_isa == 'x64' and head in ('shl', 'shr', 'sar') and ops == ['d:reg', '"cl"']:
+            cases.append((f'{head} rdi, cl', f'{head} rdi, cl', head))
             continue
         if base_isa == 'x64' and head.startswith('set') and ops == ['d:reg8']:
             cases.append((f'{head} sil', f'{head} sil', head))
@@ -490,6 +529,12 @@ def operand_variants(isa, cases):
             return re.sub(r'\b(' + pattern + r')(\d+)\b', rename, s)
 
         for f, g, head in cases:
+            if isa == 'x64' and (
+                (head in ('shl', 'shr', 'sar') and f.endswith(', cl'))
+                or (head == 'xchg' and '[' not in f)
+                or (head in ('movsd', 'movss') and '[' not in f)
+            ):
+                continue
             oracle = change(g)
             if isa == 'rv64' and not head.startswith('c.'):
                 oracle = '.option norvc\n' + oracle

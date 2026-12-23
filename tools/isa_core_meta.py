@@ -1129,8 +1129,9 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                       '    end\n'
                                       'end\n'
                                       'e = fexc(fadd(64, d, s, rm))\n'
-                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) '
-                                      '<< 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)\n'
+                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) '
+                                      '| ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & '
+                                      '1) << 5)\n'
                                       'if fisnan(64, ah) | fisnan(64, bh)\n'
                                       '    if fisnan(64, ah)\n'
                                       '        rh = ah | 0x8000000000000\n'
@@ -1144,8 +1145,9 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                       '    end\n'
                                       'end\n'
                                       'eh = fexc(fadd(64, ah, bh, rm))\n'
-                                      'mxcsr = mxcsr | (lshr(eh, 4) & 1) | ((lshr(eh, 3) & 1) << 2) | ((lshr(eh, 2) & '
-                                      '1) << 3) | ((lshr(eh, 1) & 1) << 4) | ((eh & 1) << 5)\n'
+                                      'mxcsr = mxcsr | (lshr(eh, 4) & 1) | ((lshr(eh, 3) & 1) << '
+                                      '2) | ((lshr(eh, 2) & 1) << 3) | ((lshr(eh, 1) & 1) << 4) | '
+                                      '((eh & 1) << 5)\n'
                                       'd = r\n'
                                       'xmmh[idx(d)] = rh',
                              'props': ['@property extra_addpd concrete-x64',
@@ -1159,8 +1161,10 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                        '@when addpd xmm1, xmm2',
                                        '@when movq rax, xmm1',
                                        '@when movhps [rdx], xmm1',
-                                       '@ensure fp_canon(64, mem1) == fp_add(64, 0, old(mem1), old(mem2))',
-                                       '@ensure fp_canon(64, rax) == fp_add(64, 0, old(rax), old(rcx))'],
+                                       '@ensure fp_canon(64, mem1) == fp_add(64, 0, old(mem1), '
+                                       'old(mem2))',
+                                       '@ensure fp_canon(64, rax) == fp_add(64, 0, old(rax), '
+                                       'old(rcx))'],
                              'says': []},
  ('addsd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                              'means': '\n'
@@ -1178,8 +1182,9 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                       '    end\n'
                                       'end\n'
                                       'e = fexc(fadd(64, d, s, rm))\n'
-                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) '
-                                      '<< 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)\n'
+                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) '
+                                      '| ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & '
+                                      '1) << 5)\n'
                                       'd = r',
                              'props': ['@property extra_addsd concrete-x64',
                                        '@given rax, rcx',
@@ -1187,7 +1192,8 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                        '@when movq xmm2, rcx',
                                        '@when addsd xmm1, xmm2',
                                        '@when movq rax, xmm1',
-                                       '@ensure fp_canon(64, rax) == fp_add(64, 0, old(rax), old(rcx))'],
+                                       '@ensure fp_canon(64, rax) == fp_add(64, 0, old(rax), '
+                                       'old(rcx))'],
                              'says': []},
  ('addss', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                              'means': '\n'
@@ -1207,8 +1213,9 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                       '    end\n'
                                       'end\n'
                                       'e = fexc(fadd(32, a, b, rm))\n'
-                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) '
-                                      '<< 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)\n'
+                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) '
+                                      '| ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & '
+                                      '1) << 5)\n'
                                       'd = (d & 0xFFFFFFFF00000000) | (r & 0xFFFFFFFF)',
                              'props': ['@property extra_addss concrete-x64',
                                        '@given rax, rcx',
@@ -1216,8 +1223,8 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                        '@when movq xmm2, rcx',
                                        '@when addss xmm1, xmm2',
                                        '@when movq rax, xmm1',
-                                       '@ensure fp_canon(32, rax) == fp_add(32, 0, old(rax), old(rcx)) | (old(rax) & '
-                                       '0xffffffff00000000)'],
+                                       '@ensure fp_canon(32, rax) == fp_add(32, 0, old(rax), '
+                                       'old(rcx)) | (old(rax) & 0xffffffff00000000)'],
                              'says': []},
  ('andpd', 'd:xmm, s:xmm'): {'cost': '@cost 1',
                              'means': '\nd = d & s\nxmmh[idx(d)] = xmmh[idx(d)] & xmmh[idx(s)]',
@@ -1284,7 +1291,8 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                     '@given rax, rcx, rdx',
                                     '@when bt rax, rcx',
                                     '@when setb dl',
-                                    '@ensure rdx == (old(rdx) & -256) | ((old(rax) >> old(rcx)) & 1)'],
+                                    '@ensure rdx == (old(rdx) & -256) | ((old(rax) >> old(rcx)) & '
+                                    '1)'],
                           'says': []},
  ('btc', 'd:reg, s:reg'): {'cost': '@cost 1',
                            'means': '\n'
@@ -1344,7 +1352,8 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                        '@given rdi, rsi',
                                        '@when cmp rdi, rsi',
                                        '@when cmova rdi, rsi',
-                                       '@ensure rdi == select(sltu(old(rsi), old(rdi)), old(rsi), old(rdi))',
+                                       '@ensure rdi == select(sltu(old(rsi), old(rdi)), old(rsi), '
+                                       'old(rdi))',
                                        '@ensure rsi == old(rsi)'],
                              'says': []},
  ('cmovae', 'd:reg, s:reg'): {'cost': '@cost 1',
@@ -1353,7 +1362,8 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                         '@given rdi, rsi',
                                         '@when cmp rdi, rsi',
                                         '@when cmovae rdi, rsi',
-                                        '@ensure rdi == select((1 - sltu(old(rdi), old(rsi))), old(rsi), old(rdi))',
+                                        '@ensure rdi == select((1 - sltu(old(rdi), old(rsi))), '
+                                        'old(rsi), old(rdi))',
                                         '@ensure rsi == old(rsi)'],
                               'says': []},
  ('cmovb', 'd:reg, s:reg'): {'cost': '@cost 1',
@@ -1362,7 +1372,8 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                        '@given rdi, rsi',
                                        '@when cmp rdi, rsi',
                                        '@when cmovb rdi, rsi',
-                                       '@ensure rdi == select(sltu(old(rdi), old(rsi)), old(rsi), old(rdi))',
+                                       '@ensure rdi == select(sltu(old(rdi), old(rsi)), old(rsi), '
+                                       'old(rdi))',
                                        '@ensure rsi == old(rsi)'],
                              'says': []},
  ('cmovbe', 'd:reg, s:reg'): {'cost': '@cost 1',
@@ -1371,7 +1382,8 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                         '@given rdi, rsi',
                                         '@when cmp rdi, rsi',
                                         '@when cmovbe rdi, rsi',
-                                        '@ensure rdi == select((1 - sltu(old(rsi), old(rdi))), old(rsi), old(rdi))',
+                                        '@ensure rdi == select((1 - sltu(old(rsi), old(rdi))), '
+                                        'old(rsi), old(rdi))',
                                         '@ensure rsi == old(rsi)'],
                               'says': []},
  ('cmove', 'd:reg, s:reg'): {'cost': '@cost 1',
@@ -1380,8 +1392,8 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                        '@given rdi, rsi',
                                        '@when cmp rdi, rsi',
                                        '@when cmove rdi, rsi',
-                                       '@ensure rdi == select((1 - sltu(old(rdi), old(rsi)) - sltu(old(rsi), '
-                                       'old(rdi))), old(rsi), old(rdi))',
+                                       '@ensure rdi == select((1 - sltu(old(rdi), old(rsi)) - '
+                                       'sltu(old(rsi), old(rdi))), old(rsi), old(rdi))',
                                        '@ensure rsi == old(rsi)'],
                              'says': []},
  ('cmovg', 'd:reg, s:reg'): {'cost': '@cost 1',
@@ -1390,7 +1402,8 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                        '@given rdi, rsi',
                                        '@when cmp rdi, rsi',
                                        '@when cmovg rdi, rsi',
-                                       '@ensure rdi == select(slt(old(rsi), old(rdi)), old(rsi), old(rdi))',
+                                       '@ensure rdi == select(slt(old(rsi), old(rdi)), old(rsi), '
+                                       'old(rdi))',
                                        '@ensure rsi == old(rsi)'],
                              'says': []},
  ('cmovge', 'd:reg, s:reg'): {'cost': '@cost 1',
@@ -1399,7 +1412,8 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                         '@given rdi, rsi',
                                         '@when cmp rdi, rsi',
                                         '@when cmovge rdi, rsi',
-                                        '@ensure rdi == select((1 - slt(old(rdi), old(rsi))), old(rsi), old(rdi))',
+                                        '@ensure rdi == select((1 - slt(old(rdi), old(rsi))), '
+                                        'old(rsi), old(rdi))',
                                         '@ensure rsi == old(rsi)'],
                               'says': []},
  ('cmovl', 'd:reg, s:reg'): {'cost': '@cost 1',
@@ -1408,7 +1422,8 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                        '@given rdi, rsi',
                                        '@when cmp rdi, rsi',
                                        '@when cmovl rdi, rsi',
-                                       '@ensure rdi == select(slt(old(rdi), old(rsi)), old(rsi), old(rdi))',
+                                       '@ensure rdi == select(slt(old(rdi), old(rsi)), old(rsi), '
+                                       'old(rdi))',
                                        '@ensure rsi == old(rsi)'],
                              'says': []},
  ('cmovle', 'd:reg, s:reg'): {'cost': '@cost 1',
@@ -1417,7 +1432,8 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                         '@given rdi, rsi',
                                         '@when cmp rdi, rsi',
                                         '@when cmovle rdi, rsi',
-                                        '@ensure rdi == select((1 - slt(old(rsi), old(rdi))), old(rsi), old(rdi))',
+                                        '@ensure rdi == select((1 - slt(old(rsi), old(rdi))), '
+                                        'old(rsi), old(rdi))',
                                         '@ensure rsi == old(rsi)'],
                               'says': []},
  ('cmovne', 'd:reg, s:reg'): {'cost': '@cost 1',
@@ -1426,21 +1442,25 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                         '@given rdi, rsi',
                                         '@when cmp rdi, rsi',
                                         '@when cmovne rdi, rsi',
-                                        '@ensure rdi == select((1 - (1 - sltu(old(rdi), old(rsi)) - sltu(old(rsi), '
-                                        'old(rdi)))), old(rsi), old(rdi))',
+                                        '@ensure rdi == select((1 - (1 - sltu(old(rdi), old(rsi)) '
+                                        '- sltu(old(rsi), old(rdi)))), old(rsi), old(rdi))',
                                         '@ensure rsi == old(rsi)'],
                               'says': []},
  ('cqo', ''): {'cost': '@cost 1',
                'means': 'rdx = rax >> 63',
-               'props': ['@property extra_cqo', '@given rax, rdx', '@when cqo', '@ensure rdx == asr(old(rax), 63)'],
+               'props': ['@property extra_cqo',
+                         '@given rax, rdx',
+                         '@when cqo',
+                         '@ensure rdx == asr(old(rax), 63)'],
                'says': []},
  ('cvtsi2sd', 'd:xmm, s:reg'): {'cost': '@cost 5',
                                 'means': '\n'
                                          'rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15\n'
                                          'd = i2f(64, s, 64, 1, rm)\n'
                                          'e = fexc(i2f(64, s, 64, 1, rm))\n'
-                                         'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & '
-                                         '1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)',
+                                         'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << '
+                                         '2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | '
+                                         '((e & 1) << 5)',
                                 'props': ['@property extra_cvtsi2sd concrete-x64',
                                           '@given rax',
                                           '@when cvtsi2sd xmm1, rax',
@@ -1455,8 +1475,9 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                           'else\n'
                                           '    r = f2i(64, s, 64, 1, 1)\n'
                                           'end\n'
-                                          'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & '
-                                          '1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)\n'
+                                          'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << '
+                                          '2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) '
+                                          '| ((e & 1) << 5)\n'
                                           'd = r',
                                  'props': ['@property extra_cvttsd2si concrete-x64',
                                            '@given rax',
@@ -1493,7 +1514,8 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                               '@assume rsi == 0',
                               '@when div rsi',
                               '@trap divide'],
-                    'says': ['@says "unsigned divide RDX:RAX by s -> quotient RAX, remainder RDX"']},
+                    'says': ['@says "unsigned divide RDX:RAX by s -> quotient RAX, remainder '
+                             'RDX"']},
  ('divpd', 'd:xmm, s:xmm'): {'cost': '@cost 15',
                              'means': '\n'
                                       'rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15\n'
@@ -1512,8 +1534,9 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                       '    end\n'
                                       'end\n'
                                       'e = fexc(fdiv(64, d, s, rm))\n'
-                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) '
-                                      '<< 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)\n'
+                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) '
+                                      '| ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & '
+                                      '1) << 5)\n'
                                       'if fisnan(64, ah) | fisnan(64, bh)\n'
                                       '    if fisnan(64, ah)\n'
                                       '        rh = ah | 0x8000000000000\n'
@@ -1527,8 +1550,9 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                       '    end\n'
                                       'end\n'
                                       'eh = fexc(fdiv(64, ah, bh, rm))\n'
-                                      'mxcsr = mxcsr | (lshr(eh, 4) & 1) | ((lshr(eh, 3) & 1) << 2) | ((lshr(eh, 2) & '
-                                      '1) << 3) | ((lshr(eh, 1) & 1) << 4) | ((eh & 1) << 5)\n'
+                                      'mxcsr = mxcsr | (lshr(eh, 4) & 1) | ((lshr(eh, 3) & 1) << '
+                                      '2) | ((lshr(eh, 2) & 1) << 3) | ((lshr(eh, 1) & 1) << 4) | '
+                                      '((eh & 1) << 5)\n'
                                       'd = r\n'
                                       'xmmh[idx(d)] = rh',
                              'props': ['@property extra_divpd concrete-x64',
@@ -1542,8 +1566,10 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                        '@when divpd xmm1, xmm2',
                                        '@when movq rax, xmm1',
                                        '@when movhps [rdx], xmm1',
-                                       '@ensure fp_canon(64, mem1) == fp_div(64, 0, old(mem1), old(mem2))',
-                                       '@ensure fp_canon(64, rax) == fp_div(64, 0, old(rax), old(rcx))'],
+                                       '@ensure fp_canon(64, mem1) == fp_div(64, 0, old(mem1), '
+                                       'old(mem2))',
+                                       '@ensure fp_canon(64, rax) == fp_div(64, 0, old(rax), '
+                                       'old(rcx))'],
                              'says': []},
  ('divsd', 'd:xmm, s:xmm'): {'cost': '@cost 15',
                              'means': '\n'
@@ -1561,8 +1587,9 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                       '    end\n'
                                       'end\n'
                                       'e = fexc(fdiv(64, d, s, rm))\n'
-                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) '
-                                      '<< 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)\n'
+                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) '
+                                      '| ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & '
+                                      '1) << 5)\n'
                                       'd = r',
                              'props': ['@property extra_divsd concrete-x64',
                                        '@given rax, rcx',
@@ -1570,7 +1597,8 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                        '@when movq xmm2, rcx',
                                        '@when divsd xmm1, xmm2',
                                        '@when movq rax, xmm1',
-                                       '@ensure fp_canon(64, rax) == fp_div(64, 0, old(rax), old(rcx))'],
+                                       '@ensure fp_canon(64, rax) == fp_div(64, 0, old(rax), '
+                                       'old(rcx))'],
                              'says': []},
  ('divss', 'd:xmm, s:xmm'): {'cost': '@cost 10',
                              'means': '\n'
@@ -1590,8 +1618,9 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                       '    end\n'
                                       'end\n'
                                       'e = fexc(fdiv(32, a, b, rm))\n'
-                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) '
-                                      '<< 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)\n'
+                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) '
+                                      '| ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & '
+                                      '1) << 5)\n'
                                       'd = (d & 0xFFFFFFFF00000000) | (r & 0xFFFFFFFF)',
                              'props': ['@property extra_divss concrete-x64',
                                        '@given rax, rcx',
@@ -1599,9 +1628,49 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                        '@when movq xmm2, rcx',
                                        '@when divss xmm1, xmm2',
                                        '@when movq rax, xmm1',
-                                       '@ensure fp_canon(32, rax) == fp_div(32, 0, old(rax), old(rcx)) | (old(rax) & '
-                                       '0xffffffff00000000)'],
+                                       '@ensure fp_canon(32, rax) == fp_div(32, 0, old(rax), '
+                                       'old(rcx)) | (old(rax) & 0xffffffff00000000)'],
                              'says': []},
+ ('imul', 'd:reg, s:reg'): {'cost': '@cost 3',
+                            'means': 'r = d * s\n'
+                                     'h = mulh(d, s)\n'
+                                     'cf = h != (r >> 63)\n'
+                                     'of = h != (r >> 63)\n'
+                                     'sf = undefined\n'
+                                     'zf = undefined\n'
+                                     'af = undefined\n'
+                                     'pf = undefined\n'
+                                     'd = r',
+                            'props': ['@property imul_words',
+                                      '@given rdi, rsi',
+                                      '@when imul rdi, rsi',
+                                      '@ensure rdi == old(rdi) * old(rsi)',
+                                      '@ensure rsi == old(rsi)',
+                                      '@property aliases_imul',
+                                      '@operand dst in rax, r8',
+                                      '@operand rhs in rax, r9',
+                                      '@given dst, rhs',
+                                      '@when imul dst, rhs',
+                                      '@ensure dst == (old(dst) * old(rhs))'],
+                            'says': []},
+ ('imul', 'd:reg, s:reg, v'): {'cost': '@cost 3',
+                               'means': 'r = s * v\n'
+                                        'h = mulh(s, v)\n'
+                                        'cf = h != (r >> 63)\n'
+                                        'of = h != (r >> 63)\n'
+                                        'sf = undefined\n'
+                                        'zf = undefined\n'
+                                        'af = undefined\n'
+                                        'pf = undefined\n'
+                                        'd = r',
+                               'props': ['@property product_imm',
+                                         '@given rdi, rsi',
+                                         '@when imul rdi, rsi, (-129)',
+                                         '@ensure rdi == old(rsi) * -129',
+                                         '@ensure rsi == old(rsi)'],
+                               'says': ['@says "signed multiply by an immediate: imm8 '
+                                        'sign-extended (6B) or imm32 (69); CF and OF set when the '
+                                        'product overflows"']},
  ('ja', 't'): {'cost': '@cost 1',
                'means': '\nif (cf | zf) == 0\n    pc = t\nend',
                'props': ['@property branch_ja',
@@ -1683,6 +1752,22 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                           '@when jle taken',
                           '@ensure taken == (1 ^ slt(old(rcx), old(rax)))'],
                 'says': []},
+ ('jmp.near', 't'): {'cost': '@cost 1',
+                     'means': 'pc = t',
+                     'props': ['@property control_jmp_near',
+                               '@given rax',
+                               '@exit always',
+                               '@when jmp.near taken',
+                               '@ensure taken == 1'],
+                     'says': []},
+ ('jmp.short', 't'): {'cost': '@cost 1',
+                      'means': 'pc = t',
+                      'props': ['@property control_jmp_short',
+                                '@given rax',
+                                '@exit always',
+                                '@when jmp.short taken',
+                                '@ensure taken == 1'],
+                      'says': []},
  ('jne', 't'): {'cost': '@cost 1',
                 'means': '\nif zf == 0\n    pc = t\nend',
                 'props': ['@property branch_jne',
@@ -1699,7 +1784,8 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                           '@exit taken',
                           '@when cmp rax, rcx',
                           '@when jno taken',
-                          '@ensure taken == (((old(rax) ^ old(rcx)) & (old(rax) ^ (old(rax) - old(rcx)))) >> 63) ^ 1'],
+                          '@ensure taken == (((old(rax) ^ old(rcx)) & (old(rax) ^ (old(rax) - '
+                          'old(rcx)))) >> 63) ^ 1'],
                 'says': []},
  ('jnp', 't'): {'cost': '@cost 1',
                 'means': '\nif pf == 0\n    pc = t\nend',
@@ -1726,7 +1812,8 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                          '@exit taken',
                          '@when cmp rax, rcx',
                          '@when jo taken',
-                         '@ensure taken == (((old(rax) ^ old(rcx)) & (old(rax) ^ (old(rax) - old(rcx)))) >> 63)'],
+                         '@ensure taken == (((old(rax) ^ old(rcx)) & (old(rax) ^ (old(rax) - '
+                         'old(rcx)))) >> 63)'],
                'says': []},
  ('jp', 't'): {'cost': '@cost 1',
                'means': '\nif pf\n    pc = t\nend',
@@ -1754,6 +1841,54 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                             '@when lfence',
                             '@ensure rax == old(rax)'],
                   'says': []},
+ ('lock.cmpxchg', '[b:reg + o], s:reg'): {'cost': '@cost 10',
+                                          'means': 'a = b + o\n'
+                                                   'm = load(8, a)\n'
+                                                   'x = rax\n'
+                                                   'r = x - m\n'
+                                                   'cf = ult(x, m)\n'
+                                                   'of = lshr((x ^ m) & (x ^ r), 63) & 1\n'
+                                                   'af = lshr(x ^ m ^ r, 4) & 1\n'
+                                                   'sf = lshr(r, 63) & 1\n'
+                                                   'zf = r == 0\n'
+                                                   'pf = (cpop(r & 255) & 1) == 0\n'
+                                                   'if x == m\n'
+                                                   '    store(8, a, s)\n'
+                                                   'else\n'
+                                                   '    rax = m\n'
+                                                   'end',
+                                          'props': ['@property locked_lock_cmpxchg',
+                                                    '@given rax, rcx',
+                                                    '@memory rdx 8',
+                                                    '@when lock.cmpxchg [rdx + 8], rcx',
+                                                    '@ensure mem1 == select(old(rax) ^ old(mem1), '
+                                                    'old(mem1), old(rcx))',
+                                                    '@ensure rax == old(mem1)',
+                                                    '@ensure rcx == old(rcx)'],
+                                          'says': ['@says "atomic compare-and-exchange [b + o] '
+                                                   'with RAX -> s"']},
+ ('lock.xadd', '[b:reg + o], s:reg'): {'cost': '@cost 10',
+                                       'means': 'a = b + o\n'
+                                                'm = load(8, a)\n'
+                                                'y = s\n'
+                                                'r = m + y\n'
+                                                'cf = ult(r, m)\n'
+                                                'of = lshr((m ^ r) & (y ^ r), 63) & 1\n'
+                                                'af = lshr(m ^ y ^ r, 4) & 1\n'
+                                                'sf = lshr(r, 63) & 1\n'
+                                                'zf = r == 0\n'
+                                                'pf = (cpop(r & 255) & 1) == 0\n'
+                                                'store(8, a, r)\n'
+                                                's = m',
+                                       'props': ['@property locked_lock_xadd',
+                                                 '@given rax, rcx',
+                                                 '@memory rdx 8',
+                                                 '@when lock.xadd [rdx + 8], rax',
+                                                 '@ensure mem1 == old(mem1) + old(rax)',
+                                                 '@ensure rax == old(mem1)',
+                                                 '@ensure rcx == old(rcx)'],
+                                       'says': ['@says "atomic fetch-and-add [b + o] += s (old '
+                                                'value returned in s)"']},
  ('maxsd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                              'means': '\n'
                                       'if flt(64, s, d)\n'
@@ -1762,8 +1897,9 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                       '    r = s\n'
                                       'end\n'
                                       'e = fexc(flt(64, d, s))\n'
-                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) '
-                                      '<< 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)\n'
+                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) '
+                                      '| ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & '
+                                      '1) << 5)\n'
                                       'd = r',
                              'props': ['@property extra_maxsd concrete-x64',
                                        '@given rax, rcx',
@@ -1789,8 +1925,9 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                       '    r = s\n'
                                       'end\n'
                                       'e = fexc(flt(64, d, s))\n'
-                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) '
-                                      '<< 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)\n'
+                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) '
+                                      '| ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & '
+                                      '1) << 5)\n'
                                       'd = r',
                              'props': ['@property extra_minsd concrete-x64',
                                        '@given rax, rcx',
@@ -1800,6 +1937,130 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                        '@when movq rax, xmm1',
                                        '@ensure rax == fp_x86_min(64, 0, old(rax), old(rcx))'],
                              'says': []},
+ ('movq', 'd:reg, s:xmm'): {'cost': '@cost 2',
+                            'means': 'd = s',
+                            'props': ['@property movq_out',
+                                      '@given r8, r9',
+                                      '@when movq xmm15, r9',
+                                      '@when movq r8, xmm15',
+                                      '@ensure r8 == old(r9)',
+                                      '@ensure r9 == old(r9)'],
+                            'says': []},
+ ('movq', 'd:xmm, s:reg'): {'cost': '@cost 1',
+                            'means': 'd = s\nxmmh[idx(d)] = 0',
+                            'props': ['@property movq_in',
+                                      '@given r8, r9',
+                                      '@when movq xmm15, r9',
+                                      '@when movq r8, xmm15',
+                                      '@ensure r8 == old(r9)',
+                                      '@ensure r9 == old(r9)'],
+                            'says': []},
+ ('movsd', '[b:reg + o], s:xmm'): {'cost': '@cost 1',
+                                   'means': 'store(8, b + o, s)',
+                                   'props': ['@property transfer_write_movsd',
+                                             '@given rax',
+                                             '@memory rdx 8',
+                                             '@when movq xmm15, rax',
+                                             '@when movsd [rdx + 8], xmm15',
+                                             '@ensure mem1 == (old(mem1) & (-1 ^ '
+                                             '0xffffffffffffffff)) | (old(rax) & '
+                                             '0xffffffffffffffff)'],
+                                   'says': []},
+ ('movsd', 'd:xmm, [b:reg + o]'): {'cost': '@cost 5',
+                                   'means': 'd = load(8, b + o)\nxmmh[idx(d)] = 0',
+                                   'props': ['@property transfer_read_movsd',
+                                             '@given rax',
+                                             '@memory rdx 8',
+                                             '@when movq xmm15, rax',
+                                             '@when movsd xmm15, [rdx + 8]',
+                                             '@when movq rax, xmm15',
+                                             '@ensure rax == old(mem1) & 0xffffffffffffffff',
+                                             '@ensure mem1 == old(mem1)'],
+                                   'says': []},
+ ('movsd', 'd:xmm, s:xmm'): {'cost': '@cost 1',
+                             'means': 'd = s',
+                             'props': ['@property movsd_bits',
+                                       '@given r8, r9',
+                                       '@when movq xmm15, r8',
+                                       '@when movq xmm1, r9',
+                                       '@when movsd xmm15, xmm1',
+                                       '@when movq r8, xmm15',
+                                       '@ensure r8 == old(r9)',
+                                       '@ensure r9 == old(r9)'],
+                             'says': []},
+ ('movss', '[b:reg + o], s:xmm'): {'cost': '@cost 1',
+                                   'means': 'store(4, b + o, s)',
+                                   'props': ['@property transfer_write_movss',
+                                             '@given rax',
+                                             '@memory rdx 8',
+                                             '@when movq xmm15, rax',
+                                             '@when movss [rdx + 8], xmm15',
+                                             '@ensure mem1 == (old(mem1) & (-1 ^ 0xffffffff)) | '
+                                             '(old(rax) & 0xffffffff)'],
+                                   'says': []},
+ ('movss', 'd:xmm, [b:reg + o]'): {'cost': '@cost 5',
+                                   'means': 'd = load(4, b + o)\nxmmh[idx(d)] = 0',
+                                   'props': ['@property transfer_read_movss',
+                                             '@given rax',
+                                             '@memory rdx 8',
+                                             '@when movq xmm15, rax',
+                                             '@when movss xmm15, [rdx + 8]',
+                                             '@when movq rax, xmm15',
+                                             '@ensure rax == old(mem1) & 0xffffffff',
+                                             '@ensure mem1 == old(mem1)'],
+                                   'says': []},
+ ('movss', 'd:xmm, s:xmm'): {'cost': '@cost 1',
+                             'means': 'd = (d & 0xFFFFFFFF00000000) | (s & 0xFFFFFFFF)',
+                             'props': ['@property movss_bits',
+                                       '@given r8, r9',
+                                       '@when movq xmm15, r8',
+                                       '@when movq xmm1, r9',
+                                       '@when movss xmm15, xmm1',
+                                       '@when movq r8, xmm15',
+                                       '@ensure r8 == (old(r8) & 0xffffffff00000000) | (old(r9) & '
+                                       '0xffffffff)',
+                                       '@ensure r9 == old(r9)'],
+                             'says': []},
+ ('movsx', 'd:reg, s:reg16'): {'cost': '@cost 1',
+                               'means': 'd = sext(16, s)',
+                               'props': ['@property movsx16',
+                                         '@given rdi, rsi',
+                                         '@when movsx rdi, si',
+                                         '@ensure rdi == asr(old(rsi) << 48, 48)',
+                                         '@ensure rsi == old(rsi)'],
+                               'says': []},
+ ('movsx', 'd:reg, s:reg32'): {'cost': '@cost 1',
+                               'means': 'd = sext(32, s)',
+                               'props': ['@property movsx32',
+                                         '@given rdi, rsi',
+                                         '@when movsx rdi, esi',
+                                         '@ensure rdi == asr(old(rsi) << 32, 32)',
+                                         '@ensure rsi == old(rsi)'],
+                               'says': []},
+ ('movsx', 'd:reg, s:reg8'): {'cost': '@cost 1',
+                              'means': 'd = sext(8, s)',
+                              'props': ['@property movsx8',
+                                        '@given rdi, rsi',
+                                        '@when movsx rdi, sil',
+                                        '@ensure rdi == asr(old(rsi) << 56, 56)',
+                                        '@ensure rsi == old(rsi)'],
+                              'says': []},
+ ('movzx', 'd:reg, s:reg16'): {'cost': '@cost 1',
+                               'means': 'd = s',
+                               'props': ['@property movzx16',
+                                         '@given rdi, rsi',
+                                         '@when movzx rdi, si',
+                                         '@ensure rdi == old(rsi) & 65535',
+                                         '@ensure rsi == old(rsi)'],
+                               'says': []},
+ ('movzx', 'd:reg, s:reg8'): {'cost': '@cost 1',
+                              'means': 'd = s',
+                              'props': ['@property movzx8',
+                                        '@given rdi, rsi',
+                                        '@when movzx rdi, sil',
+                                        '@ensure rdi == old(rsi) & 255',
+                                        '@ensure rsi == old(rsi)'],
+                              'says': []},
  ('mulpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                              'means': '\n'
                                       'rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15\n'
@@ -1818,8 +2079,9 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                       '    end\n'
                                       'end\n'
                                       'e = fexc(fmul(64, d, s, rm))\n'
-                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) '
-                                      '<< 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)\n'
+                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) '
+                                      '| ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & '
+                                      '1) << 5)\n'
                                       'if fisnan(64, ah) | fisnan(64, bh)\n'
                                       '    if fisnan(64, ah)\n'
                                       '        rh = ah | 0x8000000000000\n'
@@ -1833,8 +2095,9 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                       '    end\n'
                                       'end\n'
                                       'eh = fexc(fmul(64, ah, bh, rm))\n'
-                                      'mxcsr = mxcsr | (lshr(eh, 4) & 1) | ((lshr(eh, 3) & 1) << 2) | ((lshr(eh, 2) & '
-                                      '1) << 3) | ((lshr(eh, 1) & 1) << 4) | ((eh & 1) << 5)\n'
+                                      'mxcsr = mxcsr | (lshr(eh, 4) & 1) | ((lshr(eh, 3) & 1) << '
+                                      '2) | ((lshr(eh, 2) & 1) << 3) | ((lshr(eh, 1) & 1) << 4) | '
+                                      '((eh & 1) << 5)\n'
                                       'd = r\n'
                                       'xmmh[idx(d)] = rh',
                              'props': ['@property extra_mulpd concrete-x64',
@@ -1848,8 +2111,10 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                        '@when mulpd xmm1, xmm2',
                                        '@when movq rax, xmm1',
                                        '@when movhps [rdx], xmm1',
-                                       '@ensure fp_canon(64, mem1) == fp_mul(64, 0, old(mem1), old(mem2))',
-                                       '@ensure fp_canon(64, rax) == fp_mul(64, 0, old(rax), old(rcx))'],
+                                       '@ensure fp_canon(64, mem1) == fp_mul(64, 0, old(mem1), '
+                                       'old(mem2))',
+                                       '@ensure fp_canon(64, rax) == fp_mul(64, 0, old(rax), '
+                                       'old(rcx))'],
                              'says': []},
  ('mulsd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                              'means': '\n'
@@ -1867,8 +2132,9 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                       '    end\n'
                                       'end\n'
                                       'e = fexc(fmul(64, d, s, rm))\n'
-                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) '
-                                      '<< 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)\n'
+                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) '
+                                      '| ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & '
+                                      '1) << 5)\n'
                                       'd = r',
                              'props': ['@property extra_mulsd concrete-x64',
                                        '@given rax, rcx',
@@ -1876,7 +2142,8 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                        '@when movq xmm2, rcx',
                                        '@when mulsd xmm1, xmm2',
                                        '@when movq rax, xmm1',
-                                       '@ensure fp_canon(64, rax) == fp_mul(64, 0, old(rax), old(rcx))'],
+                                       '@ensure fp_canon(64, rax) == fp_mul(64, 0, old(rax), '
+                                       'old(rcx))'],
                              'says': []},
  ('mulss', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                              'means': '\n'
@@ -1896,8 +2163,9 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                       '    end\n'
                                       'end\n'
                                       'e = fexc(fmul(32, a, b, rm))\n'
-                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) '
-                                      '<< 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)\n'
+                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) '
+                                      '| ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & '
+                                      '1) << 5)\n'
                                       'd = (d & 0xFFFFFFFF00000000) | (r & 0xFFFFFFFF)',
                              'props': ['@property extra_mulss concrete-x64',
                                        '@given rax, rcx',
@@ -1905,8 +2173,8 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                        '@when movq xmm2, rcx',
                                        '@when mulss xmm1, xmm2',
                                        '@when movq rax, xmm1',
-                                       '@ensure fp_canon(32, rax) == fp_mul(32, 0, old(rax), old(rcx)) | (old(rax) & '
-                                       '0xffffffff00000000)'],
+                                       '@ensure fp_canon(32, rax) == fp_mul(32, 0, old(rax), '
+                                       'old(rcx)) | (old(rax) & 0xffffffff00000000)'],
                              'says': []},
  ('neg', 'd:reg'): {'cost': '@cost 1',
                     'means': '\n'
@@ -1919,15 +2187,25 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                              'zf = r == 0\n'
                              'pf = (cpop(r & 255) & 1) == 0\n'
                              'd = r',
-                    'props': ['@property negate', '@given rdi', '@when neg rdi', '@ensure rdi == -old(rdi)'],
+                    'props': ['@property negate',
+                              '@given rdi',
+                              '@when neg rdi',
+                              '@ensure rdi == -old(rdi)'],
                     'says': []},
  ('nop', ''): {'cost': '@cost 1',
                'means': 'pc = pc.next',
-               'props': ['@property control_nop', '@given rax', '@encoding 90', '@when nop', '@ensure rax == old(rax)'],
+               'props': ['@property control_nop',
+                         '@given rax',
+                         '@encoding 90',
+                         '@when nop',
+                         '@ensure rax == old(rax)'],
                'says': []},
  ('not', 'd:reg'): {'cost': '@cost 1',
                     'means': 'd = ~d',
-                    'props': ['@property complement', '@given rdi', '@when not rdi', '@ensure rdi == old(rdi) ^ -1'],
+                    'props': ['@property complement',
+                              '@given rdi',
+                              '@when not rdi',
+                              '@ensure rdi == old(rdi) ^ -1'],
                     'says': []},
  ('orpd', 'd:xmm, s:xmm'): {'cost': '@cost 1',
                             'means': '\nd = d | s\nxmmh[idx(d)] = xmmh[idx(d)] | xmmh[idx(s)]',
@@ -1940,17 +2218,45 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                       '@ensure r8 == old(r8) | old(r9)',
                                       '@ensure r9 == old(r9)'],
                             'says': []},
+ ('pop', 'r:reg'): {'cost': '@cost 5',
+                    'means': 'v = load(8, rsp)\nrsp = rsp + 8\nr = v',
+                    'props': ['@property control_pop',
+                              '@given rax',
+                              '@memory rsp',
+                              '@when pop rax',
+                              '@ensure rax == old(mem1)',
+                              '@ensure rsp == old(rsp) + 8'],
+                    'says': []},
  ('popcnt', 'd:reg, s:reg'): {'cost': '@cost 3',
-                              'means': '\nzf = s == 0\ncf = 0\nof = 0\nsf = 0\naf = 0\npf = 0\nd = cpop(s)',
+                              'means': '\n'
+                                       'zf = s == 0\n'
+                                       'cf = 0\n'
+                                       'of = 0\n'
+                                       'sf = 0\n'
+                                       'af = 0\n'
+                                       'pf = 0\n'
+                                       'd = cpop(s)',
                               'props': ['@property popcnt_word',
                                         '@given rdi, rsi',
                                         '@when popcnt rdi, rsi',
                                         '@ensure rdi == popcount(old(rsi))',
                                         '@ensure rsi == old(rsi)'],
                               'says': []},
+ ('push', 'r:reg'): {'cost': '@cost 2',
+                     'means': 'v = r\na = rsp - 8\nstore(8, a, v)\nrsp = a',
+                     'props': ['@property control_push',
+                               '@given rax',
+                               '@memory rsp -8',
+                               '@when push rax',
+                               '@ensure mem1 == old(rax)',
+                               '@ensure rsp == old(rsp) - 8'],
+                     'says': []},
  ('ret', ''): {'cost': '@cost 5',
                'means': '\nn = load(8, rsp)\nrsp = rsp + 8\npc = n',
-               'props': ['@property encoding_ret bytes', '@when ret', '@ensure size == 1', '@ensure little == 0xc3'],
+               'props': ['@property encoding_ret bytes',
+                         '@when ret',
+                         '@ensure size == 1',
+                         '@ensure little == 0xc3'],
                'says': []},
  ('rol', 'd:reg, n'): {'cost': '@cost 1',
                        'means': '\n'
@@ -1988,6 +2294,49 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                  '@when ror rdi, 1',
                                  '@ensure rdi == (old(rdi) >> 1) | (old(rdi) << 63)'],
                        'says': []},
+ ('sar', 'd:reg, "cl"'): {'cost': '@cost 1',
+                          'means': 'c = rcx & 63\n'
+                                   'if c != 0\n'
+                                   '    r = d >> c\n'
+                                   '    cf = lshr(d, c - 1) & 1\n'
+                                   '    if c == 1\n'
+                                   '        of = 0\n'
+                                   '    else\n'
+                                   '        of = undefined\n'
+                                   '    end\n'
+                                   '    af = undefined\n'
+                                   '    sf = lshr(r, 63) & 1\n'
+                                   '    zf = r == 0\n'
+                                   '    pf = (cpop(r & 255) & 1) == 0\n'
+                                   '    d = r\n'
+                                   'end',
+                          'props': ['@property sar_variable',
+                                    '@given rdi, rcx',
+                                    '@when sar rdi, cl',
+                                    '@ensure rdi == asr(old(rdi), (old(rcx) & 63))',
+                                    '@ensure rcx == old(rcx)'],
+                          'says': []},
+ ('sar', 'd:reg, n'): {'cost': '@cost 1',
+                       'means': 'c = n & 63\n'
+                                'if c != 0\n'
+                                '    r = d >> c\n'
+                                '    cf = lshr(d, c - 1) & 1\n'
+                                '    if c == 1\n'
+                                '        of = 0\n'
+                                '    else\n'
+                                '        of = undefined\n'
+                                '    end\n'
+                                '    af = undefined\n'
+                                '    sf = lshr(r, 63) & 1\n'
+                                '    zf = r == 0\n'
+                                '    pf = (cpop(r & 255) & 1) == 0\n'
+                                '    d = r\n'
+                                'end',
+                       'props': ['@property sar_fixed',
+                                 '@given rdi',
+                                 '@when sar rdi, 63',
+                                 '@ensure rdi == asr(old(rdi), 63)'],
+                       'says': []},
  ('seta', 'd:reg8'): {'cost': '@cost 1',
                       'means': '\nif (cf | zf) == 0\n    d = 1\nelse\n    d = 0\nend',
                       'props': ['@property seta_byte',
@@ -2003,7 +2352,8 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                  '@given rdi, rsi',
                                  '@when cmp rdi, rsi',
                                  '@when setae dil',
-                                 '@ensure rdi == (old(rdi) & -256) | (1 - sltu(old(rdi), old(rsi)))',
+                                 '@ensure rdi == (old(rdi) & -256) | (1 - sltu(old(rdi), '
+                                 'old(rsi)))',
                                  '@ensure rsi == old(rsi)'],
                        'says': []},
  ('setb', 'd:reg8'): {'cost': '@cost 1',
@@ -2021,7 +2371,8 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                  '@given rdi, rsi',
                                  '@when cmp rdi, rsi',
                                  '@when setbe dil',
-                                 '@ensure rdi == (old(rdi) & -256) | (1 - sltu(old(rsi), old(rdi)))',
+                                 '@ensure rdi == (old(rdi) & -256) | (1 - sltu(old(rsi), '
+                                 'old(rdi)))',
                                  '@ensure rsi == old(rsi)'],
                        'says': []},
  ('sete', 'd:reg8'): {'cost': '@cost 1',
@@ -2030,8 +2381,8 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                 '@given rdi, rsi',
                                 '@when cmp rdi, rsi',
                                 '@when sete dil',
-                                '@ensure rdi == (old(rdi) & -256) | (1 - sltu(old(rdi), old(rsi)) - sltu(old(rsi), '
-                                'old(rdi)))',
+                                '@ensure rdi == (old(rdi) & -256) | (1 - sltu(old(rdi), old(rsi)) '
+                                '- sltu(old(rsi), old(rdi)))',
                                 '@ensure rsi == old(rsi)'],
                       'says': []},
  ('setg', 'd:reg8'): {'cost': '@cost 1',
@@ -2076,8 +2427,8 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                  '@given rdi, rsi',
                                  '@when cmp rdi, rsi',
                                  '@when setne dil',
-                                 '@ensure rdi == (old(rdi) & -256) | (1 - (1 - sltu(old(rdi), old(rsi)) - '
-                                 'sltu(old(rsi), old(rdi))))',
+                                 '@ensure rdi == (old(rdi) & -256) | (1 - (1 - sltu(old(rdi), '
+                                 'old(rsi)) - sltu(old(rsi), old(rdi))))',
                                  '@ensure rsi == old(rsi)'],
                        'says': []},
  ('sfence', ''): {'cost': '@cost 2',
@@ -2088,6 +2439,92 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                             '@when sfence',
                             '@ensure rax == old(rax)'],
                   'says': []},
+ ('shl', 'd:reg, "cl"'): {'cost': '@cost 1',
+                          'means': 'c = rcx & 63\n'
+                                   'if c != 0\n'
+                                   '    r = d << c\n'
+                                   '    cf = lshr(d, 64 - c) & 1\n'
+                                   '    if c == 1\n'
+                                   '        of = lshr(r, 63) ^ cf\n'
+                                   '    else\n'
+                                   '        of = undefined\n'
+                                   '    end\n'
+                                   '    af = undefined\n'
+                                   '    sf = lshr(r, 63) & 1\n'
+                                   '    zf = r == 0\n'
+                                   '    pf = (cpop(r & 255) & 1) == 0\n'
+                                   '    d = r\n'
+                                   'end',
+                          'props': ['@property shl_variable',
+                                    '@given rdi, rcx',
+                                    '@when shl rdi, cl',
+                                    '@ensure rdi == old(rdi) << (old(rcx) & 63)',
+                                    '@ensure rcx == old(rcx)'],
+                          'says': []},
+ ('shl', 'd:reg, n'): {'cost': '@cost 1',
+                       'means': 'c = n & 63\n'
+                                'if c != 0\n'
+                                '    r = d << c\n'
+                                '    cf = lshr(d, 64 - c) & 1\n'
+                                '    if c == 1\n'
+                                '        of = lshr(r, 63) ^ cf\n'
+                                '    else\n'
+                                '        of = undefined\n'
+                                '    end\n'
+                                '    af = undefined\n'
+                                '    sf = lshr(r, 63) & 1\n'
+                                '    zf = r == 0\n'
+                                '    pf = (cpop(r & 255) & 1) == 0\n'
+                                '    d = r\n'
+                                'end',
+                       'props': ['@property shl_fixed',
+                                 '@given rdi',
+                                 '@when shl rdi, 63',
+                                 '@ensure rdi == old(rdi) << 63'],
+                       'says': []},
+ ('shr', 'd:reg, "cl"'): {'cost': '@cost 1',
+                          'means': 'c = rcx & 63\n'
+                                   'if c != 0\n'
+                                   '    r = lshr(d, c)\n'
+                                   '    cf = lshr(d, c - 1) & 1\n'
+                                   '    if c == 1\n'
+                                   '        of = lshr(d, 63)\n'
+                                   '    else\n'
+                                   '        of = undefined\n'
+                                   '    end\n'
+                                   '    af = undefined\n'
+                                   '    sf = lshr(r, 63) & 1\n'
+                                   '    zf = r == 0\n'
+                                   '    pf = (cpop(r & 255) & 1) == 0\n'
+                                   '    d = r\n'
+                                   'end',
+                          'props': ['@property shr_variable',
+                                    '@given rdi, rcx',
+                                    '@when shr rdi, cl',
+                                    '@ensure rdi == old(rdi) >> (old(rcx) & 63)',
+                                    '@ensure rcx == old(rcx)'],
+                          'says': []},
+ ('shr', 'd:reg, n'): {'cost': '@cost 1',
+                       'means': 'c = n & 63\n'
+                                'if c != 0\n'
+                                '    r = lshr(d, c)\n'
+                                '    cf = lshr(d, c - 1) & 1\n'
+                                '    if c == 1\n'
+                                '        of = lshr(d, 63)\n'
+                                '    else\n'
+                                '        of = undefined\n'
+                                '    end\n'
+                                '    af = undefined\n'
+                                '    sf = lshr(r, 63) & 1\n'
+                                '    zf = r == 0\n'
+                                '    pf = (cpop(r & 255) & 1) == 0\n'
+                                '    d = r\n'
+                                'end',
+                       'props': ['@property shr_fixed',
+                                 '@given rdi',
+                                 '@when shr rdi, 63',
+                                 '@ensure rdi == old(rdi) >> 63'],
+                       'says': []},
  ('sqrtsd', 'd:xmm, s:xmm'): {'cost': '@cost 15',
                               'means': '\n'
                                        'rm = (0x1320 >> (((mxcsr >> 13) & 3) << 2)) & 15\n'
@@ -2100,8 +2537,9 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                        '    end\n'
                                        'end\n'
                                        'e = fexc(fsqrt(64, s, rm))\n'
-                                       'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) '
-                                       '<< 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)\n'
+                                       'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) '
+                                       '| ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e '
+                                       '& 1) << 5)\n'
                                        'd = r',
                               'props': ['@property extra_sqrtsd concrete-x64',
                                         '@given rax, rcx',
@@ -2125,8 +2563,9 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                        '    end\n'
                                        'end\n'
                                        'e = fexc(fsqrt(32, b, rm))\n'
-                                       'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) '
-                                       '<< 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)\n'
+                                       'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) '
+                                       '| ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e '
+                                       '& 1) << 5)\n'
                                        'd = (d & 0xFFFFFFFF00000000) | (r & 0xFFFFFFFF)',
                               'props': ['@property extra_sqrtss concrete-x64',
                                         '@given rax, rcx',
@@ -2134,8 +2573,8 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                         '@when movq xmm2, rcx',
                                         '@when sqrtss xmm1, xmm1',
                                         '@when movq rax, xmm1',
-                                        '@ensure fp_canon(32, rax) == fp_sqrt(32, 0, old(rax)) | (old(rax) & '
-                                        '0xffffffff00000000)'],
+                                        '@ensure fp_canon(32, rax) == fp_sqrt(32, 0, old(rax)) | '
+                                        '(old(rax) & 0xffffffff00000000)'],
                               'says': []},
  ('subpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                              'means': '\n'
@@ -2155,8 +2594,9 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                       '    end\n'
                                       'end\n'
                                       'e = fexc(fsub(64, d, s, rm))\n'
-                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) '
-                                      '<< 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)\n'
+                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) '
+                                      '| ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & '
+                                      '1) << 5)\n'
                                       'if fisnan(64, ah) | fisnan(64, bh)\n'
                                       '    if fisnan(64, ah)\n'
                                       '        rh = ah | 0x8000000000000\n'
@@ -2170,8 +2610,9 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                       '    end\n'
                                       'end\n'
                                       'eh = fexc(fsub(64, ah, bh, rm))\n'
-                                      'mxcsr = mxcsr | (lshr(eh, 4) & 1) | ((lshr(eh, 3) & 1) << 2) | ((lshr(eh, 2) & '
-                                      '1) << 3) | ((lshr(eh, 1) & 1) << 4) | ((eh & 1) << 5)\n'
+                                      'mxcsr = mxcsr | (lshr(eh, 4) & 1) | ((lshr(eh, 3) & 1) << '
+                                      '2) | ((lshr(eh, 2) & 1) << 3) | ((lshr(eh, 1) & 1) << 4) | '
+                                      '((eh & 1) << 5)\n'
                                       'd = r\n'
                                       'xmmh[idx(d)] = rh',
                              'props': ['@property extra_subpd concrete-x64',
@@ -2185,8 +2626,10 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                        '@when subpd xmm1, xmm2',
                                        '@when movq rax, xmm1',
                                        '@when movhps [rdx], xmm1',
-                                       '@ensure fp_canon(64, mem1) == fp_sub(64, 0, old(mem1), old(mem2))',
-                                       '@ensure fp_canon(64, rax) == fp_sub(64, 0, old(rax), old(rcx))'],
+                                       '@ensure fp_canon(64, mem1) == fp_sub(64, 0, old(mem1), '
+                                       'old(mem2))',
+                                       '@ensure fp_canon(64, rax) == fp_sub(64, 0, old(rax), '
+                                       'old(rcx))'],
                              'says': []},
  ('subsd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                              'means': '\n'
@@ -2204,8 +2647,9 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                       '    end\n'
                                       'end\n'
                                       'e = fexc(fsub(64, d, s, rm))\n'
-                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) '
-                                      '<< 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)\n'
+                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) '
+                                      '| ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & '
+                                      '1) << 5)\n'
                                       'd = r',
                              'props': ['@property extra_subsd concrete-x64',
                                        '@given rax, rcx',
@@ -2213,7 +2657,8 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                        '@when movq xmm2, rcx',
                                        '@when subsd xmm1, xmm2',
                                        '@when movq rax, xmm1',
-                                       '@ensure fp_canon(64, rax) == fp_sub(64, 0, old(rax), old(rcx))'],
+                                       '@ensure fp_canon(64, rax) == fp_sub(64, 0, old(rax), '
+                                       'old(rcx))'],
                              'says': []},
  ('subss', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                              'means': '\n'
@@ -2233,8 +2678,9 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                       '    end\n'
                                       'end\n'
                                       'e = fexc(fsub(32, a, b, rm))\n'
-                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & 1) '
-                                      '<< 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)\n'
+                                      'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) '
+                                      '| ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & '
+                                      '1) << 5)\n'
                                       'd = (d & 0xFFFFFFFF00000000) | (r & 0xFFFFFFFF)',
                              'props': ['@property extra_subss concrete-x64',
                                        '@given rax, rcx',
@@ -2242,8 +2688,8 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                        '@when movq xmm2, rcx',
                                        '@when subss xmm1, xmm2',
                                        '@when movq rax, xmm1',
-                                       '@ensure fp_canon(32, rax) == fp_sub(32, 0, old(rax), old(rcx)) | (old(rax) & '
-                                       '0xffffffff00000000)'],
+                                       '@ensure fp_canon(32, rax) == fp_sub(32, 0, old(rax), '
+                                       'old(rcx)) | (old(rax) & 0xffffffff00000000)'],
                              'says': []},
  ('syscall', ''): {'cost': None,
                    'means': 'trap "syscall"',
@@ -2252,6 +2698,36 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                              '@ensure size == 2',
                              '@ensure little == 0x050f'],
                    'says': []},
+ ('test', 'd:reg, s:reg'): {'cost': '@cost 1',
+                            'means': 'r = d & s\n'
+                                     'cf = 0\n'
+                                     'of = 0\n'
+                                     'af = undefined\n'
+                                     'sf = lshr(r, 63) & 1\n'
+                                     'zf = r == 0\n'
+                                     'pf = (cpop(r & 255) & 1) == 0',
+                            'props': ['@property extra_test_64_reg',
+                                      '@given rax, rcx, rdx',
+                                      '@when test rax, rcx',
+                                      '@when sete dl',
+                                      '@ensure rdx == (old(rdx) & -256) | (select((old(rax) & '
+                                      'old(rcx)) & 0xffffffffffffffff, 0, 1))'],
+                            'says': []},
+ ('test', 'd:reg, v'): {'cost': '@cost 1',
+                        'means': 'r = d & v\n'
+                                 'cf = 0\n'
+                                 'of = 0\n'
+                                 'af = undefined\n'
+                                 'sf = lshr(r, 63) & 1\n'
+                                 'zf = r == 0\n'
+                                 'pf = (cpop(r & 255) & 1) == 0',
+                        'props': ['@property extra_test_64_imm',
+                                  '@given rax, rcx, rdx',
+                                  '@when test rax, 127',
+                                  '@when sete dl',
+                                  '@ensure rdx == (old(rdx) & -256) | (select((old(rax) & 127) & '
+                                  '0xffffffffffffffff, 0, 1))'],
+                        'says': []},
  ('ucomisd', 'd:xmm, s:xmm'): {'cost': '@cost 2',
                                'means': '\n'
                                         'a = d\n'
@@ -2269,15 +2745,17 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                         'sf = 0\n'
                                         'af = 0\n'
                                         'e = fexc(feq(64, a, b))\n'
-                                        'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & '
-                                        '1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)',
+                                        'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << '
+                                        '2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | '
+                                        '((e & 1) << 5)',
                                'props': ['@property extra_ucomisd concrete-x64',
                                          '@given rax, rcx, rdx',
                                          '@when movq xmm1, rax',
                                          '@when movq xmm2, rcx',
                                          '@when ucomisd xmm1, xmm2',
                                          '@when setp dl',
-                                         '@ensure rdx == (old(rdx) & -256) | fp_unordered(64, 0, old(rax), old(rcx))'],
+                                         '@ensure rdx == (old(rdx) & -256) | fp_unordered(64, 0, '
+                                         'old(rax), old(rcx))'],
                                'says': []},
  ('ucomiss', 'd:xmm, s:xmm'): {'cost': '@cost 2',
                                'means': '\n'
@@ -2296,20 +2774,45 @@ X64_CORE_META = {('addpd', 'd:xmm, s:xmm'): {'cost': '@cost 4',
                                         'sf = 0\n'
                                         'af = 0\n'
                                         'e = fexc(feq(32, a, b))\n'
-                                        'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << 2) | ((lshr(e, 2) & '
-                                        '1) << 3) | ((lshr(e, 1) & 1) << 4) | ((e & 1) << 5)',
+                                        'mxcsr = mxcsr | (lshr(e, 4) & 1) | ((lshr(e, 3) & 1) << '
+                                        '2) | ((lshr(e, 2) & 1) << 3) | ((lshr(e, 1) & 1) << 4) | '
+                                        '((e & 1) << 5)',
                                'props': ['@property extra_ucomiss concrete-x64',
                                          '@given rax, rcx, rdx',
                                          '@when movq xmm1, rax',
                                          '@when movq xmm2, rcx',
                                          '@when ucomiss xmm1, xmm2',
                                          '@when setp dl',
-                                         '@ensure rdx == (old(rdx) & -256) | fp_unordered(32, 0, old(rax), old(rcx))'],
+                                         '@ensure rdx == (old(rdx) & -256) | fp_unordered(32, 0, '
+                                         'old(rax), old(rcx))'],
                                'says': []},
  ('ud2', ''): {'cost': None,
                'means': 'trap "illegal"',
-               'props': ['@property control_ud2', '@given rax', '@encoding 0f0b', '@when ud2', '@trap illegal'],
+               'props': ['@property control_ud2',
+                         '@given rax',
+                         '@encoding 0f0b',
+                         '@when ud2',
+                         '@trap illegal'],
                'says': []},
+ ('xchg', '[b:reg + o], s:reg'): {'cost': '@cost 10 uops=8',
+                                  'means': 'a = b + o\nt = load(8, a)\nstore(8, a, s)\ns = t',
+                                  'props': ['@property locked_xchg',
+                                            '@given rax, rcx',
+                                            '@memory rdx 8',
+                                            '@when xchg [rdx + 8], rax',
+                                            '@ensure mem1 == old(rax)',
+                                            '@ensure rax == old(mem1)',
+                                            '@ensure rcx == old(rcx)'],
+                                  'says': ['@says "atomic exchange with memory (LOCK is implicit '
+                                           'for XCHG with memory operand)"']},
+ ('xchg', 'd:reg, s:reg'): {'cost': '@cost 2 uops=3',
+                            'means': 't = d\nd = s\ns = t',
+                            'props': ['@property exchange',
+                                      '@given rdi, rsi',
+                                      '@when xchg rdi, rsi',
+                                      '@ensure rdi == old(rsi)',
+                                      '@ensure rsi == old(rdi)'],
+                            'says': []},
  ('xorpd', 'd:xmm, s:xmm'): {'cost': '@cost 1',
                              'means': '\nd = d ^ s\nxmmh[idx(d)] = xmmh[idx(d)] ^ xmmh[idx(s)]',
                              'props': ['@property xorpd_bits',
