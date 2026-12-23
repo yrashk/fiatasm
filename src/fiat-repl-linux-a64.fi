@@ -6,6 +6,7 @@
 
 ghost repl_build[0] = 1
 include "../lib/lira-a64.fi"
+include "repl-lea-a64.fi"
 include "../lib/std.fi"
 include "../lib/elf.fi"
 include "repl-state.fi"
