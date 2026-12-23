@@ -170,7 +170,7 @@ end
     assert "rule example.one d:reg => set d, 1" in output
     assert "rule example.two d:reg\n    set d, 2\nend" in output
     assert output.index("example.two") < output.index("example.one")
-    assert ("<fiat>/x64.fi:" if IS_X64 else "<fiat>/a64.fi:") in output and "rule nop =>" in output
+    assert ("<fiat>/gen/x64-ext.fi:" if IS_X64 else "<fiat>/gen/a64-ext.fi:") in output and "rule nop =>" in output
     assert "struct name\n    body...\n    struct.end" in output
     assert "No matching rules." in output
 

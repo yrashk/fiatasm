@@ -5776,16 +5776,10 @@ def generate_x64(cache_dir, online=False):
                         rg_m = next((re.match(r'^REG\[0b([01]{3})\]$', t) for t in toks if t.startswith('REG[0b')), None)
                         if rg_m:
                             reg_ext = int(rg_m.group(1), 2)
-                            if mnem in ('shl', 'shr', 'sar'):
-                                _emit_x64_core(mnem, 'd:reg, n', ext, [
-                                    'x.require_imm n',
-                                    f'emit 1, 0x48|(d>>3), 0xC1, 0x{0xC0 | (reg_ext << 3):02X}|(d&7), n',
-                                ], f'{mnem} rax, 3', f'{mnem} rax, 3')
-                            else:
-                                _emit_x64_core(mnem, 'd:reg, n', ext, [
-                                    'x.require_imm n',
-                                    f'x.leg.i8 0, 1, 0, 0xC1, {reg_ext}, d, n',
-                                ], f'{mnem} rax, 3', f'{mnem} rax, 3')
+                            _emit_x64_core(mnem, 'd:reg, n', ext, [
+                                'x.require_imm n',
+                                f'emit 1, 0x48|(d>>3), 0xC1, 0x{0xC0 | (reg_ext << 3):02X}|(d&7), n',
+                            ], f'{mnem} rax, 3', f'{mnem} rax, 3')
                         continue
                     if (mnem, 'd:reg, "cl"') in x64_core_meta and 'MOD=3' in toks and 'RM[nnn]' in toks and hexes == [0xD3] and 'XED_REG_CL' in ops_str:
                         rg_m = next((re.match(r'^REG\[0b([01]{3})\]$', t) for t in toks if t.startswith('REG[0b')), None)

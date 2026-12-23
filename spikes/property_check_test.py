@@ -170,7 +170,7 @@ def check_operand_mutations(directory):
     tests = list(cases(LIB, 144))
     assert {t.isa for t in tests} == {'x64', 'a64', 'rv64', 'ebpf', 'wasm', 'air', 'spirv', 'tileir'}
     for filename, prefix, old, new in [
-        ('x64.fi', 'shl ', 'rule shl d:reg, n\n    x.require_imm n', 'rule shl d:reg, n'),
+        ('gen/x64-ext.fi', 'shl ', 'rule shl d:reg, n\n    x.require_imm n', 'rule shl d:reg, n'),
         ('gen/wasm-ext.fi', 'v128.load8_lane 0, 0, ', '    assert lane < 16', '    assert lane <= 16'),
     ]:
         test = next(t for t in tests if t.good.startswith(prefix) and '-1' not in t.bad)

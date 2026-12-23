@@ -335,7 +335,7 @@ query means div@538325ea
 ---
 fiat-query 1
 means div@538325ea
-means div@538325ea lib/rv64.fi:542
+means div@538325ea lib/gen/rv64-ext.fi:903
   if (== b 0)
     set d (neg 1)
   else
@@ -352,7 +352,7 @@ query means beq@e2b5fb6e
 ---
 fiat-query 1
 means beq@e2b5fb6e
-means beq@e2b5fb6e lib/rv64.fi:923
+means beq@e2b5fb6e lib/gen/rv64-ext.fi:125
   if (== a b)
     pc t
   end
@@ -371,7 +371,7 @@ query means ldaddal@48d50485
 ---
 fiat-query 1
 means ldaddal@48d50485
-means ldaddal@48d50485 lib/a64.fi:2125
+means ldaddal@48d50485 lib/gen/a64-ext.fi:2549
   set a b
   if (== (idx b) 31)
     set a sp
@@ -389,7 +389,7 @@ query means movsd@c2fe7aff
 ---
 fiat-query 1
 means movsd@c2fe7aff
-means movsd@c2fe7aff lib/x64.fi:2352
+means movsd@c2fe7aff lib/gen/x64-ext.fi:9051
   set d (load 8 (+ b o))
   set (index xmmh (idx d)) 0
 
@@ -444,7 +444,7 @@ fiat-query 1
 notes @clobbers
 rule x.imm@f061c66d lib/x64.fi:226
   note @clobbers r11
-rule div@a06e404e lib/x64.fi:1468
+rule div@b65017e8 lib/gen/x64-ext.fi:8483
   note @clobbers rax , rdx
 
 === encode-x64-word-read
