@@ -6142,7 +6142,9 @@ def generate_wasm(cache_dir, online=False):
         )
     }
 
+    wasm_core_meta = isa_core_meta.WASM_CORE_META
     buckets = {
+        'control': [],
         'i32-i64': [],
         'f32-f64': [],
         'memory': [],
@@ -6155,13 +6157,58 @@ def generate_wasm(cache_dir, online=False):
     def add_rule(bkey, mnem, from_str, rule_lines):
         if mnem in existing or mnem in mnem_set:
             return
-        buckets[bkey].append(f'@from "{from_str}"')
-        buckets[bkey].extend(wasm_property(rule_lines[0]))
+        sig = rule_lines[0][5:].split('=>')[0].strip()
+        pat = re.sub(r'\s+', ' ', sig[len(mnem):].strip())
+        meta = wasm_core_meta.get((mnem, pat))
+        if meta is not None:
+            buckets[bkey].extend(meta['says'])
+            buckets[bkey].append(f'@from "{from_str}"')
+            buckets[bkey].extend(meta['props'])
+        else:
+            buckets[bkey].append(f'@from "{from_str}"')
+            buckets[bkey].extend(wasm_property(rule_lines[0]))
         if rule_lines[0].startswith(f'rule {mnem} a, o'):
             rule_lines.insert(1, f'    w.memarg a, o, {wasm_alignment(mnem)}')
         buckets[bkey].extend(rule_lines)
         mnem_set.add(mnem)
         test_cases.append((mnem, mnem, bkey))
+
+    # 0. Core control, parametric, variable & memory.size/grow opcodes from encode.ml
+    core_zero_ops = [
+        ('unreachable', r'\|\s*Unreachable\s*->\s*op 0x([0-9a-f]+)', '§5.4.1 Control Instructions'),
+        ('nop', r'\|\s*Nop\s*->\s*op 0x([0-9a-f]+)', '§5.4.1 Control Instructions'),
+        ('drop', r'\|\s*Drop\s*->\s*op 0x([0-9a-f]+)', '§5.4.3 Parametric Instructions'),
+        ('select', r'\|\s*Select None\s*->\s*op 0x([0-9a-f]+)', '§5.4.3 Parametric Instructions'),
+    ]
+    for mnem, rx, sec in core_zero_ops:
+        op = _find_encode_hex(enc, rx)
+        add_rule('control', mnem, f'WebAssembly Core Spec 2.0, {sec} ({mnem}: 0x{op:02X})',
+                 [f'rule {mnem} => emit 1, 0x{op:02X}'])
+    for mnem, rx in (('block', r'\|\s*Block \(bt, es\)\s*->\s*op 0x([0-9a-f]+)'),
+                     ('loop', r'\|\s*Loop \(bt, es\)\s*->\s*op 0x([0-9a-f]+)')):
+        op = _find_encode_hex(enc, rx)
+        add_rule('control', mnem, f'WebAssembly Core Spec 2.0, §5.4.1 Control Instructions ({mnem}: 0x{op:02X})',
+                 [f'rule {mnem} t => emit 1, 0x{op:02X}, t'])
+    for mnem, rx, sec in [
+        ('br', r'\|\s*Br x\s*->\s*op 0x([0-9a-f]+)', '§5.4.1 Control Instructions'),
+        ('br_if', r'\|\s*BrIf x\s*->\s*op 0x([0-9a-f]+)', '§5.4.1 Control Instructions'),
+        ('local.get', r'\|\s*LocalGet x\s*->\s*op 0x([0-9a-f]+)', '§5.4.4 Variable Instructions'),
+        ('local.set', r'\|\s*LocalSet x\s*->\s*op 0x([0-9a-f]+)', '§5.4.4 Variable Instructions'),
+        ('local.tee', r'\|\s*LocalTee x\s*->\s*op 0x([0-9a-f]+)', '§5.4.4 Variable Instructions'),
+        ('global.get', r'\|\s*GlobalGet x\s*->\s*op 0x([0-9a-f]+)', '§5.4.4 Variable Instructions'),
+        ('global.set', r'\|\s*GlobalSet x\s*->\s*op 0x([0-9a-f]+)', '§5.4.4 Variable Instructions'),
+    ]:
+        op = _find_encode_hex(enc, rx)
+        add_rule('control', mnem, f'WebAssembly Core Spec 2.0, {sec} ({mnem}: 0x{op:02X})',
+                 [f'rule {mnem} n', f'    emit 1, 0x{op:02X}', '    uleb n', 'end'])
+    op_ci = _find_encode_hex(enc, r'\|\s*CallIndirect \(x, y\)\s*->\s*op 0x([0-9a-f]+)')
+    add_rule('control', 'call_indirect', f'WebAssembly Core Spec 2.0, §5.4.1 Control Instructions (call_indirect: 0x{op_ci:02X})',
+             ['rule call_indirect ty, tbl', f'    emit 1, 0x{op_ci:02X}', '    uleb ty', '    uleb tbl', 'end'])
+    for mnem, rx in (('memory.size', r'\|\s*MemorySize x\s*->\s*op 0x([0-9a-f]+)'),
+                     ('memory.grow', r'\|\s*MemoryGrow x\s*->\s*op 0x([0-9a-f]+)')):
+        op = _find_encode_hex(enc, rx)
+        add_rule('memory', mnem, f'WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions ({mnem}: 0x{op:02X})',
+                 [f'rule {mnem} => emit 1, 0x{op:02X}, 0x00'])
 
     # 1. All zero-immediate opcodes joined via lexer.mll -> mnemonics.ml -> encode.ml
     for mnem, fn in sorted(mnem_to_fn.items()):
@@ -6203,10 +6250,16 @@ def generate_wasm(cache_dir, online=False):
         byte_list = ', '.join(f'0x{b:02X}' for b in bs)
         add_rule(bkey, mnem, f'WebAssembly Core Spec 2.0, {sec} ({mnem}: {tag})', [f'rule {mnem} => emit 1, {byte_list}'])
 
-    # 2. Floating-point and v128 constants (opcodes verified against encode.ml)
+    # 2. Integer, floating-point, and v128 constants (opcodes verified against encode.ml)
+    op_i32c = _find_encode_hex(enc, r'\|\s*Const \{it = I32 c; _\}\s*->\s*op 0x([0-9a-f]+)')
+    op_i64c = _find_encode_hex(enc, r'\|\s*Const \{it = I64 c; _\}\s*->\s*op 0x([0-9a-f]+)')
     op_f32c = _find_encode_hex(enc, r'\|\s*Const \{it = F32 c; _\}\s*->\s*op 0x([0-9a-f]+)')
     op_f64c = _find_encode_hex(enc, r'\|\s*Const \{it = F64 c; _\}\s*->\s*op 0x([0-9a-f]+)')
     op_v128c = _find_encode_hex(enc, r'\|\s*VecConst \{it = V128 c; _\}\s*->\s*vecop 0x([0-9a-f]+)l')
+    add_rule('i32-i64', 'i32.const', f'WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.const: 0x{op_i32c:02X})',
+             ['rule i32.const n', f'    emit 1, 0x{op_i32c:02X}', '    sleb n', 'end'])
+    add_rule('i32-i64', 'i64.const', f'WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.const: 0x{op_i64c:02X})',
+             ['rule i64.const n', f'    emit 1, 0x{op_i64c:02X}', '    sleb64 n', 'end'])
     add_rule('f32-f64', 'f32.const', f'WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.const: 0x{op_f32c:02X})',
              ['rule f32.const bits', f'    emit 1, 0x{op_f32c:02X}', '    emit 4, bits', 'end'])
     add_rule('f32-f64', 'f64.const', f'WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.const: 0x{op_f64c:02X})',
@@ -6214,18 +6267,31 @@ def generate_wasm(cache_dir, online=False):
     add_rule('simd', 'v128.const', f'WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (v128.const: 0xFD 0x{op_v128c:02X})',
              ['rule v128.const lo, hi', f'    emit 1, 0xFD, 0x{op_v128c:02X}', '    emit 8, lo, hi', 'end'])
 
-    # 3. Remaining scalar memory loads & stores (align, offset) extracted from encode.ml
+    # 3. Scalar memory loads & stores (align, offset) extracted from encode.ml
     mem_specs = [
+        ('i32.load', r'Load \(x, \(\{ty = I32T; pack = None; _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
+        ('i64.load', r'Load \(x, \(\{ty = I64T; pack = None; _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
         ('f32.load', r'Load \(x, \(\{ty = F32T; pack = None; _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
         ('f64.load', r'Load \(x, \(\{ty = F64T; pack = None; _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
+        ('i32.load8_s', r'Load \(x, \(\{ty = I32T; pack = Some \(Pack8, S\); _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
+        ('i32.load8_u', r'Load \(x, \(\{ty = I32T; pack = Some \(Pack8, U\); _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
+        ('i32.load16_s', r'Load \(x, \(\{ty = I32T; pack = Some \(Pack16, S\); _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
+        ('i32.load16_u', r'Load \(x, \(\{ty = I32T; pack = Some \(Pack16, U\); _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
         ('i64.load8_s', r'Load \(x, \(\{ty = I64T; pack = Some \(Pack8, S\); _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
+        ('i64.load8_u', r'Load \(x, \(\{ty = I64T; pack = Some \(Pack8, U\); _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
         ('i64.load16_s', r'Load \(x, \(\{ty = I64T; pack = Some \(Pack16, S\); _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
         ('i64.load16_u', r'Load \(x, \(\{ty = I64T; pack = Some \(Pack16, U\); _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
         ('i64.load32_s', r'Load \(x, \(\{ty = I64T; pack = Some \(Pack32, S\); _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
+        ('i64.load32_u', r'Load \(x, \(\{ty = I64T; pack = Some \(Pack32, U\); _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
+        ('i32.store', r'Store \(x, \(\{ty = I32T; pack = None; _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
+        ('i64.store', r'Store \(x, \(\{ty = I64T; pack = None; _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
         ('f32.store', r'Store \(x, \(\{ty = F32T; pack = None; _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
         ('f64.store', r'Store \(x, \(\{ty = F64T; pack = None; _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
+        ('i32.store8', r'Store \(x, \(\{ty = I32T; pack = Some Pack8; _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
         ('i32.store16', r'Store \(x, \(\{ty = I32T; pack = Some Pack16; _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
+        ('i64.store8', r'Store \(x, \(\{ty = I64T; pack = Some Pack8; _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
         ('i64.store16', r'Store \(x, \(\{ty = I64T; pack = Some Pack16; _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
+        ('i64.store32', r'Store \(x, \(\{ty = I64T; pack = Some Pack32; _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
     ]
     for mnem, rx in mem_specs:
         op = _find_encode_hex(enc, rx)
@@ -6377,7 +6443,8 @@ def generate_wasm(cache_dir, online=False):
         '',
     ]
     for key, title in (
-        ('i32-i64', 'Remaining i32 / i64 Sign-Extension, Truncation & Reinterpret'),
+        ('control', 'Control, Parametric & Variable Instructions'),
+        ('i32-i64', 'i32 / i64 Constants, Arithmetic, Comparisons, Sign-Extension & Truncation'),
         ('f32-f64', 'f32 / f64 Floating-Point Constants, Arithmetic, Comparisons & Conversions'),
         ('memory', 'Memory, Bulk Memory & SIMD v128 Load/Store Instructions'),
         ('ref-table', 'Reference & Table Instructions'),

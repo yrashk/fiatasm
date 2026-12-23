@@ -382,14 +382,20 @@ def wasm(op):
 
 
 def vm_properties(text, target):
+    import isa_core_meta
+    core_meta = getattr(isa_core_meta, f'{target.upper()}_CORE_META', {})
     out = []
     for line in text.splitlines(keepends=True):
         if line.startswith('rule '):
-            if target == 'spirv':
-                props = spirv(line.split()[1])
-            else:
-                props = wasm(line.split()[1]) if target == 'wasm' else ebpf(line)
-            out.extend(p+'\n' for p in props)
+            sig = line[5:].split('=>')[0].strip()
+            parts = sig.split(None, 1)
+            key = (parts[0], re.sub(r'\s+', ' ', parts[1].strip()) if len(parts) > 1 else '')
+            if key not in core_meta:
+                if target == 'spirv':
+                    props = spirv(line.split()[1])
+                else:
+                    props = wasm(line.split()[1]) if target == 'wasm' else ebpf(line)
+                out.extend(p+'\n' for p in props)
         out.append(line)
     return ''.join(out)
 

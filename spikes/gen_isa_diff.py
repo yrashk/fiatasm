@@ -620,10 +620,13 @@ def verify_wasm():
         elif pat == 'lane':
             stmts.append(f'{head} 0')
         elif pat == 't':
-            stmts.append(f'{head} funcref')
-        elif pat in ('x', 'mem', 'data', 'elem', 'tbl'):
+            if head in ('block', 'loop'):
+                stmts.append(f'{head} void\nfinish')
+            else:
+                stmts.append(f'{head} funcref')
+        elif pat in ('x', 'mem', 'data', 'elem', 'tbl', 'n'):
             stmts.append(f'{head} 0')
-        elif pat in ('data, mem', 'dst, src', 'elem, tbl'):
+        elif pat in ('data, mem', 'dst, src', 'elem, tbl', 'ty, tbl'):
             stmts.append(f'{head} 0, 0')
         elif head == 'i8x16.shuffle':
             stmts.append('i8x16.shuffle 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15')
@@ -674,6 +677,10 @@ def verify_wasm():
             'm0:',
             'emit 1, 1, 0x00, 1',
             'm1:',
+            'section 6, g1 - g0',
+            'g0:',
+            'emit 1, 1, 0x7F, 1, 0x41, 0, 0x0B',
+            'g1:',
             'section 9, e1 - e0',
             'e0:',
             'emit 1, 1, 0x01, 0x00, 1, 0',
@@ -687,7 +694,7 @@ def verify_wasm():
             'emit 1, 1',
             'uleb b1 - b0',
             'b0:',
-            'emit 1, 0',
+            'emit 1, 1, 1, 0x7F',
         ] + [s for st in stmts for s in ('unreachable', st)] + [
             'unreachable',
             'finish',
