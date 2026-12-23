@@ -313,12 +313,12 @@ def guide_and_spec_pages(repo: Path) -> list[Page]:
     topics = {
         'Language': {'types', 'flow', 'ssa', 'specialization', 'optimize', 'translate'},
         'Verification': {'meanings', 'simulator', 'simulate', 'encoders'},
-        'Engine': {'ports', 'model', 'query', 'codegen', 'ruledb'},
+        'Engine': {'ports', 'host-api', 'model', 'query', 'codegen', 'ruledb'},
     }
     paths = [
         ('Write portable assembly', 'guides', ['types', 'flow', 'ssa', 'specialization']),
         ('Trace an instruction', 'rules', ['meanings', 'query', 'simulator']),
-        ('Build an encoder', 'isa', ['model', 'ruledb', 'encoders']),
+        ('Build an encoder', 'isa', ['model', 'ruledb', 'encoders', 'host-api']),
     ]
     guides = {g['slug']: g for g in cfg['guide']}
     tracks = []

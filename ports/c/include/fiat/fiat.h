@@ -77,6 +77,9 @@ typedef struct fp_program fp_program;
 /* Load and parse path and its overlays (source `with` files first) without running it, then link
  * the overlays, as parse_program. NULL on error, with the diagnostics in *diag (free it). */
 fp_program *fp_parse(const char *path, int nover, char **overs, fp_read_fn read, void *user, char **diag);
+/* Parse Fiat source src[0..len) under virtual filename name and append its top-level nodes
+ * to p (from fp_parse or fp_build). Returns 1 on success, 0 on error with *diag set (free it). */
+int fp_append_source(fp_program *p, const char *name, const char *src, int64_t len, char **diag);
 /* The canonical model of a parsed or built program (docs/MODEL.md). */
 fp_result fp_render(fp_program *p);
 /* Link overlays if not yet linked, settle and give the image, as fiat0 IN OUT ARG... would.

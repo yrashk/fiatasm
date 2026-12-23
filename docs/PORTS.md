@@ -4,8 +4,11 @@ Fiat's rule database is meant to be used from compilers, optimizers, verifiers a
 
 This guide has two parts: **using a port** and **building or changing a port**.
 
-- `docs/MODEL.md` – the canonical model dump and rule identity.
-- `docs/CODEGEN.md` – generating host code from `.fi`.
+- [Assembling from C, C++, Rust, Python and TypeScript](HOST_API.md) – complete examples for engine APIs, generated models with `append_source`, and generated encoders with typed block and instruction builders.
+- [Canonical model dump](MODEL.md) and location-free rule identity.
+- [Queries](QUERY.md) – rule chains, single-statement encoding, and lookups.
+- [Generated code from `.fi`](CODEGEN.md) – pre-parsed host models (`--emit-code`).
+- [Rule database](RULEDB.md) and [generated encoders](ENCODERS.md) (`--rule-db`, `--emit-encoder`).
 - [Construct and inspect meaning programs](MEANING_API.md) in all five host languages.
 - [Whole-function meanings](FUNCTIONS.md) and the shared `--eval-meaning` command.
 
@@ -30,12 +33,14 @@ Each port depends only on its language's standard library.
 
 ## Command line
 
-Every port ships `ports/<lang>/fiat-<lang>` with `fiat0`'s contract plus model tools:
+Every port ships `ports/<lang>/fiat-<lang>` with `fiat0`'s contract plus model and generator tools:
 
     fiat-<lang> [--with RULES.fi]... IN.fi OUT [ARG...]      # assemble, like fiat0
     fiat-<lang> --dump-model [--with RULES.fi]... IN.fi OUT  # canonical model (docs/MODEL.md)
-    fiat-<lang> --emit-code [--with RULES.fi]... IN.fi GEN  # generated code (docs/CODEGEN.md)
+    fiat-<lang> --emit-code [--with RULES.fi]... IN.fi GEN   # generated model (docs/CODEGEN.md)
     fiat-<lang>-gen GEN OUT [ARG...]                         # build GEN's model and assemble
+    fiat-<lang> --rule-db LIB.fi DB                          # learn encoding forms (docs/RULEDB.md)
+    fiat-<lang> --emit-encoder DB OUT                        # standalone encoder (docs/ENCODERS.md)
     fiat-<lang> --query 'Q' [--with RULES.fi]... IN.fi OUT   # rule chains, encode, lookup, meanings (docs/QUERY.md)
     fiat-<lang> --meanings LIB[,LIB...]                      # simulate and export meanings (docs/SIMULATE.md)
 
@@ -48,17 +53,17 @@ import fiat
 image = fiat.assemble("prog.fi", args=[], overlays=["lib/opt-x64.fi"])
 ```
 
-The `read` argument, in every port, is the one function that `include`, `use`, `with` and `file()` read files through. Pass your own to serve virtual files, for example from memory, a database or an editor buffer.
+The `read` argument, in every port, is the one function that `include`, `use`, `with` and `file()` read files through. Pass your own to serve virtual files, for example from memory, a database or an editor buffer. For full examples in C, C++, Rust, Python and TypeScript, see [Assembling from C, C++, Rust, Python and TypeScript](HOST_API.md).
 
 ## Look at the model
 
 The parsed model is plain host data. Use these entry points:
 
-- Python: `fiat.engine.parse_program`; the module map by layer is in `fiat/__init__.py`.
-- C: `include/fiat/fiat.h` structs, `fp_parse` / `fp_run` / `fp_render`; the module map is in `src/fp_internal.h`.
-- C++: `fiat::parse_program`; `Node` is a `std::variant`, the canonical dump is `fiat/dump.hpp`.
-- Rust: `parse_program` (returns `Result`) and `World::{nodes, rules, shapes, syms}`, arenas indexed by typed ids; `Error` implements `std::error::Error`.
-- TypeScript: `parseProgram` returns an unlinked `Program {world, top, over}`; `linkProgram` and `runProgram` finish it.
+- Python: `fiat.engine.parse_program` / `append_source`; the module map by layer is in `fiat/__init__.py`.
+- C: `include/fiat/fiat.h` structs, `fp_parse` / `fp_build` / `fp_append_source` / `fp_run` / `fp_render`; the module map is in `src/fp_internal.h`.
+- C++: `fiat::parse_program` / `append_source`; `Node` is a `std::variant`, the canonical dump is `fiat/dump.hpp`.
+- Rust: `parse_program` / `append_source` (returns `Result`) and `World::{nodes, rules, shapes, syms}`, arenas indexed by typed ids; `Error` implements `std::error::Error`.
+- TypeScript: `parseProgram` returns an unlinked `Program {world, top, over}`; `appendSource`, `linkProgram` and `runProgram` extend and finish it.
 
 The model holds rules with patterns, arms and guards; shapes with lines, gaps, blocks and exclusions; meanings; `state` and `slice` declarations; ghosts; and `use` units.
 

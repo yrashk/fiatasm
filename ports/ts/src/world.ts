@@ -50,7 +50,7 @@ export type Reader = (path: string) => string | null;
 
 /** What all Worlds of one build share. */
 export class Session {
-  readonly read: Reader;
+  read: Reader;
   args: readonly string[] = [];
   srcOvers: string[] = [];      // `with "path"` overlays met while parsing the program
   loadingOverlay = false;

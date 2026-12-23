@@ -164,6 +164,12 @@ title = 'Encoders Generated from the Rule Database'
 summary = 'Plain encoders in each language, with no engine at run time; they carry rule conditions and say why they refuse.'
 
 [[guide]]
+slug = 'host-api'
+path = 'docs/HOST_API.md'
+title = 'Assembling from C, C++, Rust, Python and TypeScript'
+summary = 'Use each port API, generated models (--emit-code + append_source), and generated encoders (--emit-encoder) to build typed blocks and higher-level instructions.'
+
+[[guide]]
 slug = 'simulate'
 path = 'docs/SIMULATE.md'
 title = 'Simulating Meanings in a Port'

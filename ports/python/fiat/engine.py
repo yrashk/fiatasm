@@ -20,7 +20,7 @@ from .tokens import (BYTES, GRP, ID, INT, NUM, OP, POS, STR, UNK, UNKV, FiatDie,
 from .world import Ctx, World, read_file
 
 __all__ = [
-    'assemble', 'parse_program', 'link_program', 'run_program',
+    'assemble', 'parse_program', 'append_source', 'link_program', 'run_program',
     'World', 'Ctx', 'read_file', 'FiatDie', 'FiatErrors', 'Loader', 'Parser',
     'Tok', 'Sym', 'Pat', 'Arm', 'Rule', 'Meaning', 'Decl', 'Exclusion', 'ShapeLine', 'Shape', 'Node',
     'NUM', 'STR', 'ID', 'OP', 'POS', 'GRP', 'UNK', 'INT', 'BYTES', 'UNKV', 'STMT', 'IF', 'RULE', 'SHAPE',
@@ -59,6 +59,16 @@ def parse_program(path: str, args: Iterable[str] = (), overlays: Iterable[str] =
         parse_file(world, p, over)
     ctx.loading_overlay = 0
     return world, top, over, link_program(world, over)
+
+
+def append_source(world: World, top: list[Node], name: str, src: str) -> None:
+    """Parse Fiat source text under virtual filename name and append its nodes to top."""
+    prev = world.ctx.read
+    world.ctx.read = lambda p: src if p == name else prev(p)
+    try:
+        parse_file(world, name, top)
+    finally:
+        world.ctx.read = prev
 
 
 def link_program(world: World, over: list[Node]) -> Optional[Shape]:

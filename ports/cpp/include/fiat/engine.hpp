@@ -70,6 +70,37 @@ template <Reader R = decltype(&read_file)>
   return pr;
 }
 
+// Parse Fiat source text under virtual filename name and append its top-level nodes to pr
+// (from parse_program or built::program). Throws Diagnostics or Die.
+inline void append_source(Program &pr, const std::string &name, std::string_view src) {
+  World &w = *pr.w;
+  struct Restore {
+    std::shared_ptr<Context> ctx;
+    std::function<std::optional<std::string>(const std::string &)> prev;
+    ~Restore() { ctx->read = std::move(prev); }
+  } guard{w.ctx, std::move(w.ctx->read)};
+  std::string copy(src);
+  w.ctx->read = [&guard, &name, &copy](const std::string &p) -> std::optional<std::string> {
+    if (p == name) return copy;
+    return guard.prev(p);
+  };
+  std::vector<std::string> with;
+  auto use = [&ctx = w.ctx](const std::string &p, int d) { return build_unit(ctx, p, d); };
+  Loader ld(w, use);
+  ld.load(name, 0);
+  Parser(w, ld.lines, &with).parse(pr.top, 0, false);
+  if (!with.empty()) {
+    std::vector<NodeId> added;
+    for (const auto &p : with) {
+      Loader old(w, use);
+      old.load(p, 0);
+      Parser(w, old.lines, nullptr).parse(added, 0, false);
+    }
+    pr.over.insert(pr.over.end(), added.begin(), added.end());
+    pr.lastover = link_program(w, added);
+  }
+}
+
 // Assemble the file at path with extra arguments and overlay files. Returns the image.
 // Throws Diagnostics or Die. read serves file contents.
 template <Reader R = decltype(&read_file)>

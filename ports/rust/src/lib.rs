@@ -160,6 +160,32 @@ pub(crate) fn settle_program(w: &mut World, top: &[NodeId], lastover: Option<Sha
     Ok(std::mem::take(&mut w.out))
 }
 
+/// Parse Fiat source `src` under virtual filename `name` and append its top-level nodes to `top`
+/// (on a program from [`parse_program`], [`load_program`] or [`built::program`]).
+/// Any `include` or `use` resolves through `w`'s existing reader.
+pub fn append_source(w: &mut World, top: &mut Vec<NodeId>, name: &[u8], src: &[u8]) -> Result<()> {
+    let prev = std::mem::replace(&mut w.ctx.borrow_mut().read, Box::new(|_| None));
+    let prev_cell: Rc<RefCell<Option<Reader>>> = Rc::new(RefCell::new(Some(prev)));
+    let prev_use = prev_cell.clone();
+    let target = name.to_vec();
+    let body = src.to_vec();
+    w.ctx.borrow_mut().read = Box::new(move |p: &[u8]| {
+        if p == target.as_slice() {
+            Some(body.clone())
+        } else {
+            prev_use.borrow().as_ref().and_then(|r| r(p))
+        }
+    });
+    w.lines.clear();
+    w.meant.clear();
+    w.notes.clear();
+    let res = w.load(name, 0).and_then(|()| w.parse(top, 0, false)).map(|_| ());
+    if let Some(orig) = prev_cell.borrow_mut().take() {
+        w.ctx.borrow_mut().read = orig;
+    }
+    res
+}
+
 /// Assemble the file at `path` with extra arguments and overlay files. Returns the image.
 /// `read` serves file contents; `None` reads the file system.
 pub fn assemble(path: &[u8], args: Vec<Vec<u8>>, overlays: Vec<Vec<u8>>, read: Option<Reader>) -> Result<Vec<u8>> {
