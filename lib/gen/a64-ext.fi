@@ -126,7 +126,6 @@ end
 @cost 1
 rule add.lo12 d:reg, n:reg, t
     a.require_imm t
-    a.require_imm t
     emit 4, 0x91000000|((t&0xFFF)<<10)|(n<<5)|d
 end
 means
@@ -189,7 +188,6 @@ end
 @cost 1
 rule adr d:reg, t
     a.require_imm t
-    a.require_imm t
     assert fits(21, t - $)
     emit 4, 0x10000000|(((t-$)&3)<<29)|((((t-$)>>2)&0x7FFFF)<<5)|d
 end
@@ -204,7 +202,6 @@ means d = t
 @cost 1
 rule adrp d:reg, t
     a.require_imm t
-    a.require_imm t
     assert fits(21, (t >> 12) - ($ >> 12))
     emit 4, 0x90000000|((((t>>12)-($>>12))&3)<<29)|(((((t>>12)-($>>12))>>2)&0x7FFFF)<<5)|d
 end
@@ -217,9 +214,6 @@ means d = t & -4096
 @ensure x0 == old(x0) & 0xf800000000000007
 @cost 1
 rule and.imm d:reg, n:reg, N, immr, imms
-    a.require_imm N
-    a.require_imm immr
-    a.require_imm imms
     a.require_imm N
     a.require_imm immr
     a.require_imm imms
@@ -523,7 +517,6 @@ end
 @cost 1
 rule b.eq t
     a.require_imm t
-    a.require_imm t
     a.bcc 0, t
 end
 means
@@ -540,7 +533,6 @@ end
 @ensure taken == select((old(x0) - old(x1)), 0, 1) ^ 1
 @cost 1
 rule b.ne t
-    a.require_imm t
     a.require_imm t
     a.bcc 1, t
 end
@@ -559,7 +551,6 @@ end
 @cost 1
 rule b.hs t
     a.require_imm t
-    a.require_imm t
     a.bcc 2, t
 end
 means
@@ -576,7 +567,6 @@ end
 @ensure taken == sltu(old(x0), old(x1))
 @cost 1
 rule b.lo t
-    a.require_imm t
     a.require_imm t
     a.bcc 3, t
 end
@@ -595,7 +585,6 @@ end
 @cost 1
 rule b.mi t
     a.require_imm t
-    a.require_imm t
     a.bcc 4, t
 end
 means
@@ -612,7 +601,6 @@ end
 @ensure taken == ((old(x0) - old(x1)) >> 63) ^ 1
 @cost 1
 rule b.pl t
-    a.require_imm t
     a.require_imm t
     a.bcc 5, t
 end
@@ -631,7 +619,6 @@ end
 @cost 1
 rule b.vs t
     a.require_imm t
-    a.require_imm t
     a.bcc 6, t
 end
 means
@@ -648,7 +635,6 @@ end
 @ensure taken == (((old(x0) ^ old(x1)) & (old(x0) ^ (old(x0) - old(x1)))) >> 63) ^ 1
 @cost 1
 rule b.vc t
-    a.require_imm t
     a.require_imm t
     a.bcc 7, t
 end
@@ -667,7 +653,6 @@ end
 @cost 1
 rule b.hi t
     a.require_imm t
-    a.require_imm t
     a.bcc 8, t
 end
 means
@@ -684,7 +669,6 @@ end
 @ensure taken == (1 ^ sltu(old(x1), old(x0)))
 @cost 1
 rule b.ls t
-    a.require_imm t
     a.require_imm t
     a.bcc 9, t
 end
@@ -703,7 +687,6 @@ end
 @cost 1
 rule b.ge t
     a.require_imm t
-    a.require_imm t
     a.bcc 10, t
 end
 means
@@ -720,7 +703,6 @@ end
 @ensure taken == slt(old(x0), old(x1))
 @cost 1
 rule b.lt t
-    a.require_imm t
     a.require_imm t
     a.bcc 11, t
 end
@@ -739,7 +721,6 @@ end
 @cost 1
 rule b.gt t
     a.require_imm t
-    a.require_imm t
     a.bcc 12, t
 end
 means
@@ -757,7 +738,6 @@ end
 @cost 1
 rule b.le t
     a.require_imm t
-    a.require_imm t
     a.bcc 13, t
 end
 means
@@ -773,7 +753,6 @@ end
 @ensure taken == 1
 @cost 1
 rule b t
-    a.require_imm t
     a.require_imm t
     assert fits(28, t - $) & (((t - $) & 3) == 0)
     emit 4, 0x14000000|(((t-$)>>2)&0x3FFFFFF)
@@ -815,8 +794,6 @@ end
 @ensure x1 == old(x1)
 @cost 2
 rule bfi d:reg, n:reg, lsb, width
-    a.require_imm lsb
-    a.require_imm width
     a.require_imm lsb
     a.require_imm width
     assert (lsb >= 0) & (lsb < 64) & (width >= 1) & (width <= 64 - lsb), "bfi bitfield out of range"
@@ -914,7 +891,6 @@ end
 @ensure x30 == 4
 @cost 1
 rule bl t
-    a.require_imm t
     a.require_imm t
     assert fits(28, t - $) & (((t - $) & 3) == 0)
     emit 4, 0x94000000|(((t-$)>>2)&0x3FFFFFF)
@@ -1661,7 +1637,6 @@ end
 @cost 1
 rule cbnz n:reg, t
     a.require_imm t
-    a.require_imm t
     assert fits(21, t - $) & (((t - $) & 3) == 0)
     emit 4, 0xB5000000|((((t-$)>>2)&0x7FFFF)<<5)|n
 end
@@ -1678,7 +1653,6 @@ end
 @ensure taken == select(old(x0), 0, 1)
 @cost 1
 rule cbz n:reg, t
-    a.require_imm t
     a.require_imm t
     assert fits(21, t - $) & (((t - $) & 3) == 0)
     emit 4, 0xB4000000|((((t-$)>>2)&0x7FFFF)<<5)|n
@@ -2398,9 +2372,6 @@ end
 @ensure x0 == old(x0) ^ 0xf800000000000007
 @cost 1
 rule eor.imm d:reg, n:reg, N, immr, imms
-    a.require_imm N
-    a.require_imm immr
-    a.require_imm imms
     a.require_imm N
     a.require_imm immr
     a.require_imm imms
@@ -3990,7 +3961,6 @@ end
 @ensure mem2 == old(mem2)
 @cost 4
 rule ldp d1:reg, d2:reg, [b:reg + o]
-    a.require_imm o
     a.require_imm o
     assert d1 != d2, "ldp needs distinct destinations"
     assert ((o & 7) == 0) & fits(7, o >> 3), "ldp offset must be 8-byte aligned in -512..504"
@@ -6534,9 +6504,6 @@ rule orr.imm d:reg, n:reg, N, immr, imms
     a.require_imm N
     a.require_imm immr
     a.require_imm imms
-    a.require_imm N
-    a.require_imm immr
-    a.require_imm imms
     assert (((N == 1) & ((imms >> 6) == 0) & (imms != 63)) | ((N == 0) & ((((imms >> 5) == 0) & (imms != 31)) | (((imms >> 4) == 2) & (imms != 47)) | (((imms >> 3) == 6) & (imms != 55)) | (((imms >> 2) == 14) & (imms != 59)) | (imms == 60)))) & ((immr >> 6) == 0), "orr.imm: not a bitmask immediate (N, immr, imms)"
     emit 4, 0xB2000000|(N<<22)|(immr<<16)|(imms<<10)|(n<<5)|d
 end
@@ -6931,7 +6898,6 @@ end
 @cost 1
 rule asr d:reg, s:reg, n
     a.require_imm n
-    a.require_imm n
     assert (n >> 6) == 0, "asr: shift out of range"
     emit 4, 0x9340FC00|(n<<16)|(s<<5)|d
 end
@@ -6950,8 +6916,6 @@ means d = s >> n
 @ensure x1 == old(x1)
 @cost 1
 rule sbfx d:reg, n:reg, lsb, width
-    a.require_imm lsb
-    a.require_imm width
     a.require_imm lsb
     a.require_imm width
     assert (lsb >= 0) & (lsb < 64) & (width >= 1) & (width <= 64 - lsb), "sbfx bitfield out of range"
@@ -7477,7 +7441,6 @@ end
 @ensure mem2 == old(x1)
 @cost 1
 rule stp s1:reg, s2:reg, [b:reg + o]
-    a.require_imm o
     a.require_imm o
     assert ((o & 7) == 0) & fits(7, o >> 3), "stp offset must be 8-byte aligned in -512..504"
     emit 4, 0xA9000000|(((o>>3)&0x7F)<<15)|(s2<<10)|(b<<5)|s1
@@ -8161,7 +8124,6 @@ end
 @cost 1
 rule lsl d:reg, s:reg, n
     a.require_imm n
-    a.require_imm n
     assert (n >> 6) == 0, "lsl: shift out of range"
     emit 4, 0xD3400000|(((64-n)&63)<<16)|((63-n)<<10)|(s<<5)|d
 end
@@ -8173,7 +8135,6 @@ means d = s << n
 @ensure x0 == old(x0) >> 63
 @cost 1
 rule lsr d:reg, s:reg, n
-    a.require_imm n
     a.require_imm n
     assert (n >> 6) == 0, "lsr: shift out of range"
     emit 4, 0xD340FC00|(n<<16)|(s<<5)|d
@@ -8193,8 +8154,6 @@ means d = lshr(s, n)
 @ensure x1 == old(x1)
 @cost 1
 rule ubfx d:reg, n:reg, lsb, width
-    a.require_imm lsb
-    a.require_imm width
     a.require_imm lsb
     a.require_imm width
     assert (lsb >= 0) & (lsb < 64) & (width >= 1) & (width <= 64 - lsb), "ubfx bitfield out of range"
@@ -10830,7 +10789,6 @@ means trap "illegal"
 @ensure size == 4
 @ensure word(0) == 0xd4000001 | (old(n) << 5)
 rule svc n
-    a.require_imm n
     a.require_imm n
     assert (n >= 0) & (n < 65536)
     emit 4, 0xD4000001|((n & 0xFFFF)<<5)

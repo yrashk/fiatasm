@@ -268,6 +268,17 @@
           "sha256": "9004177fe6a46d1852860d49c24151448b14065b93f48dcb94b0b056b680cffc"
         }
       }
+    },
+    "ebpf": {
+      "upstream": "https://www.rfc-editor.org/rfc/rfc9669",
+      "revision": "RFC 9669",
+      "license": "IETF Trust Legal Provisions (RFC 9669)",
+      "files": {
+        "ebpf/rfc9669.json": {
+          "bytes": 3528,
+          "sha256": "649c086d998e15b8d3ba96b2295509dfc77edef554a8797e5f307deee4e1704c"
+        }
+      }
     }
   }
 }
