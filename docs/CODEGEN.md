@@ -2,9 +2,11 @@
 
 A generator turns a `.fi` program into host-language source that builds the
 engine's model directly: no lexing, no parsing, no `use` units built at load.
-Users import the module to instantiate shapes, look up rules by identity, or
-feed the model to their own compiler, optimizer, verifier or simulator. Issue
-`#142`.
+Users import the module to instantiate shapes, look up rules by identity,
+append dynamic blocks and instructions with `append_source` (`fp_append_source`
+in C, `appendSource` in TypeScript), or feed the model to their own compiler,
+optimizer, verifier or simulator. See [Assembling from C, C++, Rust, Python and
+TypeScript](HOST_API.md) for runnable examples in all five languages. Issue `#142`.
 
 ## Python (reference)
 

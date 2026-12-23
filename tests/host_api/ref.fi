@@ -1,0 +1,15 @@
+; Reference program for tests/host_api_check.py (assembled by build/fiat0 as the byte oracle).
+include "isa.fi"
+
+entry:
+    prolog
+    ldi r0, 10
+    ldi r1, 0
+loop:
+    bz r0, done
+    add_imm r1, r2, 3
+    add_imm r0, r2, -1
+    jr loop
+done:
+    mov r0, r1
+    epilog

@@ -1,0 +1,48 @@
+; Shared library fixture for host-language API and generator examples (tests/host_api_check.py, docs/HOST_API.md).
+; Layer: test fixture defining a compact register class, primitive encodings, relative branches,
+; an explicit refusal arm, and higher-level composite rules.
+; Invariants: every rule is pure encoding (no external includes); rule database builds in < 1 s.
+
+let r0 : gpr = 0
+let r1 : gpr = 1
+let r2 : gpr = 2
+let r3 : gpr = 3
+let r4 : gpr = 4
+let r5 : gpr = 5
+let r6 : gpr = 6
+let sp : gpr = 7
+
+rule mov d:gpr, s:gpr => emit 1, 0x10, (d << 4) | s
+rule add d:gpr, s:gpr => emit 1, 0x12, (d << 4) | s
+
+rule push s:gpr => emit 1, 0x20 | s
+rule push "sp" => assert 0, "push sp is not encodable"
+
+rule ldi d:gpr, v
+| fits(8, v) => emit 1, 0x30 | d, v
+| fits(32, v)
+    emit 1, 0x38 | d
+    emit 4, v
+end
+
+rule jr t
+    emit 1, 0x50
+    emit 4, t - $ - 5
+end
+
+rule bz s:gpr, t
+| fits(8, t - $ - 3) => emit 1, 0x60 | s, 0x00, t - $ - 3
+|
+    emit 2, 0x68 | s
+    emit 4, t - ($ + 6)
+end
+
+rule ret => emit 1, 0xC3
+
+; Higher-level composite instructions built from the primitives above.
+rule prolog => push r6
+rule add_imm d:gpr, tmp:gpr, v
+    ldi tmp, v
+    add d, tmp
+end
+rule epilog => ret

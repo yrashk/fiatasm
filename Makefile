@@ -244,10 +244,12 @@ meaning-compile-check: build/fiatm build/libmeaning.so build/meaning.node
 	$(CC) -std=c99 -O2 -Wall -Wextra -Iports/c/include tests/meaning_api/lower.c -Lbuild -lmeaning -o build/meaning-lower
 	LD_LIBRARY_PATH=build:$$LD_LIBRARY_PATH build/meaning-lower
 	FP_COMPILE=1 python3 tests/meaning_api_check.py ports/c/fiat-c ports/cpp/fiat-cpp ports/python/fiat-py ports/rust/fiat-rust ports/ts/fiat-ts
-.PHONY: meaning-api-check
+.PHONY: meaning-api-check host-api-check
 meaning-api-check: build/fiatm
 	python3 tests/meaning_api_check.py $(PORTS)
-portcheck: fiat0 build/fiatm meaning-api-check
+host-api-check: fiat0
+	python3 tests/host_api_check.py $(PORTS)
+portcheck: fiat0 build/fiatm meaning-api-check host-api-check
 	python3 tests/function_check.py $(PORTS)
 	@set -e; dir=$$(mktemp -d); trap 'rm -rf "$$dir"' 0; \
 	for t in x64 a64 rv64; do $(F) src/fiat-$$t.fi "$$dir/c-$$t"; done; \
