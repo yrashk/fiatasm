@@ -14,6 +14,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       site_only: ${{ steps.plan.outputs.site_only }}
+      playground: ${{ steps.plan.outputs.playground }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -24,10 +25,14 @@ jobs:
           CHECK_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           site_only=false
-          if [ -n "$CHECK_BASE" ] && git merge-base --is-ancestor "$CHECK_BASE" HEAD &&
-             [ "$(python3 tools/local_checks.py)" = check-site ]; then
-            site_only=true
+          playground=true
+          if [ -n "$CHECK_BASE" ] && git merge-base --is-ancestor "$CHECK_BASE" HEAD; then
+            playground=$(python3 tools/local_checks.py --playground)
+            if [ "$(python3 tools/local_checks.py)" = check-site ]; then
+              site_only=true
+            fi
           fi
+          echo "playground=$playground" >> "$GITHUB_OUTPUT"
           echo "site_only=$site_only" >> "$GITHUB_OUTPUT"
       - name: Check the website
         if: steps.plan.outputs.site_only == 'true'
@@ -256,8 +261,12 @@ jobs:
   # Full unkernel EROFS image (fiat.erofs + image.json) with native AArch64 Fiat, fiat-repl,
   # qemu-user-static, spirv-tools, and ~/examples.
   playground-image:
-    needs: [playground-base]
-    if: github.event_name == 'push'
+    needs: [scope, playground-base]
+    # PRs skip the publishing job. A push must still have a successful base.
+    if: >-
+      !cancelled() && needs.scope.result == 'success' &&
+      ((github.event_name == 'push' && needs.playground-base.result == 'success') ||
+       (github.event_name == 'pull_request' && needs.scope.outputs.playground == 'true'))
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     permissions:
@@ -279,10 +288,16 @@ jobs:
           node-version: 24
       - name: Stage AArch64 Fiat binaries and examples
         run: tools/site/playground/image/stage-fiat build/playground/fiat
-      - name: Export base rootfs from GHCR
+      - name: Log in to GHCR
+        if: github.event_name == 'push'
+        run: echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Prepare PR base without publishing
+        if: github.event_name == 'pull_request'
         run: |
-          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          tools/site/playground/image/base export build/playground/base.tar
+          ref="ghcr.io/yrashk/fiatasm-playground-base:$(tools/site/playground/image/base tag)"
+          docker pull --platform linux/arm64 "$ref" || tools/site/playground/image/base build
+      - name: Export base rootfs
+        run: tools/site/playground/image/base export build/playground/base.tar
       - name: Fingerprint playground inputs
         id: inputs
         run: |
@@ -301,6 +316,7 @@ jobs:
           PLAYGROUND_CACHE_HIT: ${{ steps.filesystem.outputs.cache-hit }}
         run: tools/site/playground/image/build-image build/playground/base.tar build/playground/fiat build/playground/image
       - name: Upload playground-image artifact
+        if: github.event_name == 'push'
         uses: actions/upload-artifact@v4
         with:
           name: playground-image

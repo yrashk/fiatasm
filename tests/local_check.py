@@ -7,10 +7,19 @@ import tempfile
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from local_checks import changed, select
+from local_checks import changed, playground_changed, select
 from port_db import database
 
 web = ['site/assets/verify.css', 'tools/site/sitegen/pages.py', 'tools/site/build', 'tools/site/guides.toml']
+assert playground_changed(None)
+assert not playground_changed([])
+assert not playground_changed([*web, 'docs/SSA.md', 'tests/repl.py', 'ports/python/fiat.py'])
+for path in ('Makefile', '.github/workflows/ci.yml', 'tools/local_checks.py',
+             'seed/fiat0.c', 'lib/gen/a64-ext.fi', 'src/repl-linux.fi', 'examples/bf/bf.fi',
+             'include/fiat.h', 'ports/c/src/main.c', 'tools/fiat-qemu.sh', 'tools/fiat-wasm.js',
+             'tools/site/playground/image/rootfs/etc/profile', 'tools/site/playground/playground.toml'):
+    assert playground_changed([*web, path]), path
+
 for linux in (True, False):
     assert select(web, linux) == ['check-site']
     for other in ('src/fiat-x64.fi', 'tools/site/playground/image/base', 'tools/site/playground/playground.toml',
