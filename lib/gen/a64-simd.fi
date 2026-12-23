@@ -4245,6 +4245,7 @@ end
 @given a0, a1, b0, b1
 @when add v3.16b, v1.16b, v2.16b
 @ensure lanes("add", 8)
+@cost 2
 rule add o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E208400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     t = (o1 & 0x7f7f7f7f7f7f7f7f) + (o2 & 0x7f7f7f7f7f7f7f7f)
@@ -4324,6 +4325,7 @@ end
 @given a0, a1, b0, b1
 @when add v3.8h, v1.8h, v2.8h
 @ensure lanes("add", 16)
+@cost 2
 rule add o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E608400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     t = (o1 & 0x7fff7fff7fff7fff) + (o2 & 0x7fff7fff7fff7fff)
@@ -4397,6 +4399,7 @@ end
 @given a0, a1, b0, b1
 @when add v3.4s, v1.4s, v2.4s
 @ensure lanes("add", 32)
+@cost 2
 rule add o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA08400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     t = (o1 & 0x7fffffff7fffffff) + (o2 & 0x7fffffff7fffffff)
@@ -4431,6 +4434,7 @@ end
 @given a0, a1, b0, b1
 @when add v3.2d, v1.2d, v2.2d
 @ensure lanes("add", 64)
+@cost 2
 rule add o0:v2d, o1:v2d, o2:v2d => emit 4, 0x4EE08400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     t = (o1 & 0x7fffffffffffffff) + (o2 & 0x7fffffffffffffff)
@@ -4684,6 +4688,7 @@ end
 @given a0, a1, b0, b1
 @when addp v3.16b, v1.16b, v2.16b
 @ensure lanes("addp", 8)
+@cost 2
 rule addp o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E20BC00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -4801,6 +4806,7 @@ end
 @given a0, a1, b0, b1
 @when addp v3.8h, v1.8h, v2.8h
 @ensure lanes("addp", 16)
+@cost 2
 rule addp o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E60BC00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -4886,6 +4892,7 @@ end
 @given a0, a1, b0, b1
 @when addp v3.4s, v1.4s, v2.4s
 @ensure lanes("addp", 32)
+@cost 2
 rule addp o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA0BC00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -4930,6 +4937,7 @@ end
 @given a0, a1, b0, b1
 @when addp v3.2d, v1.2d, v2.2d
 @ensure lanes("addp", 64)
+@cost 2
 rule addp o0:v2d, o1:v2d, o2:v2d => emit 4, 0x4EE0BC00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -5058,6 +5066,7 @@ rule aesmc o0:v16b, o1:v16b => emit 4, 0x4E286800 | (o0 & 0x1F) | ((o1 & 0x1F) <
 @given a0, a1, b0, b1
 @when and v3.8b, v1.8b, v2.8b
 @ensure lanes("low64_and", 8)
+@cost 2
 rule and o0:v8b, o1:v8b, o2:v8b => emit 4, 0x0E201C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     a = o1
@@ -5091,6 +5100,7 @@ end
 @given a0, a1, b0, b1
 @when and v3.16b, v1.16b, v2.16b
 @ensure lanes("and", 8)
+@cost 2
 rule and o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E201C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     a = o1
@@ -5202,6 +5212,7 @@ rule bfmmla o0:v4s, o1:v8h, o2:v8h => emit 4, 0x6E40EC00 | (o0 & 0x1F) | ((o1 & 
 @given a0, a1, b0, b1
 @when bic v3.8b, v1.8b, v2.8b
 @ensure lanes("low64_bic", 8)
+@cost 2
 rule bic o0:v8b, o1:v8b, o2:v8b => emit 4, 0x0E601C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     a = o1
@@ -5235,6 +5246,7 @@ end
 @given a0, a1, b0, b1
 @when bic v3.16b, v1.16b, v2.16b
 @ensure lanes("bic", 8)
+@cost 2
 rule bic o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E601C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     a = o1
@@ -5569,6 +5581,7 @@ end
 @given a0, a1, b0, b1
 @when cmeq v3.16b, v1.16b, v2.16b
 @ensure lanes("cmeq", 8)
+@cost 2
 rule cmeq o0:v16b, o1:v16b, o2:v16b => emit 4, 0x6E208C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -5686,6 +5699,7 @@ end
 @given a0, a1, b0, b1
 @when cmeq v3.8h, v1.8h, v2.8h
 @ensure lanes("cmeq", 16)
+@cost 2
 rule cmeq o0:v8h, o1:v8h, o2:v8h => emit 4, 0x6E608C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -5771,6 +5785,7 @@ end
 @given a0, a1, b0, b1
 @when cmeq v3.4s, v1.4s, v2.4s
 @ensure lanes("cmeq", 32)
+@cost 2
 rule cmeq o0:v4s, o1:v4s, o2:v4s => emit 4, 0x6EA08C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -5815,6 +5830,7 @@ end
 @given a0, a1, b0, b1
 @when cmeq v3.2d, v1.2d, v2.2d
 @ensure lanes("cmeq", 64)
+@cost 2
 rule cmeq o0:v2d, o1:v2d, o2:v2d => emit 4, 0x6EE08C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -5917,6 +5933,7 @@ end
 @given a0, a1, b0, b1
 @when cmge v3.16b, v1.16b, v2.16b
 @ensure lanes("cmge", 8)
+@cost 2
 rule cmge o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E203C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -6034,6 +6051,7 @@ end
 @given a0, a1, b0, b1
 @when cmge v3.8h, v1.8h, v2.8h
 @ensure lanes("cmge", 16)
+@cost 2
 rule cmge o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E603C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -6119,6 +6137,7 @@ end
 @given a0, a1, b0, b1
 @when cmge v3.4s, v1.4s, v2.4s
 @ensure lanes("cmge", 32)
+@cost 2
 rule cmge o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA03C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -6163,6 +6182,7 @@ end
 @given a0, a1, b0, b1
 @when cmge v3.2d, v1.2d, v2.2d
 @ensure lanes("cmge", 64)
+@cost 2
 rule cmge o0:v2d, o1:v2d, o2:v2d => emit 4, 0x4EE03C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -6265,6 +6285,7 @@ end
 @given a0, a1, b0, b1
 @when cmgt v3.16b, v1.16b, v2.16b
 @ensure lanes("cmgt", 8)
+@cost 2
 rule cmgt o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E203400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -6382,6 +6403,7 @@ end
 @given a0, a1, b0, b1
 @when cmgt v3.8h, v1.8h, v2.8h
 @ensure lanes("cmgt", 16)
+@cost 2
 rule cmgt o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E603400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -6467,6 +6489,7 @@ end
 @given a0, a1, b0, b1
 @when cmgt v3.4s, v1.4s, v2.4s
 @ensure lanes("cmgt", 32)
+@cost 2
 rule cmgt o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA03400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -6511,6 +6534,7 @@ end
 @given a0, a1, b0, b1
 @when cmgt v3.2d, v1.2d, v2.2d
 @ensure lanes("cmgt", 64)
+@cost 2
 rule cmgt o0:v2d, o1:v2d, o2:v2d => emit 4, 0x4EE03400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -6613,6 +6637,7 @@ end
 @given a0, a1, b0, b1
 @when cmhi v3.16b, v1.16b, v2.16b
 @ensure lanes("cmhi", 8)
+@cost 2
 rule cmhi o0:v16b, o1:v16b, o2:v16b => emit 4, 0x6E203400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -6730,6 +6755,7 @@ end
 @given a0, a1, b0, b1
 @when cmhi v3.8h, v1.8h, v2.8h
 @ensure lanes("cmhi", 16)
+@cost 2
 rule cmhi o0:v8h, o1:v8h, o2:v8h => emit 4, 0x6E603400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -6815,6 +6841,7 @@ end
 @given a0, a1, b0, b1
 @when cmhi v3.4s, v1.4s, v2.4s
 @ensure lanes("cmhi", 32)
+@cost 2
 rule cmhi o0:v4s, o1:v4s, o2:v4s => emit 4, 0x6EA03400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -6859,6 +6886,7 @@ end
 @given a0, a1, b0, b1
 @when cmhi v3.2d, v1.2d, v2.2d
 @ensure lanes("cmhi", 64)
+@cost 2
 rule cmhi o0:v2d, o1:v2d, o2:v2d => emit 4, 0x6EE03400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -6961,6 +6989,7 @@ end
 @given a0, a1, b0, b1
 @when cmhs v3.16b, v1.16b, v2.16b
 @ensure lanes("cmhs", 8)
+@cost 2
 rule cmhs o0:v16b, o1:v16b, o2:v16b => emit 4, 0x6E203C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -7078,6 +7107,7 @@ end
 @given a0, a1, b0, b1
 @when cmhs v3.8h, v1.8h, v2.8h
 @ensure lanes("cmhs", 16)
+@cost 2
 rule cmhs o0:v8h, o1:v8h, o2:v8h => emit 4, 0x6E603C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -7163,6 +7193,7 @@ end
 @given a0, a1, b0, b1
 @when cmhs v3.4s, v1.4s, v2.4s
 @ensure lanes("cmhs", 32)
+@cost 2
 rule cmhs o0:v4s, o1:v4s, o2:v4s => emit 4, 0x6EA03C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -7207,6 +7238,7 @@ end
 @given a0, a1, b0, b1
 @when cmhs v3.2d, v1.2d, v2.2d
 @ensure lanes("cmhs", 64)
+@cost 2
 rule cmhs o0:v2d, o1:v2d, o2:v2d => emit 4, 0x6EE03C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -7309,6 +7341,7 @@ end
 @given a0, a1, b0, b1
 @when cmtst v3.16b, v1.16b, v2.16b
 @ensure lanes("cmtst", 8)
+@cost 2
 rule cmtst o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E208C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -7426,6 +7459,7 @@ end
 @given a0, a1, b0, b1
 @when cmtst v3.8h, v1.8h, v2.8h
 @ensure lanes("cmtst", 16)
+@cost 2
 rule cmtst o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E608C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -7511,6 +7545,7 @@ end
 @given a0, a1, b0, b1
 @when cmtst v3.4s, v1.4s, v2.4s
 @ensure lanes("cmtst", 32)
+@cost 2
 rule cmtst o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA08C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -7555,6 +7590,7 @@ end
 @given a0, a1, b0, b1
 @when cmtst v3.2d, v1.2d, v2.2d
 @ensure lanes("cmtst", 64)
+@cost 2
 rule cmtst o0:v2d, o1:v2d, o2:v2d => emit 4, 0x4EE08C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -7633,6 +7669,7 @@ rule eor3 o0:v16b, o1:v16b, o2:v16b, o3:v16b => emit 4, 0xCE000000 | (o0 & 0x1F)
 @given a0, a1, b0, b1
 @when eor v3.8b, v1.8b, v2.8b
 @ensure lanes("low64_eor", 8)
+@cost 2
 rule eor o0:v8b, o1:v8b, o2:v8b => emit 4, 0x2E201C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     a = o1
@@ -7666,6 +7703,7 @@ end
 @given a0, a1, b0, b1
 @when eor v3.16b, v1.16b, v2.16b
 @ensure lanes("eor", 8)
+@cost 2
 rule eor o0:v16b, o1:v16b, o2:v16b => emit 4, 0x6E201C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     a = o1
@@ -12385,6 +12423,7 @@ end
 @given a0, a1, b0, b1
 @when mul v3.16b, v1.16b, v2.16b
 @ensure lanes("mul", 8)
+@cost 2
 rule mul o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E209C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -12502,6 +12541,7 @@ end
 @given a0, a1, b0, b1
 @when mul v3.8h, v1.8h, v2.8h
 @ensure lanes("mul", 16)
+@cost 5 uops=2
 rule mul o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E609C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -12587,6 +12627,7 @@ end
 @given a0, a1, b0, b1
 @when mul v3.4s, v1.4s, v2.4s
 @ensure lanes("mul", 32)
+@cost 5 uops=2
 rule mul o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA09C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -12757,6 +12798,7 @@ rule not o0:v16b, o1:v16b => emit 4, 0x6E205800 | (o0 & 0x1F) | ((o1 & 0x1F) << 
 @given a0, a1, b0, b1
 @when orn v3.8b, v1.8b, v2.8b
 @ensure lanes("low64_orn", 8)
+@cost 2
 rule orn o0:v8b, o1:v8b, o2:v8b => emit 4, 0x0EE01C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     a = o1
@@ -12790,6 +12832,7 @@ end
 @given a0, a1, b0, b1
 @when orn v3.16b, v1.16b, v2.16b
 @ensure lanes("orn", 8)
+@cost 2
 rule orn o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4EE01C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     a = o1
@@ -12826,6 +12869,7 @@ end
 @given a0, a1, b0, b1
 @when orr v3.8b, v1.8b, v2.8b
 @ensure lanes("low64_orr", 8)
+@cost 2
 rule orr o0:v8b, o1:v8b, o2:v8b => emit 4, 0x0EA01C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     a = o1
@@ -12859,6 +12903,7 @@ end
 @given a0, a1, b0, b1
 @when orr v3.16b, v1.16b, v2.16b
 @ensure lanes("orr", 8)
+@cost 2
 rule orr o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4EA01C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     a = o1
@@ -13755,6 +13800,7 @@ end
 @given a0, a1, b0, b1
 @when sabd v3.16b, v1.16b, v2.16b
 @ensure lanes("sabd", 8)
+@cost 2
 rule sabd o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E207400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -13872,6 +13918,7 @@ end
 @given a0, a1, b0, b1
 @when sabd v3.8h, v1.8h, v2.8h
 @ensure lanes("sabd", 16)
+@cost 2
 rule sabd o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E607400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -13957,6 +14004,7 @@ end
 @given a0, a1, b0, b1
 @when sabd v3.4s, v1.4s, v2.4s
 @ensure lanes("sabd", 32)
+@cost 2
 rule sabd o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA07400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -15052,6 +15100,7 @@ end
 @given a0, a1, b0, b1
 @when shadd v3.16b, v1.16b, v2.16b
 @ensure lanes("shadd", 8)
+@cost 2
 rule shadd o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E200400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -15169,6 +15218,7 @@ end
 @given a0, a1, b0, b1
 @when shadd v3.8h, v1.8h, v2.8h
 @ensure lanes("shadd", 16)
+@cost 2
 rule shadd o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E600400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -15254,6 +15304,7 @@ end
 @given a0, a1, b0, b1
 @when shadd v3.4s, v1.4s, v2.4s
 @ensure lanes("shadd", 32)
+@cost 2
 rule shadd o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA00400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -15351,6 +15402,7 @@ end
 @given a0, a1, b0, b1
 @when shsub v3.16b, v1.16b, v2.16b
 @ensure lanes("shsub", 8)
+@cost 2
 rule shsub o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E202400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -15468,6 +15520,7 @@ end
 @given a0, a1, b0, b1
 @when shsub v3.8h, v1.8h, v2.8h
 @ensure lanes("shsub", 16)
+@cost 2
 rule shsub o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E602400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -15553,6 +15606,7 @@ end
 @given a0, a1, b0, b1
 @when shsub v3.4s, v1.4s, v2.4s
 @ensure lanes("shsub", 32)
+@cost 2
 rule shsub o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA02400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -15713,6 +15767,7 @@ end
 @given a0, a1, b0, b1
 @when smax v3.16b, v1.16b, v2.16b
 @ensure lanes("smax", 8)
+@cost 2
 rule smax o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E206400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -15850,6 +15905,7 @@ end
 @given a0, a1, b0, b1
 @when smax v3.8h, v1.8h, v2.8h
 @ensure lanes("smax", 16)
+@cost 2
 rule smax o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E606400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -15945,6 +16001,7 @@ end
 @given a0, a1, b0, b1
 @when smax v3.4s, v1.4s, v2.4s
 @ensure lanes("smax", 32)
+@cost 2
 rule smax o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA06400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -16054,6 +16111,7 @@ end
 @given a0, a1, b0, b1
 @when smaxp v3.16b, v1.16b, v2.16b
 @ensure lanes("smaxp", 8)
+@cost 2
 rule smaxp o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E20A400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -16191,6 +16249,7 @@ end
 @given a0, a1, b0, b1
 @when smaxp v3.8h, v1.8h, v2.8h
 @ensure lanes("smaxp", 16)
+@cost 2
 rule smaxp o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E60A400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -16286,6 +16345,7 @@ end
 @given a0, a1, b0, b1
 @when smaxp v3.4s, v1.4s, v2.4s
 @ensure lanes("smaxp", 32)
+@cost 2
 rule smaxp o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA0A400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -16445,6 +16505,7 @@ end
 @given a0, a1, b0, b1
 @when smin v3.16b, v1.16b, v2.16b
 @ensure lanes("smin", 8)
+@cost 2
 rule smin o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E206C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -16582,6 +16643,7 @@ end
 @given a0, a1, b0, b1
 @when smin v3.8h, v1.8h, v2.8h
 @ensure lanes("smin", 16)
+@cost 2
 rule smin o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E606C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -16677,6 +16739,7 @@ end
 @given a0, a1, b0, b1
 @when smin v3.4s, v1.4s, v2.4s
 @ensure lanes("smin", 32)
+@cost 2
 rule smin o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA06C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -16786,6 +16849,7 @@ end
 @given a0, a1, b0, b1
 @when sminp v3.16b, v1.16b, v2.16b
 @ensure lanes("sminp", 8)
+@cost 2
 rule sminp o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E20AC00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -16923,6 +16987,7 @@ end
 @given a0, a1, b0, b1
 @when sminp v3.8h, v1.8h, v2.8h
 @ensure lanes("sminp", 16)
+@cost 2
 rule sminp o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E60AC00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -17018,6 +17083,7 @@ end
 @given a0, a1, b0, b1
 @when sminp v3.4s, v1.4s, v2.4s
 @ensure lanes("sminp", 32)
+@cost 2
 rule sminp o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA0AC00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -19314,6 +19380,7 @@ end
 @given a0, a1, b0, b1
 @when srhadd v3.16b, v1.16b, v2.16b
 @ensure lanes("srhadd", 8)
+@cost 2
 rule srhadd o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E201400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -19431,6 +19498,7 @@ end
 @given a0, a1, b0, b1
 @when srhadd v3.8h, v1.8h, v2.8h
 @ensure lanes("srhadd", 16)
+@cost 2
 rule srhadd o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E601400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -19516,6 +19584,7 @@ end
 @given a0, a1, b0, b1
 @when srhadd v3.4s, v1.4s, v2.4s
 @ensure lanes("srhadd", 32)
+@cost 2
 rule srhadd o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4EA01400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -20161,6 +20230,7 @@ end
 @given a0, a1, b0, b1
 @when sub v3.16b, v1.16b, v2.16b
 @ensure lanes("sub", 8)
+@cost 2
 rule sub o0:v16b, o1:v16b, o2:v16b => emit 4, 0x6E208400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     t = (o1 | 0x8080808080808080) - (o2 & 0x7f7f7f7f7f7f7f7f)
@@ -20240,6 +20310,7 @@ end
 @given a0, a1, b0, b1
 @when sub v3.8h, v1.8h, v2.8h
 @ensure lanes("sub", 16)
+@cost 2
 rule sub o0:v8h, o1:v8h, o2:v8h => emit 4, 0x6E608400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     t = (o1 | 0x8000800080008000) - (o2 & 0x7fff7fff7fff7fff)
@@ -20313,6 +20384,7 @@ end
 @given a0, a1, b0, b1
 @when sub v3.4s, v1.4s, v2.4s
 @ensure lanes("sub", 32)
+@cost 2
 rule sub o0:v4s, o1:v4s, o2:v4s => emit 4, 0x6EA08400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     t = (o1 | 0x8000000080000000) - (o2 & 0x7fffffff7fffffff)
@@ -20347,6 +20419,7 @@ end
 @given a0, a1, b0, b1
 @when sub v3.2d, v1.2d, v2.2d
 @ensure lanes("sub", 64)
+@cost 2
 rule sub o0:v2d, o1:v2d, o2:v2d => emit 4, 0x6EE08400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     t = (o1 | 0x8000000000000000) - (o2 & 0x7fffffffffffffff)
@@ -20699,6 +20772,7 @@ end
 @given a0, a1, b0, b1
 @when trn1 v3.16b, v1.16b, v2.16b
 @ensure lanes("trn1", 8)
+@cost 2
 rule trn1 o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E002800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -20791,6 +20865,7 @@ end
 @given a0, a1, b0, b1
 @when trn1 v3.8h, v1.8h, v2.8h
 @ensure lanes("trn1", 16)
+@cost 2
 rule trn1 o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E402800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -20871,6 +20946,7 @@ end
 @given a0, a1, b0, b1
 @when trn1 v3.4s, v1.4s, v2.4s
 @ensure lanes("trn1", 32)
+@cost 2
 rule trn1 o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4E802800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -20907,6 +20983,7 @@ end
 @given a0, a1, b0, b1
 @when trn1 v3.2d, v1.2d, v2.2d
 @ensure lanes("trn1", 64)
+@cost 2
 rule trn1 o0:v2d, o1:v2d, o2:v2d => emit 4, 0x4EC02800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -20993,6 +21070,7 @@ end
 @given a0, a1, b0, b1
 @when trn2 v3.16b, v1.16b, v2.16b
 @ensure lanes("trn2", 8)
+@cost 2
 rule trn2 o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E006800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -21085,6 +21163,7 @@ end
 @given a0, a1, b0, b1
 @when trn2 v3.8h, v1.8h, v2.8h
 @ensure lanes("trn2", 16)
+@cost 2
 rule trn2 o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E406800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -21165,6 +21244,7 @@ end
 @given a0, a1, b0, b1
 @when trn2 v3.4s, v1.4s, v2.4s
 @ensure lanes("trn2", 32)
+@cost 2
 rule trn2 o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4E806800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -21201,6 +21281,7 @@ end
 @given a0, a1, b0, b1
 @when trn2 v3.2d, v1.2d, v2.2d
 @ensure lanes("trn2", 64)
+@cost 2
 rule trn2 o0:v2d, o1:v2d, o2:v2d => emit 4, 0x4EC06800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -21510,6 +21591,7 @@ end
 @given a0, a1, b0, b1
 @when uabd v3.16b, v1.16b, v2.16b
 @ensure lanes("uabd", 8)
+@cost 2
 rule uabd o0:v16b, o1:v16b, o2:v16b => emit 4, 0x6E207400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -21627,6 +21709,7 @@ end
 @given a0, a1, b0, b1
 @when uabd v3.8h, v1.8h, v2.8h
 @ensure lanes("uabd", 16)
+@cost 2
 rule uabd o0:v8h, o1:v8h, o2:v8h => emit 4, 0x6E607400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -21712,6 +21795,7 @@ end
 @given a0, a1, b0, b1
 @when uabd v3.4s, v1.4s, v2.4s
 @ensure lanes("uabd", 32)
+@cost 2
 rule uabd o0:v4s, o1:v4s, o2:v4s => emit 4, 0x6EA07400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -22667,6 +22751,7 @@ end
 @given a0, a1, b0, b1
 @when uhadd v3.16b, v1.16b, v2.16b
 @ensure lanes("uhadd", 8)
+@cost 2
 rule uhadd o0:v16b, o1:v16b, o2:v16b => emit 4, 0x6E200400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -22784,6 +22869,7 @@ end
 @given a0, a1, b0, b1
 @when uhadd v3.8h, v1.8h, v2.8h
 @ensure lanes("uhadd", 16)
+@cost 2
 rule uhadd o0:v8h, o1:v8h, o2:v8h => emit 4, 0x6E600400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -22869,6 +22955,7 @@ end
 @given a0, a1, b0, b1
 @when uhadd v3.4s, v1.4s, v2.4s
 @ensure lanes("uhadd", 32)
+@cost 2
 rule uhadd o0:v4s, o1:v4s, o2:v4s => emit 4, 0x6EA00400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -22966,6 +23053,7 @@ end
 @given a0, a1, b0, b1
 @when uhsub v3.16b, v1.16b, v2.16b
 @ensure lanes("uhsub", 8)
+@cost 2
 rule uhsub o0:v16b, o1:v16b, o2:v16b => emit 4, 0x6E202400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -23083,6 +23171,7 @@ end
 @given a0, a1, b0, b1
 @when uhsub v3.8h, v1.8h, v2.8h
 @ensure lanes("uhsub", 16)
+@cost 2
 rule uhsub o0:v8h, o1:v8h, o2:v8h => emit 4, 0x6E602400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -23168,6 +23257,7 @@ end
 @given a0, a1, b0, b1
 @when uhsub v3.4s, v1.4s, v2.4s
 @ensure lanes("uhsub", 32)
+@cost 2
 rule uhsub o0:v4s, o1:v4s, o2:v4s => emit 4, 0x6EA02400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -23273,6 +23363,7 @@ end
 @given a0, a1, b0, b1
 @when umax v3.16b, v1.16b, v2.16b
 @ensure lanes("umax", 8)
+@cost 2
 rule umax o0:v16b, o1:v16b, o2:v16b => emit 4, 0x6E206400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -23410,6 +23501,7 @@ end
 @given a0, a1, b0, b1
 @when umax v3.8h, v1.8h, v2.8h
 @ensure lanes("umax", 16)
+@cost 2
 rule umax o0:v8h, o1:v8h, o2:v8h => emit 4, 0x6E606400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -23505,6 +23597,7 @@ end
 @given a0, a1, b0, b1
 @when umax v3.4s, v1.4s, v2.4s
 @ensure lanes("umax", 32)
+@cost 2
 rule umax o0:v4s, o1:v4s, o2:v4s => emit 4, 0x6EA06400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -23614,6 +23707,7 @@ end
 @given a0, a1, b0, b1
 @when umaxp v3.16b, v1.16b, v2.16b
 @ensure lanes("umaxp", 8)
+@cost 2
 rule umaxp o0:v16b, o1:v16b, o2:v16b => emit 4, 0x6E20A400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -23751,6 +23845,7 @@ end
 @given a0, a1, b0, b1
 @when umaxp v3.8h, v1.8h, v2.8h
 @ensure lanes("umaxp", 16)
+@cost 2
 rule umaxp o0:v8h, o1:v8h, o2:v8h => emit 4, 0x6E60A400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -23846,6 +23941,7 @@ end
 @given a0, a1, b0, b1
 @when umaxp v3.4s, v1.4s, v2.4s
 @ensure lanes("umaxp", 32)
+@cost 2
 rule umaxp o0:v4s, o1:v4s, o2:v4s => emit 4, 0x6EA0A400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -24005,6 +24101,7 @@ end
 @given a0, a1, b0, b1
 @when umin v3.16b, v1.16b, v2.16b
 @ensure lanes("umin", 8)
+@cost 2
 rule umin o0:v16b, o1:v16b, o2:v16b => emit 4, 0x6E206C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -24142,6 +24239,7 @@ end
 @given a0, a1, b0, b1
 @when umin v3.8h, v1.8h, v2.8h
 @ensure lanes("umin", 16)
+@cost 2
 rule umin o0:v8h, o1:v8h, o2:v8h => emit 4, 0x6E606C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -24237,6 +24335,7 @@ end
 @given a0, a1, b0, b1
 @when umin v3.4s, v1.4s, v2.4s
 @ensure lanes("umin", 32)
+@cost 2
 rule umin o0:v4s, o1:v4s, o2:v4s => emit 4, 0x6EA06C00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -24346,6 +24445,7 @@ end
 @given a0, a1, b0, b1
 @when uminp v3.16b, v1.16b, v2.16b
 @ensure lanes("uminp", 8)
+@cost 2
 rule uminp o0:v16b, o1:v16b, o2:v16b => emit 4, 0x6E20AC00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -24483,6 +24583,7 @@ end
 @given a0, a1, b0, b1
 @when uminp v3.8h, v1.8h, v2.8h
 @ensure lanes("uminp", 16)
+@cost 2
 rule uminp o0:v8h, o1:v8h, o2:v8h => emit 4, 0x6E60AC00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -24578,6 +24679,7 @@ end
 @given a0, a1, b0, b1
 @when uminp v3.4s, v1.4s, v2.4s
 @ensure lanes("uminp", 32)
+@cost 2
 rule uminp o0:v4s, o1:v4s, o2:v4s => emit 4, 0x6EA0AC00 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -25974,6 +26076,7 @@ end
 @given a0, a1, b0, b1
 @when urhadd v3.16b, v1.16b, v2.16b
 @ensure lanes("urhadd", 8)
+@cost 2
 rule urhadd o0:v16b, o1:v16b, o2:v16b => emit 4, 0x6E201400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -26091,6 +26194,7 @@ end
 @given a0, a1, b0, b1
 @when urhadd v3.8h, v1.8h, v2.8h
 @ensure lanes("urhadd", 16)
+@cost 2
 rule urhadd o0:v8h, o1:v8h, o2:v8h => emit 4, 0x6E601400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -26176,6 +26280,7 @@ end
 @given a0, a1, b0, b1
 @when urhadd v3.4s, v1.4s, v2.4s
 @ensure lanes("urhadd", 32)
+@cost 2
 rule urhadd o0:v4s, o1:v4s, o2:v4s => emit 4, 0x6EA01400 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -26979,6 +27084,7 @@ end
 @given a0, a1, b0, b1
 @when uzp1 v3.16b, v1.16b, v2.16b
 @ensure lanes("uzp1", 8)
+@cost 2
 rule uzp1 o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E001800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -27071,6 +27177,7 @@ end
 @given a0, a1, b0, b1
 @when uzp1 v3.8h, v1.8h, v2.8h
 @ensure lanes("uzp1", 16)
+@cost 2
 rule uzp1 o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E401800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -27151,6 +27258,7 @@ end
 @given a0, a1, b0, b1
 @when uzp1 v3.4s, v1.4s, v2.4s
 @ensure lanes("uzp1", 32)
+@cost 2
 rule uzp1 o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4E801800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -27187,6 +27295,7 @@ end
 @given a0, a1, b0, b1
 @when uzp1 v3.2d, v1.2d, v2.2d
 @ensure lanes("uzp1", 64)
+@cost 2
 rule uzp1 o0:v2d, o1:v2d, o2:v2d => emit 4, 0x4EC01800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -27273,6 +27382,7 @@ end
 @given a0, a1, b0, b1
 @when uzp2 v3.16b, v1.16b, v2.16b
 @ensure lanes("uzp2", 8)
+@cost 2
 rule uzp2 o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E005800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -27365,6 +27475,7 @@ end
 @given a0, a1, b0, b1
 @when uzp2 v3.8h, v1.8h, v2.8h
 @ensure lanes("uzp2", 16)
+@cost 2
 rule uzp2 o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E405800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -27445,6 +27556,7 @@ end
 @given a0, a1, b0, b1
 @when uzp2 v3.4s, v1.4s, v2.4s
 @ensure lanes("uzp2", 32)
+@cost 2
 rule uzp2 o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4E805800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -27481,6 +27593,7 @@ end
 @given a0, a1, b0, b1
 @when uzp2 v3.2d, v1.2d, v2.2d
 @ensure lanes("uzp2", 64)
+@cost 2
 rule uzp2 o0:v2d, o1:v2d, o2:v2d => emit 4, 0x4EC05800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -27687,6 +27800,7 @@ end
 @given a0, a1, b0, b1
 @when zip1 v3.16b, v1.16b, v2.16b
 @ensure lanes("zip1", 8)
+@cost 2
 rule zip1 o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E003800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -27779,6 +27893,7 @@ end
 @given a0, a1, b0, b1
 @when zip1 v3.8h, v1.8h, v2.8h
 @ensure lanes("zip1", 16)
+@cost 2
 rule zip1 o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E403800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -27859,6 +27974,7 @@ end
 @given a0, a1, b0, b1
 @when zip1 v3.4s, v1.4s, v2.4s
 @ensure lanes("zip1", 32)
+@cost 2
 rule zip1 o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4E803800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -27895,6 +28011,7 @@ end
 @given a0, a1, b0, b1
 @when zip1 v3.2d, v1.2d, v2.2d
 @ensure lanes("zip1", 64)
+@cost 2
 rule zip1 o0:v2d, o1:v2d, o2:v2d => emit 4, 0x4EC03800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -27981,6 +28098,7 @@ end
 @given a0, a1, b0, b1
 @when zip2 v3.16b, v1.16b, v2.16b
 @ensure lanes("zip2", 8)
+@cost 2
 rule zip2 o0:v16b, o1:v16b, o2:v16b => emit 4, 0x4E007800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -28073,6 +28191,7 @@ end
 @given a0, a1, b0, b1
 @when zip2 v3.8h, v1.8h, v2.8h
 @ensure lanes("zip2", 16)
+@cost 2
 rule zip2 o0:v8h, o1:v8h, o2:v8h => emit 4, 0x4E407800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -28153,6 +28272,7 @@ end
 @given a0, a1, b0, b1
 @when zip2 v3.4s, v1.4s, v2.4s
 @ensure lanes("zip2", 32)
+@cost 2
 rule zip2 o0:v4s, o1:v4s, o2:v4s => emit 4, 0x4E807800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0
@@ -28189,6 +28309,7 @@ end
 @given a0, a1, b0, b1
 @when zip2 v3.2d, v1.2d, v2.2d
 @ensure lanes("zip2", 64)
+@cost 2
 rule zip2 o0:v2d, o1:v2d, o2:v2d => emit 4, 0x4EC07800 | (o0 & 0x1F) | ((o1 & 0x1F) << 5) | ((o2 & 0x1F) << 16)
 means
     lo = 0

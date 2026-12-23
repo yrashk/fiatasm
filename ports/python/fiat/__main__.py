@@ -23,6 +23,9 @@ USAGE = 'usage: fiat [--backend EXE | --dump-model | --emit-code | --rule-db | -
 
 
 def main(argv: list[str]) -> int:
+    if len(argv) > 1 and argv[1] == "--eval-meaning":
+        from .function import main as evaluate
+        return evaluate(argv[2:])
     if len(argv) > 1 and argv[1] == '--meanings':
         from .simulate import main as meanings_main
         return meanings_main(argv[2:])

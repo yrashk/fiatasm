@@ -1,0 +1,20 @@
+module
+meaning double_byte(x:u64) -> u64
+    high = x & 128
+    if high
+        x = x << 1
+        x = x ^ 27
+    else
+        x = x << 1
+    end
+    return x
+end
+---
+meaning xtime(x:u64, n:u64) -> u64
+    n = n & 7
+    while n
+        x = call double_byte(x)
+        n = n - 1
+    end
+    return x & 255
+end

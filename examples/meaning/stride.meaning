@@ -1,0 +1,8 @@
+meaning stride(x: u64, n: u64, y: u64) -> u64
+    n = n & 63
+    while n
+        x = x + y
+        n = n - 1
+    end
+    return x
+end

@@ -15,6 +15,7 @@ NATIVE_ISAS = {
     'lib/wasm.fi': 'wasm',
     'lib/ebpf.fi': 'ebpf',
     'lib/air.fi': 'air',
+    'lib/llvm.fi': 'llvm',
     'lib/spirv.fi': 'spirv',
     'lib/tileir.fi': 'tileir',
 }
@@ -172,6 +173,19 @@ def parse_lib_file(path: Path, rel: str) -> tuple[list[dict], dict[str, list[str
                         body_lines.append(lines[i])
                         i += 1
 
+            # A means clause follows its encoding. Keep its source separate
+            # from the assembly preview, including nested if blocks.
+            meaning = ''
+            if i < n and re.match(r'^means(?:\s|$)', lines[i]):
+                start = i
+                i += 1
+                if lines[start].strip() == 'means':
+                    while i < n and lines[i].rstrip() != 'end':
+                        i += 1
+                    if i < n:
+                        i += 1
+                meaning = '\n'.join(lines[start:i])
+
             # Dedent body preview (cap at 14 lines for clean browsing)
             non_empty = [bl for bl in body_lines if bl.strip()]
             if non_empty:
@@ -208,6 +222,8 @@ def parse_lib_file(path: Path, rel: str) -> tuple[list[dict], dict[str, list[str
                 **({'properties': [v.split()[0] for v in pending_at['property'] if v]}
                    if 'property' in pending_at else {}),
                 'todo': ' '.join(pending_at.get('todo', [])),
+                **({'cost': pending_at['cost'][-1]} if pending_at.get('cost') else {}),
+                **({'meaning': meaning} if meaning else {}),
                 'body_text': full_body[:400],
                 'body_html': highlight_code(preview, 'fi') if preview else '',
             })
@@ -217,6 +233,16 @@ def parse_lib_file(path: Path, rel: str) -> tuple[list[dict], dict[str, list[str
         pending_at = {}
         i += 1
 
+    # Standalone SSA equations operate on resolved operands. Group them
+    # under the corresponding wire rule without counting extra encodings.
+    if isa == 'llvm':
+        wire = {r['head'][10:]: r for r in rules if r['head'].startswith('llvm.inst.')}
+        for number, line in enumerate(lines):
+            match = re.match(r'^means llvm\.(\w+)(?:\.\w+)? .*=>$', line)
+            if match:
+                end = lines.index('end', number + 1)
+                wire[match[1]].setdefault('resolved', []).append(
+                    '\n'.join(lines[number:end + 1]))
     return rules, reg_classes
 
 

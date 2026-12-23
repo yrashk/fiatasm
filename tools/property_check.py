@@ -639,6 +639,14 @@ def lane_reference(op, width, lhs, rhs):
         op = op[:-1]
 
     def lane(a,b):
+        if op in ('sqadd','sqsub','uqadd','uqsub'):
+            signed = op.startswith('s')
+            extend = z3.SignExt if signed else z3.ZeroExt
+            x,y = extend(2,a),extend(2,b)
+            v = x+y if op.endswith('add') else x-y
+            lo = -(1 << (w-1)) if signed else 0
+            hi = lo + (1 << w)-1
+            return z3.Extract(w-1,0,z3.If(v < lo,lo,z3.If(v > hi,hi,v)))
         if op in ('shadd','uhadd','shsub','uhsub','urhadd','srhadd'):
             extend = z3.SignExt if op.startswith('s') else z3.ZeroExt
             x,y = extend(1,a),extend(1,b)
@@ -1264,7 +1272,7 @@ def bytes_only(p, rows):
     args = ', '.join(r.split(':')[0] for r in p.inputs)
     # Native extensions need their parent library's register declarations.
     source = p.path
-    if source.stem in {a + '-ext' for a in (*QEMU, 'wasm', 'ebpf', 'tileir')}:
+    if source.stem in {a + '-ext' for a in (*QEMU, 'wasm', 'ebpf', 'tileir', 'llvm')}:
         source = p.libdir / (source.stem.removesuffix('-ext') + '.fi')
     lines = [f'include "{p.libdir}/air.fi"'] if source.stem == 'air-ext' else []
     lines += [f'include "{source}"', f'rule property.run {args}', *p.when, 'end']

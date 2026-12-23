@@ -106,7 +106,16 @@ function prober(job: Job): void {
   });
 }
 
-if (isMainThread && process.argv[2] === '--meanings') {
+if (isMainThread && process.argv[2] === '--eval-meaning') {
+  try {
+    const { evaluate } = await import('./function.ts');
+    const { readFileSync } = await import('node:fs');
+    console.log(evaluate(readFileSync(process.argv[3]).toString('latin1'), process.argv.slice(4)).toString());
+  } catch {
+    console.error('invalid meaning program, arguments or execution limit');
+    process.exitCode = 1;
+  }
+} else if (isMainThread && process.argv[2] === '--meanings') {
   import('./meanrun.ts').then((m) => m.main(process.argv.slice(3))).then((rc) => { process.exitCode = rc; });
 } else if (isMainThread) {
   const w = new Worker(new URL(import.meta.url), { workerData: process.argv.slice(2), resourceLimits: { stackSizeMb: STACK_MB } });

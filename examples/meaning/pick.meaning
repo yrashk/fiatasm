@@ -1,0 +1,8 @@
+meaning pick(a: u64, b: u64, c: u64, d: u64) -> u64
+    if a <= b
+        a = c
+    else
+        a = d
+    end
+    return a
+end

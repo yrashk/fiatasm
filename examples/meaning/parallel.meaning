@@ -1,0 +1,6 @@
+meaning parallel(x: u64, y: u64, z: u64) -> u64
+    t = x * 5
+    a = y * z
+    b = a * y
+    return t + b
+end

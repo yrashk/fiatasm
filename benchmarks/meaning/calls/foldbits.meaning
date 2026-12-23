@@ -1,0 +1,17 @@
+module
+meaning foldbits_step(x:u64) -> u64
+    if x > 65535
+        t = x ^ 1365
+        return t ^ 255
+    end
+    return x >> 3
+end
+---
+meaning foldbits(x:u64, n:u64) -> u64
+    n = n & 7
+    while n
+        x = call foldbits_step(x)
+        n = n - 1
+    end
+    return x
+end

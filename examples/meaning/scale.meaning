@@ -1,0 +1,4 @@
+meaning scale(x: u64, y: u64) -> u64
+    t = x * 5
+    return t + y
+end

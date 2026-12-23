@@ -185,16 +185,17 @@ def check(target, op, w, before, after):
     return after == bpf_expected(op,w,*before.values())
 
 
-def bpf_step(code, a, b, mem):
+def bpf_step(code, a, b, mem, *, registers=None):
     """Decode and execute one RFC 9669 instruction in a bounded test frame.
 
+    A supplied register file is updated in place for multi-step tests.
     The frame models the last eight stack bytes. The PC counts 8-byte slots.
     No host pointers, system calls or kernel execution are involved.
     """
     op, regs, offset, imm = struct.unpack_from('<BBhi',code)
     cls, fun = op & 7, op >> 4
     dst, src = regs & 15, regs >> 4
-    r = [a,b]+[0]*8+[512]
+    r = registers if registers is not None else [a,b]+[0]*8+[512]
     pc = 1
     width = 32 if cls in (4,6) else 64
     mask = (1<<width)-1

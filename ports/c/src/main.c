@@ -58,7 +58,9 @@ static void *run(void *unused) {
   else if (!code && !query && !ruledb && !enc) chmod(argv_[a + 1], 0755);
   fp_result_free(&r); return NULL;
 }
+#include "../../common/meaning.h"
 int main(int argc, char **argv) {
+  if (argc > 1 && !strcmp(argv[1], "--eval-meaning")) return m_command(argc - 2, (const char *const *)(argv + 2));
   argc_ = argc; argv_ = argv;
   pthread_attr_t at; pthread_attr_init(&at); pthread_attr_setstacksize(&at, (size_t)1 << 30);
   pthread_t t; if (pthread_create(&t, &at, run, NULL)) { run(NULL); return rc_; }

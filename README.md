@@ -106,9 +106,10 @@ Run `:qemu rv64`, `:qemu x86-64`, or `:qemu arm64` to open a separate guest. Bar
 | `lib/macos.fi` `lib/macho.fi` | Apple arm64 startup and devices, dynamic Mach-O executable format |
 | `lib/wasm.fi` | WebAssembly seed |
 | `lib/air.fi` | Apple Metal AIR compute bytecode |
+| `lib/llvm.fi` | [LLVM 23 bitcode](docs/LLVM.md), SSA meanings and [scalar ELF object emission](docs/LLVM.md#compile-a-scalar-module-to-elf) |
 | `lib/tileir.fi` | [NVIDIA CUDA Tile IR bytecode](docs/TILEIR.md), public 13.1–13.5 and opt-in 13.5 SIMT preview |
 | `include/fiat.h` | Library ABI |
-| `tools/fm/` | `fiatm`: disassembler (the same rules, run backwards), meanings and a simulator made of them, in C99 |
+| `tools/fm/` | `fiatm`: disassembler (the same rules, run backwards), meanings and a simulator made of them, in C99, plus [whole-function synthesis](docs/FUNCTIONS.md) |
 | `lib/x64-on-a64.fi` | Translation sketch: x86-64 source to AArch64 bytes |
 | `examples/` | Runnable examples across targets, `lib/types.fi`, custom DSLs, C interop, JIT, overlays, and multi-unit builds (`make examples-check`) |
 | `tests/` | Conformance suite, runnable against any Fiat binary |

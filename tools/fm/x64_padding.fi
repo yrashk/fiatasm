@@ -1,0 +1,50 @@
+; Private layout candidates. Include after lib/x64.fi.
+; Intel SDM vol 2B, NOP, recommended multi-byte NOP sequences.
+
+@from "Intel SDM vol 2B, NOP"
+@says "2-byte NOP with no memory access"
+@cost 1
+rule pad2 => emit 1, 0x66, 0x90
+means pc = pc.next
+
+@from "Intel SDM vol 2B, NOP"
+@says "3-byte NOP with no memory access"
+@cost 1
+rule pad3 => emit 1, 0x0f, 0x1f, 0x00
+means pc = pc.next
+
+@from "Intel SDM vol 2B, NOP"
+@says "4-byte NOP with no memory access"
+@cost 1
+rule pad4 => emit 1, 0x0f, 0x1f, 0x40, 0x00
+means pc = pc.next
+
+@from "Intel SDM vol 2B, NOP"
+@says "5-byte NOP with no memory access"
+@cost 1
+rule pad5 => emit 1, 0x0f, 0x1f, 0x44, 0x00, 0x00
+means pc = pc.next
+
+@from "Intel SDM vol 2B, NOP"
+@says "6-byte NOP with no memory access"
+@cost 1
+rule pad6 => emit 1, 0x66, 0x0f, 0x1f, 0x44, 0x00, 0x00
+means pc = pc.next
+
+@from "Intel SDM vol 2B, NOP"
+@says "7-byte NOP with no memory access"
+@cost 1
+rule pad7 => emit 1, 0x0f, 0x1f, 0x80, 0x00, 0x00, 0x00, 0x00
+means pc = pc.next
+
+@from "Intel SDM vol 2B, NOP"
+@says "8-byte NOP with no memory access"
+@cost 1
+rule pad8 => emit 1, 0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00
+means pc = pc.next
+
+@from "Intel SDM vol 2B, NOP"
+@says "9-byte NOP with no memory access"
+@cost 1
+rule pad9 => emit 1, 0x66, 0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00
+means pc = pc.next

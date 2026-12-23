@@ -1,0 +1,4 @@
+rv64.addi.reg.reg.imm 0 -1234
+x64.imul.reg.reg.imm 3 0x12345
+rv64.srliw.reg.reg.imm 4 13
+rv64.add.reg.reg.reg 3 5

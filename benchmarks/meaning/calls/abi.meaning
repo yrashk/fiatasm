@@ -1,0 +1,24 @@
+module
+meaning weight(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> u64
+    a = a * 3
+    a = a + b
+    a = a * 3
+    a = a + c
+    a = a * 3
+    a = a + d
+    a = a * 3
+    a = a + e
+    a = a * 3
+    return a + f
+end
+---
+meaning stress(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> u64
+    temp = a / 3
+    count = 2
+    while count != 0
+        spill = call weight(f, e, d, c, b, a)
+        a = call weight(temp, spill, d, a, a, c)
+        count = count - 1
+    end
+    return a + b
+end
