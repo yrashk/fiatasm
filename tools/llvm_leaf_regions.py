@@ -88,21 +88,27 @@ def regions(names, selected, targets, direct, x, y):
 
 def displacement(rule):
     """Accept a signed displacement used only by fixed emit or pack slices."""
-    lines = [" ".join(s.split()) for s in Path(rule.file).read_text().splitlines()]
+    path = Path(rule.file)
+    lines = [" ".join(s.split()) for s in path.read_text().splitlines()]
+    helper_lines = list(lines)
+    if path.parent.name == "gen" and path.stem.endswith("-ext"):
+        parent = path.parent.parent / f"{path.stem.removesuffix('-ext')}.fi"
+        if parent.exists():
+            helper_lines.extend(" ".join(s.split()) for s in parent.read_text().splitlines())
     start = int(rule.where.rsplit(":",1)[1])
     k, = [p[1] for p in rule.pat if p[0] == "cap" and p[2] is None]
     check, call, end = lines[start:start+3]
     name, arg = check.split()
     if arg != k or end != "end" or not any(s.startswith("rule "+name+" ") and
-            len(s.split()) == 3 and ":" not in s and lines[i+1] == "end" for i,s in enumerate(lines)):
+            len(s.split()) == 3 and ":" not in s and helper_lines[i+1] == "end" for i,s in enumerate(helper_lines)):
         raise ValueError(check)
     helper, args = call.split(" ",1)
     args = args.split(", ")
-    i, = [i for i,s in enumerate(lines) if s.startswith("rule "+helper+" ")]
-    param = lines[i].split(" ",2)[2].split(", ")[args.index(k)]
+    i, = [i for i,s in enumerate(helper_lines) if s.startswith("rule "+helper+" ")]
+    param = helper_lines[i].split(" ",2)[2].split(", ")[args.index(k)]
     if sum(len(re.findall(r'\b'+k+r'\b', a)) for a in args) != 1:
         raise ValueError(call)
-    body = lines[i+1:lines.index("end",i+1)]
+    body = helper_lines[i+1:helper_lines.index("end",i+1)]
     guards = body[0].removeprefix("assert ").split(" & ")
     width, = [int(m[1]) for g in guards if (m := re.fullmatch(r"fits\((\d+), "+param+r"\)",g))]
     if not body[0].startswith("assert ") or body[0].count(param) != 1 or not 2 <= width <= 32:
