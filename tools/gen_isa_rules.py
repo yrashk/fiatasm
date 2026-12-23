@@ -6535,16 +6535,18 @@ def ebpf_property(rule):
 
 @checked_immediates('bpf')
 def generate_ebpf(cache_dir=None, online=False):
-    """Generate remaining RFC 9669 eBPF instructions (`lib/gen/ebpf-ext.fi`)."""
+    """Generate RFC 9669 eBPF instructions (`lib/gen/ebpf-ext.fi`) from vendored rfc9669.json."""
+    spec = json.loads(read_spec('ebpf/rfc9669.json', '', None, online=False).decode('utf-8'))
     existing = existing_handwritten_heads(os.path.join(LIB_DIR, 'ebpf.fi'))
+    ebpf_core_meta = isa_core_meta.EBPF_CORE_META
     out = [
-        '; gen/ebpf-ext.fi – Auto-generated Linux eBPF (RFC 9669) extension encodings.',
+        '; gen/ebpf-ext.fi – Auto-generated Linux eBPF (RFC 9669) instruction encodings.',
         ';',
         '; GENERATED FILE – DO NOT EDIT BY HAND.',
-        '; Source:    RFC 9669 (BPF Instruction Set Architecture, October 2024)',
+        '; Source:    RFC 9669 (vendored in third_party/isa-specs/ebpf/rfc9669.json)',
         '; Generator: python3 tools/gen_isa_rules.py ebpf',
-        '; Layer:     native eBPF ISA extension rules, included by `lib/ebpf.fi`.',
-        '; Note:      never shadows hand-written rules in `lib/ebpf.fi` (byte identity preserved).',
+        '; Layer:     native eBPF ISA rules, included by `lib/ebpf.fi`.',
+        '; Note:      never shadows hand-written helpers/lddw in `lib/ebpf.fi` (byte identity preserved).',
         '',
     ]
     mnem_set = set()
@@ -6555,112 +6557,120 @@ def generate_ebpf(cache_dir=None, online=False):
         nonlocal rules
         if mnem in existing:
             return
+        sig = rule_lines[0][5:].split('=>')[0].strip()
+        pat = re.sub(r'\s+', ' ', sig[len(mnem):].strip())
+        meta = ebpf_core_meta.get((mnem, pat))
+        if meta is not None:
+            out.extend(meta['says'])
         out.append(f'@from "{from_str}"')
+        if meta is not None:
+            out.extend(meta['props'])
         out.extend(rule_lines)
         mnem_set.add(mnem)
         rules += 1
         tests.extend(test_pairs)
 
-    # 1. Remaining ALU64 (sdiv, smod, movsx)
-    out.append('; ---- Remaining 64-bit ALU (RFC 9669 §4.1) ----')
+    # 1. 64-bit ALU (RFC 9669 §4.1)
+    out.append('; ---- 64-bit ALU (RFC 9669 §4.1) ----')
     out.append('')
-    for mnem, op_k, op_x, gas_op in (
-        ('sdiv', 0x37, 0x3F, 's/='),
-        ('smod', 0x97, 0x9F, 's%='),
-    ):
-        emit_rule(mnem, f'RFC 9669, §4.1 Arithmetic Instructions ({mnem.upper()}64 imm: 0x{op_k:02X}, off=1)',
-                  [f'rule {mnem} d:reg, v => bpf.insn 0x{op_k:02X}, d, 0, 1, v'],
+    for mnem, op_k_s, op_x_s, gas_op, off in spec['alu64_bin']:
+        op_k, op_x = int(op_k_s, 16), int(op_x_s, 16)
+        sfx = f', off={off}' if off else ''
+        emit_rule(mnem, f'RFC 9669, §4.1 Arithmetic Instructions ({mnem.upper()}64 imm: 0x{op_k:02X}{sfx})',
+                  [f'rule {mnem} d:reg, v => bpf.insn 0x{op_k:02X}, d, 0, {off}, v'],
                   [(f'{mnem} r1, 7', f'r1 {gas_op} 7', 'alu64')])
-        emit_rule(mnem, f'RFC 9669, §4.1 Arithmetic Instructions ({mnem.upper()}64 reg: 0x{op_x:02X}, off=1)',
-                  [f'rule {mnem} d:reg, s:reg => bpf.insn 0x{op_x:02X}, d, s, 1, 0'],
+        emit_rule(mnem, f'RFC 9669, §4.1 Arithmetic Instructions ({mnem.upper()}64 reg: 0x{op_x:02X}{sfx})',
+                  [f'rule {mnem} d:reg, s:reg => bpf.insn 0x{op_x:02X}, d, s, {off}, 0'],
                   [(f'{mnem} r1, r2', f'r1 {gas_op} r2', 'alu64')])
-    emit_rule('movsx', 'RFC 9669, §4.1 Arithmetic Instructions (MOVSX64: 0xBF, off=8/16/32)',
-              ['rule movsx d:reg, s:reg, bits',
-               '    assert (bits == 8) | (bits == 16) | (bits == 32)',
-               '    bpf.insn 0xBF, d, s, bits, 0',
-               'end'],
-              [('movsx r1, r2, 8', 'r1 = (s8) r2', 'alu64')])
+    for mnem, op_s, gas_op in spec['alu64_unary']:
+        op = int(op_s, 16)
+        emit_rule(mnem, f'RFC 9669, §4.1 Arithmetic Instructions ({mnem.upper()}64: 0x{op:02X})',
+                  [f'rule {mnem} d:reg => bpf.insn 0x{op:02X}, d, 0, 0, 0'],
+                  [(f'{mnem} r1', f'r1 = {gas_op}r1', 'alu64')])
+    for mnem, op_s, widths in spec['alu64_movsx']:
+        op = int(op_s, 16)
+        cond = ' | '.join(f'(bits == {w})' for w in widths)
+        emit_rule(mnem, f'RFC 9669, §4.1 Arithmetic Instructions (MOVSX64: 0x{op:02X}, off={"/".join(map(str, widths))})',
+                  [f'rule {mnem} d:reg, s:reg, bits',
+                   f'    assert {cond}',
+                   f'    bpf.insn 0x{op:02X}, d, s, bits, 0',
+                   'end'],
+                  [(f'{mnem} r1, r2, 8', 'r1 = (s8) r2', 'alu64')])
     out.append('')
 
-    # 2. Remaining ALU32 (BPF_ALU = 0x04)
-    out.append('; ---- Remaining 32-bit ALU (RFC 9669 §4.1) ----')
+    # 2. 32-bit ALU (RFC 9669 §4.1)
+    out.append('; ---- 32-bit ALU (RFC 9669 §4.1) ----')
     out.append('')
-    alu32_bin = [
-        ('mul32', 0x24, 0x2C, '*='), ('div32', 0x34, 0x3C, '/='),
-        ('or32', 0x44, 0x4C, '|='), ('and32', 0x54, 0x5C, '&='),
-        ('lsh32', 0x64, 0x6C, '<<='), ('rsh32', 0x74, 0x7C, '>>='),
-        ('mod32', 0x94, 0x9C, '%='), ('xor32', 0xA4, 0xAC, '^='),
-        ('arsh32', 0xC4, 0xCC, 's>>='),
-    ]
-    for mnem, op_k, op_x, gas_op in alu32_bin:
-        emit_rule(mnem, f'RFC 9669, §4.1 Arithmetic Instructions ({mnem.upper()} imm: 0x{op_k:02X})',
-                  [f'rule {mnem} d:reg, v => bpf.insn 0x{op_k:02X}, d, 0, 0, v'],
+    for mnem, op_k_s, op_x_s, gas_op, off in spec['alu32_bin']:
+        op_k, op_x = int(op_k_s, 16), int(op_x_s, 16)
+        sfx = f', off={off}' if off else ''
+        emit_rule(mnem, f'RFC 9669, §4.1 Arithmetic Instructions ({mnem.upper()} imm: 0x{op_k:02X}{sfx})',
+                  [f'rule {mnem} d:reg, v => bpf.insn 0x{op_k:02X}, d, 0, {off}, v'],
                   [(f'{mnem} r1, 7', f'w1 {gas_op} 7', 'alu32')])
-        emit_rule(mnem, f'RFC 9669, §4.1 Arithmetic Instructions ({mnem.upper()} reg: 0x{op_x:02X})',
-                  [f'rule {mnem} d:reg, s:reg => bpf.insn 0x{op_x:02X}, d, s, 0, 0'],
+        emit_rule(mnem, f'RFC 9669, §4.1 Arithmetic Instructions ({mnem.upper()} reg: 0x{op_x:02X}{sfx})',
+                  [f'rule {mnem} d:reg, s:reg => bpf.insn 0x{op_x:02X}, d, s, {off}, 0'],
                   [(f'{mnem} r1, r2', f'w1 {gas_op} w2', 'alu32')])
-    emit_rule('neg32', 'RFC 9669, §4.1 Arithmetic Instructions (NEG32: 0x84)',
-              ['rule neg32 d:reg => bpf.insn 0x84, d, 0, 0, 0'],
-              [('neg32 r1', 'w1 = -w1', 'alu32')])
-    for mnem, op_k, op_x, gas_op in (
-        ('sdiv32', 0x34, 0x3C, 's/='),
-        ('smod32', 0x94, 0x9C, 's%='),
-    ):
-        emit_rule(mnem, f'RFC 9669, §4.1 Arithmetic Instructions ({mnem.upper()} imm: 0x{op_k:02X}, off=1)',
-                  [f'rule {mnem} d:reg, v => bpf.insn 0x{op_k:02X}, d, 0, 1, v'],
-                  [(f'{mnem} r1, 7', f'w1 {gas_op} 7', 'alu32')])
-        emit_rule(mnem, f'RFC 9669, §4.1 Arithmetic Instructions ({mnem.upper()} reg: 0x{op_x:02X}, off=1)',
-                  [f'rule {mnem} d:reg, s:reg => bpf.insn 0x{op_x:02X}, d, s, 1, 0'],
-                  [(f'{mnem} r1, r2', f'w1 {gas_op} w2', 'alu32')])
-    emit_rule('movsx32', 'RFC 9669, §4.1 Arithmetic Instructions (MOVSX32: 0xBC, off=8/16)',
-              ['rule movsx32 d:reg, s:reg, bits',
-               '    assert (bits == 8) | (bits == 16)',
-               '    bpf.insn 0xBC, d, s, bits, 0',
-               'end'],
-              [('movsx32 r1, r2, 8', 'w1 = (s8) w2', 'alu32')])
+    for mnem, op_s, gas_op in spec['alu32_unary']:
+        op = int(op_s, 16)
+        emit_rule(mnem, f'RFC 9669, §4.1 Arithmetic Instructions ({mnem.upper()}: 0x{op:02X})',
+                  [f'rule {mnem} d:reg => bpf.insn 0x{op:02X}, d, 0, 0, 0'],
+                  [(f'{mnem} r1', f'w1 = {gas_op}w1', 'alu32')])
+    for mnem, op_s, widths in spec['alu32_movsx']:
+        op = int(op_s, 16)
+        cond = ' | '.join(f'(bits == {w})' for w in widths)
+        emit_rule(mnem, f'RFC 9669, §4.1 Arithmetic Instructions (MOVSX32: 0x{op:02X}, off={"/".join(map(str, widths))})',
+                  [f'rule {mnem} d:reg, s:reg, bits',
+                   f'    assert {cond}',
+                   f'    bpf.insn 0x{op:02X}, d, s, bits, 0',
+                   'end'],
+                  [(f'{mnem} r1, r2, 8', 'w1 = (s8) w2', 'alu32')])
     out.append('')
 
     # 3. Byte Swap (RFC 9669 §4.2)
     out.append('; ---- Byte Swap Instructions (RFC 9669 §4.2) ----')
     out.append('')
-    for pfx, op in (('le', 0xD4), ('be', 0xDC), ('bswap', 0xD7)):
-        for bits in (16, 32, 64):
+    for pfx, op_s, widths in spec['byteswap']:
+        op = int(op_s, 16)
+        for bits in widths:
             mnem = f'{pfx}{bits}'
             emit_rule(mnem, f'RFC 9669, §4.2 Byte Swap Instructions ({mnem.upper()}: 0x{op:02X}, imm={bits})',
                       [f'rule {mnem} d:reg => bpf.insn 0x{op:02X}, d, 0, 0, {bits}'],
                       [(f'{mnem} r1', f'r1 = {mnem} r1', 'byteswap')])
     out.append('')
 
-    # 4. Remaining JMP64 & all JMP32 (RFC 9669 §4.3)
-    out.append('; ---- Remaining 64-bit & 32-bit Jump Instructions (RFC 9669 §4.3) ----')
+    # 4. Jump, Call & Exit Instructions (RFC 9669 §4.3)
+    out.append('; ---- 64-bit & 32-bit Jump, Call & Exit Instructions (RFC 9669 §4.3) ----')
     out.append('')
-    jmp64_rest = [
-        ('jset', 0x45, 0x4D, '&'), ('jsge', 0x75, 0x7D, 's>='),
-        ('jslt', 0xC5, 0xCD, 's<'), ('jsle', 0xD5, 0xDD, 's<='),
-    ]
-    for mnem, op_k, op_x, gas_op in jmp64_rest:
+    op_ja = int(spec['jmp_special']['ja'], 16)
+    emit_rule('ja', f'RFC 9669, §4.3 Jump Instructions (JA: 0x{op_ja:02X})',
+              [f'rule ja t => bpf.jcc 0x{op_ja:02X}, 0, 0, 0, t'],
+              [('ja $+8', 'goto +0', 'jmp64')])
+    for mnem, op_k_s, op_x_s, gas_op in spec['jmp64_cond']:
+        op_k, op_x = int(op_k_s, 16), int(op_x_s, 16)
         emit_rule(mnem, f'RFC 9669, §4.3 Jump Instructions ({mnem.upper()} imm: 0x{op_k:02X})',
                   [f'rule {mnem} d:reg, v, t => bpf.jcc 0x{op_k:02X}, d, 0, v, t'],
                   [(f'{mnem} r1, 7, $+8', f'if r1 {gas_op} 7 goto +0', 'jmp64')])
         emit_rule(mnem, f'RFC 9669, §4.3 Jump Instructions ({mnem.upper()} reg: 0x{op_x:02X})',
                   [f'rule {mnem} d:reg, s:reg, t => bpf.jcc 0x{op_x:02X}, d, s, 0, t'],
                   [(f'{mnem} r1, r2, $+8', f'if r1 {gas_op} r2 goto +0', 'jmp64')])
-    emit_rule('ja32', 'RFC 9669, §4.3 Jump Instructions (JA32: 0x06, 32-bit imm offset)',
+    op_call = int(spec['jmp_special']['call'], 16)
+    emit_rule('call', f'RFC 9669, §4.3 Helper Call (CALL: 0x{op_call:02X})',
+              [f'rule call id => bpf.insn 0x{op_call:02X}, 0, 0, 0, id'],
+              [('call 1', 'call 1', 'jmp64')])
+    op_exit = int(spec['jmp_special']['exit'], 16)
+    emit_rule('exit', f'RFC 9669, §4.3 Program Exit (EXIT: 0x{op_exit:02X})',
+              [f'rule exit => bpf.insn 0x{op_exit:02X}, 0, 0, 0, 0'],
+              [('exit', 'exit', 'jmp64')])
+    op_ja32 = int(spec['jmp_special']['ja32'], 16)
+    emit_rule('ja32', f'RFC 9669, §4.3 Jump Instructions (JA32: 0x{op_ja32:02X}, 32-bit imm offset)',
               ['rule ja32 t',
                '    let .d = t - ($ + 8)',
                '    assert (.d & 7) == 0',
-               '    bpf.insn 0x06, 0, 0, 0, .d >> 3',
+               f'    bpf.insn 0x{op_ja32:02X}, 0, 0, 0, .d >> 3',
                'end'],
               [('ja32 $+8', 'gotol +0', 'jmp32')])
-    jmp32_all = [
-        ('jeq32', 0x16, 0x1E, '=='), ('jgt32', 0x26, 0x2E, '>'),
-        ('jge32', 0x36, 0x3E, '>='), ('jset32', 0x46, 0x4E, '&'),
-        ('jne32', 0x56, 0x5E, '!='), ('jsgt32', 0x66, 0x6E, 's>'),
-        ('jsge32', 0x76, 0x7E, 's>='), ('jlt32', 0xA6, 0xAE, '<'),
-        ('jle32', 0xB6, 0xBE, '<='), ('jslt32', 0xC6, 0xCE, 's<'),
-        ('jsle32', 0xD6, 0xDE, 's<='),
-    ]
-    for mnem, op_k, op_x, gas_op in jmp32_all:
+    for mnem, op_k_s, op_x_s, gas_op in spec['jmp32_cond']:
+        op_k, op_x = int(op_k_s, 16), int(op_x_s, 16)
         emit_rule(mnem, f'RFC 9669, §4.3 Jump Instructions ({mnem.upper()} imm: 0x{op_k:02X})',
                   [f'rule {mnem} d:reg, v, t => bpf.jcc 0x{op_k:02X}, d, 0, v, t'],
                   [(f'{mnem} r1, 7, $+8', f'if w1 {gas_op} 7 goto +0', 'jmp32')])
@@ -6669,14 +6679,26 @@ def generate_ebpf(cache_dir=None, online=False):
                   [(f'{mnem} r1, r2, $+8', f'if w1 {gas_op} w2 goto +0', 'jmp32')])
     out.append('')
 
-    # 5. Immediate Stores & Sign-Extending Loads (RFC 9669 §5.1–5.2)
-    out.append('; ---- Immediate Stores & Sign-Extending Loads (RFC 9669 §5.1–5.2) ----')
+    # 5. Loads & Stores (RFC 9669 §5.1–5.2)
+    out.append('; ---- Loads & Stores (RFC 9669 §5.1–5.2) ----')
     out.append('')
-    for mnem, op, cty in (('stb', 0x72, 'u8'), ('sth', 0x6A, 'u16'), ('stw', 0x62, 'u32'), ('stdw', 0x7A, 'u64')):
+    for mnem, op_s, cty in spec['ldx']:
+        op = int(op_s, 16)
+        emit_rule(mnem, f'RFC 9669, §5.1 Regular Load and Store Operations ({mnem.upper()}: 0x{op:02X})',
+                  [f'rule {mnem} d:reg, [b:reg + o] => bpf.insn 0x{op:02X}, d, b, o, 0'],
+                  [(f'{mnem} r1, [r2 + 8]', f'r1 = *({cty} *)(r2 + 8)', 'load-store')])
+    for mnem, op_s, cty in spec['stx']:
+        op = int(op_s, 16)
+        emit_rule(mnem, f'RFC 9669, §5.1 Regular Load and Store Operations ({mnem.upper()}: 0x{op:02X})',
+                  [f'rule {mnem} [b:reg + o], s:reg => bpf.insn 0x{op:02X}, b, s, o, 0'],
+                  [(f'{mnem} [r1 + 8], r2', f'*({cty} *)(r1 + 8) = r2', 'load-store')])
+    for mnem, op_s, cty in spec['st']:
+        op = int(op_s, 16)
         emit_rule(mnem, f'RFC 9669, §5.1 Regular Load and Store Operations ({mnem.upper()}: 0x{op:02X})',
                   [f'rule {mnem} [b:reg + o], v => bpf.insn 0x{op:02X}, b, 0, o, v'],
                   [(f'{mnem} [r1 + 8], 7', f'*({cty} *)(r1 + 8) = 7', 'load-store')])
-    for mnem, op, cty in (('ldxsb', 0x91, 's8'), ('ldxsh', 0x89, 's16'), ('ldxsw', 0x81, 's32')):
+    for mnem, op_s, cty in spec['ldxs']:
+        op = int(op_s, 16)
         emit_rule(mnem, f'RFC 9669, §5.2 Sign-Extension Load Operations ({mnem.upper()}: 0x{op:02X})',
                   [f'rule {mnem} d:reg, [b:reg + o] => bpf.insn 0x{op:02X}, d, b, o, 0'],
                   [(f'{mnem} r1, [r2 + 8]', f'r1 = *({cty} *)(r2 + 8)', 'load-store')])
@@ -6685,15 +6707,8 @@ def generate_ebpf(cache_dir=None, online=False):
     # 6. 64-bit Atomic Operations (RFC 9669 §5.3)
     out.append('; ---- 64-bit Atomic Operations (RFC 9669 §5.3, BPF_ATOMIC | BPF_DW | BPF_STX = 0xDB) ----')
     out.append('')
-    atomics = [
-        ('atomic.add', 0x00, 'lock *(u64 *)(r1 + 8) += r2'),
-        ('atomic.or', 0x40, 'lock *(u64 *)(r1 + 8) |= r2'),
-        ('atomic.and', 0x50, 'lock *(u64 *)(r1 + 8) &= r2'),
-        ('atomic.xor', 0xA0, 'lock *(u64 *)(r1 + 8) ^= r2'),
-        ('atomic.xchg', 0xE1, 'r2 = xchg_64(r1 + 8, r2)'),
-        ('atomic.cmpxchg', 0xF1, 'r0 = cmpxchg_64(r1 + 8, r0, r2)'),
-    ]
-    for mnem, imm_op, gas_s in atomics:
+    for mnem, imm_op_s, gas_s in spec['atomic64']:
+        imm_op = int(imm_op_s, 16)
         emit_rule(mnem, f'RFC 9669, §5.3 Atomic Operations ({mnem}: 0xDB, imm=0x{imm_op:02X})',
                   [f'rule {mnem} [b:reg + o], s:reg => bpf.insn 0xDB, b, s, o, 0x{imm_op:02X}'],
                   [(f'{mnem} [r1 + 8], r2', gas_s, 'atomic')])
@@ -6702,7 +6717,11 @@ def generate_ebpf(cache_dir=None, online=False):
     annotated = []
     for line in out:
         if line.startswith('rule '):
-            annotated.extend(ebpf_property(line))
+            sig = line[5:].split('=>')[0].strip()
+            parts = sig.split(None, 1)
+            key = (parts[0], re.sub(r'\s+', ' ', parts[1].strip()) if len(parts) > 1 else '')
+            if key not in ebpf_core_meta:
+                annotated.extend(ebpf_property(line))
         annotated.append(line)
     return gen_runtime_properties.vm_properties('\n'.join(annotated), 'ebpf'), len(mnem_set), rules, tests
 
