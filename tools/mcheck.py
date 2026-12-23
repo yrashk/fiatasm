@@ -527,6 +527,13 @@ class X64(Isa):
             return 'Unicorn (QEMU 5) mishandles BZHI and BEXTR lengths at and beyond the operand size; QEMU 8.2 checks them'
         if t.rule.head == 'cmpxchg' and any(it[0] == 'cap' and it[2] == 'reg32' for it in t.rule.pat):
             return 'Unicorn (QEMU 5) zero-extends RAX after a 32-bit CMPXCHG that succeeds; QEMU 8.2 checks it'
+        if t.rule.head == 'idiv' and any(it[0] == 'cap' and it[2] == 'reg32' for it in t.rule.pat):
+            m = re.match(r'idiv\s+(\w+)', t.lines[-1])
+            d = t.regs.get(('reg', s.lib.regs[m[1]][1]), 0) & 0xFFFFFFFF if m else 0
+            edx = t.regs.get(('reg', 2), 0) & 0xFFFFFFFF
+            eax = t.regs.get(('reg', 0), 0) & 0xFFFFFFFF
+            if edx == 0x80000000 and eax == 0 and d == 0xFFFFFFFF:
+                return 'Unicorn (QEMU 5) helper_idivl_EAX divides INT64_MIN by -1 in host C (SIGFPE); QEMU 8.2 checks it'
         return s.q_quirk(t) or s.q_reject(t.rule, t.lines[-1], lambda f, j: t.regs[f, j])
 
     _nanop = re.compile(r'(add|sub|mul|div)(sd|ss|pd)$')

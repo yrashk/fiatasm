@@ -10790,8 +10790,8 @@ means trap "illegal"
 @ensure word(0) == 0xd4000001 | (old(n) << 5)
 rule svc n
     a.require_imm n
-    assert (n >= 0) & (n < 65536)
-    emit 4, 0xD4000001|((n & 0xFFFF)<<5)
+    assert (n >> 16) == 0, "svc: immediate out of range"
+    emit 4, 0xD4000001|(n<<5)
 end
 means trap "svc"
 @from "Arm ARM (A64 XML 2023-12), SYS (SYS_CR_systeminstrs)"

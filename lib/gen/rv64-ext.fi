@@ -634,7 +634,7 @@ means trap "ecall"
 rule ebreak => emit 4, 0x00100073
 means trap "ebreak"
 
-; ---- M Extension (Multiply/Divide High) (rv_m) ----
+; ---- M Extension (Core Multiply/Divide) (rv_m) ----
 
 @from "RISC-V Unprivileged ISA v20240411, §12 M Extension (MUL, riscv-opcodes:rv_m)"
 @property mul_words
@@ -652,30 +652,6 @@ means trap "ebreak"
 @cost 3
 rule mul d:reg, a:reg, b:reg => rv.r 0x01, 0, 0x33, d, a, b
 means d = a * b
-@from "RISC-V Unprivileged ISA v20240411, §12 M Extension (MULH, riscv-opcodes:rv_m)"
-@property sampled_mulh_64 concrete-rv64
-@given x10, x11
-@when mulh x10, x10, x11
-@ensure x10 == high_product(old(x10), old(x11), 1, 1)
-@cost 3
-rule mulh d:reg, s1:reg, s2:reg => emit 4, 0x02001033 | (s2 << 20) | (s1 << 15) | (d << 7)
-means d = mulh(s1, s2)
-@from "RISC-V Unprivileged ISA v20240411, §12 M Extension (MULHSU, riscv-opcodes:rv_m)"
-@property sampled_mulhsu_64 concrete-rv64
-@given x10, x11
-@when mulhsu x10, x10, x11
-@ensure x10 == high_product(old(x10), old(x11), 1, 0)
-@cost 3
-rule mulhsu d:reg, s1:reg, s2:reg => emit 4, 0x02002033 | (s2 << 20) | (s1 << 15) | (d << 7)
-means d = mulhsu(s1, s2)
-@from "RISC-V Unprivileged ISA v20240411, §12 M Extension (MULHU, riscv-opcodes:rv_m)"
-@property sampled_mulhu_64 concrete-rv64
-@given x10, x11
-@when mulhu x10, x10, x11
-@ensure x10 == high_product(old(x10), old(x11), 0, 0)
-@cost 3
-rule mulhu d:reg, s1:reg, s2:reg => emit 4, 0x02003033 | (s2 << 20) | (s1 << 15) | (d << 7)
-means d = mulhu(s1, s2)
 @from "RISC-V Unprivileged ISA v20240411, §12 M Extension (DIV, riscv-opcodes:rv_m)"
 @property div_nonzero
 @given x10, x11
@@ -975,6 +951,33 @@ means d = sext(32, lshr(zext(32, s1), s2 & 31))
 @cost 1
 rule sraw d:reg, s1:reg, s2:reg => emit 4, 0x4000503B | (s2 << 20) | (s1 << 15) | (d << 7)
 means d = sext(32, s1) >> (s2 & 31)
+
+; ---- M Extension (Multiply High) (rv_m) ----
+
+@from "RISC-V Unprivileged ISA v20240411, §12 M Extension (MULH, riscv-opcodes:rv_m)"
+@property sampled_mulh_64 concrete-rv64
+@given x10, x11
+@when mulh x10, x10, x11
+@ensure x10 == high_product(old(x10), old(x11), 1, 1)
+@cost 3
+rule mulh d:reg, s1:reg, s2:reg => emit 4, 0x02001033 | (s2 << 20) | (s1 << 15) | (d << 7)
+means d = mulh(s1, s2)
+@from "RISC-V Unprivileged ISA v20240411, §12 M Extension (MULHSU, riscv-opcodes:rv_m)"
+@property sampled_mulhsu_64 concrete-rv64
+@given x10, x11
+@when mulhsu x10, x10, x11
+@ensure x10 == high_product(old(x10), old(x11), 1, 0)
+@cost 3
+rule mulhsu d:reg, s1:reg, s2:reg => emit 4, 0x02002033 | (s2 << 20) | (s1 << 15) | (d << 7)
+means d = mulhsu(s1, s2)
+@from "RISC-V Unprivileged ISA v20240411, §12 M Extension (MULHU, riscv-opcodes:rv_m)"
+@property sampled_mulhu_64 concrete-rv64
+@given x10, x11
+@when mulhu x10, x10, x11
+@ensure x10 == high_product(old(x10), old(x11), 0, 0)
+@cost 3
+rule mulhu d:reg, s1:reg, s2:reg => emit 4, 0x02003033 | (s2 << 20) | (s1 << 15) | (d << 7)
+means d = mulhu(s1, s2)
 
 ; ---- RV64M 32-bit Word Multiply/Divide (rv64_m) ----
 

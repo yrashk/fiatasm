@@ -79,25 +79,26 @@ def existing_handwritten_heads(lib_path):
 RV64_BASE_URL = 'https://raw.githubusercontent.com/riscv/riscv-opcodes/master'
 
 RV64_GROUPS = [
-    ('rv_i', 'RV64I Base Integer (remaining)', 'RISC-V Unprivileged ISA v20240411, §2 RV32I/RV64I'),
-    ('rv_m', 'M Extension (Multiply/Divide High)', 'RISC-V Unprivileged ISA v20240411, §12 M Extension'),
-    ('rv64_i', 'RV64I 64-bit Word Operations', 'RISC-V Unprivileged ISA v20240411, §5 RV64I'),
-    ('rv64_m', 'RV64M 32-bit Word Multiply/Divide', 'RISC-V Unprivileged ISA v20240411, §12 M Extension'),
-    ('rv_a', 'A Extension (32-bit Atomics)', 'RISC-V Unprivileged ISA v20240411, §13 A Extension'),
-    ('rv64_a', 'RV64A (64-bit Atomics)', 'RISC-V Unprivileged ISA v20240411, §13 A Extension'),
-    ('rv_f', 'F Extension (Single-Precision FP)', 'RISC-V Unprivileged ISA v20240411, §20 F Extension'),
-    ('rv64_f', 'RV64F (64-bit Int <-> Single FP)', 'RISC-V Unprivileged ISA v20240411, §20 F Extension'),
-    ('rv_d', 'D Extension (Double-Precision FP)', 'RISC-V Unprivileged ISA v20240411, §21 D Extension'),
-    ('rv64_d', 'RV64D (64-bit Int <-> Double FP)', 'RISC-V Unprivileged ISA v20240411, §21 D Extension'),
-    ('rv_zicsr', 'Zicsr (Control and Status Registers)', 'RISC-V Unprivileged ISA v20240411, §7 Zicsr'),
-    ('rv_zifencei', 'Zifencei (Instruction-Fetch Fence)', 'RISC-V Unprivileged ISA v20240411, §6 Zifencei'),
-    ('rv_zba', 'Zba (Address Generation Bitmanip)', 'RISC-V Unprivileged ISA v20240411, §28.4 Zba'),
-    ('rv64_zba', 'RV64 Zba (Word Address Generation)', 'RISC-V Unprivileged ISA v20240411, §28.4 Zba'),
-    ('rv_zbb', 'Zbb (Basic Bit Manipulation)', 'RISC-V Unprivileged ISA v20240411, §28.4 Zbb'),
-    ('rv64_zbb', 'RV64 Zbb (Word Bit Manipulation)', 'RISC-V Unprivileged ISA v20240411, §28.4 Zbb'),
-    ('rv_zbc', 'Zbc (Carry-Less Multiplication)', 'RISC-V Unprivileged ISA v20240411, §28.4 Zbc'),
-    ('rv_zbs', 'Zbs (Single-Bit Instructions)', 'RISC-V Unprivileged ISA v20240411, §28.4 Zbs'),
-    ('rv64_zbs', 'RV64 Zbs (Single-Bit Immediate)', 'RISC-V Unprivileged ISA v20240411, §28.4 Zbs'),
+    ('rv_i', 'RV64I Base Integer (remaining)', 'RISC-V Unprivileged ISA v20240411, §2 RV32I/RV64I', None),
+    ('rv_m', 'M Extension (Core Multiply/Divide)', 'RISC-V Unprivileged ISA v20240411, §12 M Extension', {'mul', 'div', 'divu', 'rem', 'remu'}),
+    ('rv64_i', 'RV64I 64-bit Word Operations', 'RISC-V Unprivileged ISA v20240411, §5 RV64I', None),
+    ('rv_m', 'M Extension (Multiply High)', 'RISC-V Unprivileged ISA v20240411, §12 M Extension', None),
+    ('rv64_m', 'RV64M 32-bit Word Multiply/Divide', 'RISC-V Unprivileged ISA v20240411, §12 M Extension', None),
+    ('rv_a', 'A Extension (32-bit Atomics)', 'RISC-V Unprivileged ISA v20240411, §13 A Extension', None),
+    ('rv64_a', 'RV64A (64-bit Atomics)', 'RISC-V Unprivileged ISA v20240411, §13 A Extension', None),
+    ('rv_f', 'F Extension (Single-Precision FP)', 'RISC-V Unprivileged ISA v20240411, §20 F Extension', None),
+    ('rv64_f', 'RV64F (64-bit Int <-> Single FP)', 'RISC-V Unprivileged ISA v20240411, §20 F Extension', None),
+    ('rv_d', 'D Extension (Double-Precision FP)', 'RISC-V Unprivileged ISA v20240411, §21 D Extension', None),
+    ('rv64_d', 'RV64D (64-bit Int <-> Double FP)', 'RISC-V Unprivileged ISA v20240411, §21 D Extension', None),
+    ('rv_zicsr', 'Zicsr (Control and Status Registers)', 'RISC-V Unprivileged ISA v20240411, §7 Zicsr', None),
+    ('rv_zifencei', 'Zifencei (Instruction-Fetch Fence)', 'RISC-V Unprivileged ISA v20240411, §6 Zifencei', None),
+    ('rv_zba', 'Zba (Address Generation Bitmanip)', 'RISC-V Unprivileged ISA v20240411, §28.4 Zba', None),
+    ('rv64_zba', 'RV64 Zba (Word Address Generation)', 'RISC-V Unprivileged ISA v20240411, §28.4 Zba', None),
+    ('rv_zbb', 'Zbb (Basic Bit Manipulation)', 'RISC-V Unprivileged ISA v20240411, §28.4 Zbb', None),
+    ('rv64_zbb', 'RV64 Zbb (Word Bit Manipulation)', 'RISC-V Unprivileged ISA v20240411, §28.4 Zbb', None),
+    ('rv_zbc', 'Zbc (Carry-Less Multiplication)', 'RISC-V Unprivileged ISA v20240411, §28.4 Zbc', None),
+    ('rv_zbs', 'Zbs (Single-Bit Instructions)', 'RISC-V Unprivileged ISA v20240411, §28.4 Zbs', None),
+    ('rv64_zbs', 'RV64 Zbs (Single-Bit Immediate)', 'RISC-V Unprivileged ISA v20240411, §28.4 Zbs', None),
 ]
 
 
@@ -2086,7 +2087,7 @@ def generate_rv64(cache_dir, online=False):
     total_mnems = 0
     test_cases = []  # (fiat_stmt, gas_stmt, ext_name)
 
-    for ext_file, title, manual_base in RV64_GROUPS:
+    for ext_file, title, manual_base, only_mnems in RV64_GROUPS:
         raw = read_spec(
             f'rv64/extensions/{ext_file}',
             f'{RV64_BASE_URL}/extensions/{ext_file}',
@@ -2100,6 +2101,8 @@ def generate_rv64(cache_dir, online=False):
                 continue
             mnem, fixed, fields = _parse_rv_line(s)
             if not re.match(r'^[a-z][a-z0-9_.]*$', mnem):
+                continue
+            if only_mnems is not None and mnem not in only_mnems:
                 continue
             if mnem in seen:
                 continue
@@ -3576,8 +3579,8 @@ def generate_a64(cache_dir, online=False):
                     if mnem == 'svc' and ops_norm == '#<imm>' and set(var_fields.keys()) == {'imm16'}:
                         _emit_a64_core('n', [
                             'a.require_imm n',
-                            'assert (n >= 0) & (n < 65536)',
-                            f'emit 4, 0x{fixed:08X}|((n & 0xFFFF)<<5)',
+                            'assert (n >> 16) == 0, "svc: immediate out of range"',
+                            f'emit 4, 0x{fixed:08X}|(n<<5)',
                         ], 'svc 0', 'svc #0')
                         continue
                     if mnem == 'fcmp' and ops_norm in ('<Dn>, <Dm>', '<Sn>, <Sm>') and set(var_fields.keys()) == {'Rn', 'Rm'}:
