@@ -218,7 +218,7 @@ def main():
         for name in ('x64.fi', 'lira-x64.fi', 'lira-means.fi', 'opt-ghost.fi'):
             shutil.copy(LIB / name, directory)
         shutil.copytree(LIB / 'gen', directory / 'gen')
-        for name in ('rv64.fi', 'lira-rv64.fi', 'types.fi', 'a64.fi', 'lira-a64.fi', 'wasm.fi'):
+        for name in ('rv64.fi', 'lira-rv64.fi', 'types.fi', 'a64.fi', 'lira-a64.fi', 'wasm.fi', 'ebpf.fi'):
             shutil.copy(LIB / name, directory)
         check_operand_mutations(directory)
         # Change only Q. The low lanes still match, but the high word can now be nonzero.
