@@ -55,12 +55,23 @@ def templates(rule, zeros):
                 yield text.replace("{s}", zero)
 
 
+def _rule_and_helper_lines(rule):
+    path = Path(rule.file)
+    lines = [" ".join(s.split()) for s in path.read_text().splitlines()]
+    helper_lines = list(lines)
+    if path.parent.name == "gen" and path.stem.endswith("-ext"):
+        parent = path.parent.parent / f"{path.stem.removesuffix('-ext')}.fi"
+        if parent.exists():
+            helper_lines.extend(" ".join(s.split()) for s in parent.read_text().splitlines())
+    return lines, helper_lines
+
+
 def domain(rule, size, op=None):
     """Recognize a signed parameter passed unchanged to a final field.
 
     Accept only simple two-line wrappers with an unconditional helper call.
     """
-    lines = [" ".join(s.split()) for s in Path(rule.file).read_text().splitlines()]
+    lines, helper_lines = _rule_and_helper_lines(rule)
     start = int(rule.where.rsplit(":", 1)[1])
     caps = [p[1] for p in rule.pat if p[0] == "cap"]
     k = caps[-1]
@@ -70,18 +81,18 @@ def domain(rule, size, op=None):
     # Only accept an empty untyped class check.
     check_name, arg = check.split()
     if arg != k or not any(s.startswith("rule " + check_name + " ") and len(s.split()) == 3
-                           and ":" not in s and lines[i+1] == "end" for i, s in enumerate(lines)):
+                           and ":" not in s and helper_lines[i+1] == "end" for i, s in enumerate(helper_lines)):
         raise ValueError(check)
     name, args = call.split(" ", 1)
     args = args.split(", ")
-    i, = [j for j, s in enumerate(lines) if s.startswith("rule " + name + " ")]
-    params = lines[i].split(" ", 2)[2].split(", ")
+    i, = [j for j, s in enumerate(helper_lines) if s.startswith("rule " + name + " ")]
+    params = helper_lines[i].split(" ", 2)[2].split(", ")
     if (len(params) != len(args) or args[-1] != k or
             any(v not in caps[:-1] and not re.fullmatch(r"0x[0-9A-Fa-f]+|[0-9]+", v)
                 for v in args[:-1])):
         raise ValueError(call)
     imm = params[-1]
-    body = lines[i+1:lines.index("end", i+1)]
+    body = helper_lines[i+1:helper_lines.index("end", i+1)]
     guards = body[0].removeprefix("assert ").split(" & ")
     width, = [int(m[1]) for g in guards if (m := re.fullmatch(r"fits\((\d+), " + imm + r"\)", g))]
     if not 2 <= width <= min(32, size * 8):
@@ -97,8 +108,8 @@ def domain(rule, size, op=None):
     if not raw:
         field = prefix[0].removeprefix("pack.start ")
         bit = body[-2].split(",")[0].removeprefix("pack.set ")
-        j, = [j for j, s in enumerate(lines) if s.startswith("bitfield " + field + " ")]
-        bits = lines[j+1:lines.index("bitfield.end", j+1)]
+        j, = [j for j, s in enumerate(helper_lines) if s.startswith("bitfield " + field + " ")]
+        bits = helper_lines[j+1:helper_lines.index("bitfield.end", j+1)]
         mask = f"0x{(1 << width) - 1:X}"
         if (bits[-1] != f"bits {bit} :: {width}" or
                 sum(int(s.split()[-1]) for s in bits) != size*8 or
@@ -523,13 +534,13 @@ def split_literal(lib, arch, pool, rules, regs, numbers, size, budget):
         d, k = caps
         if rule.meaning.body != [("set", d, ("v", k))]:
             continue
-        lines = Path(rule.file).read_text().splitlines()
+        lines, helper_lines = _rule_and_helper_lines(rule)
         start = int(rule.where.rsplit(":", 1)[1])
         body = [line.strip() for line in lines[start:lines.index("end", start)]]
         if (len(body) < 4 or body[0].split()[1:] != [k] or
                 not any(s.startswith("rule " + body[0].split()[0] + " ") and
-                        len(s.split()) == 3 and ":" not in s and lines[i+1] == "end"
-                        for i, s in enumerate(lines))):
+                        len(s.split()) == 3 and ":" not in s and helper_lines[i+1] == "end"
+                        for i, s in enumerate(helper_lines))):
             continue
         fields = [s for s in body[1:] if re.search(r"\b" + k + r"\b", s)]
         if fields != [f"emit 4, {k} & 0xFFFFFFFF", f"emit 4, ({k} >> 32) & 0xFFFFFFFF"]:
@@ -570,13 +581,13 @@ def upper_field(rule, bits, size):
     expr = ("call", "sext", [("k", width), ("bin", "&", ("v", k), ("k", mask))])
     if rule.meaning.body != [("set", d, expr)]:
         return
-    lines = [" ".join(s.split()) for s in Path(rule.file).read_text().splitlines()]
+    lines, helper_lines = _rule_and_helper_lines(rule)
     i = int(rule.where.rsplit(":", 1)[1])
     check, guard, call, end = lines[i:i+4]
     helper, arg = check.split()
     if (end != "end" or arg != k or not any(
             s.startswith("rule " + helper + " ") and ":" not in s and
-            len(s.split()) == 3 and lines[j+1] == "end" for j, s in enumerate(lines))):
+            len(s.split()) == 3 and helper_lines[j+1] == "end" for j, s in enumerate(helper_lines))):
         return
     if guard.split(', "')[0] != (f"assert (({k} & {(1<<bits)-1}) == 0) & "
                                 f"(fits({width}, {k}) | (({k} >> {width}) == 0))"):
@@ -585,15 +596,15 @@ def upper_field(rule, bits, size):
     opcode, dst, value = operands.split(", ")
     if (dst, value) != (d, k) or not re.fullmatch(r"0x[0-9a-fA-F]+|[0-9]+", opcode):
         return
-    j, = [j for j, s in enumerate(lines) if s.startswith("rule " + name + " ")]
-    op, rd, imm = lines[j].split(" ", 2)[2].split(", ")
-    field = lines[j+1].removeprefix("pack.start ")
-    p, = [p for p, s in enumerate(lines) if s == f"bitfield {field} :: t.u{width}"]
-    parts = [s.split() for s in lines[p+1:lines.index("bitfield.end", p)]]
+    j, = [j for j, s in enumerate(helper_lines) if s.startswith("rule " + name + " ")]
+    op, rd, imm = helper_lines[j].split(" ", 2)[2].split(", ")
+    field = helper_lines[j+1].removeprefix("pack.start ")
+    p, = [p for p, s in enumerate(helper_lines) if s == f"bitfield {field} :: t.u{width}"]
+    parts = [s.split() for s in helper_lines[p+1:helper_lines.index("bitfield.end", p)]]
     if len(parts) != 3 or sum(int(s[-1]) for s in parts[:2]) != bits:
         return
     a, b, c = [s[1] for s in parts]
-    if (int(parts[2][-1]) == width-bits and lines[j+1:j+7] == [
+    if (int(parts[2][-1]) == width-bits and helper_lines[j+1:j+7] == [
             f"pack.start {field}", f"pack.set {a}, {op}", f"pack.set {b}, {rd}",
             f"pack.set {c}, ({imm} >> {bits}) & 0x{mask>>bits:X}", "pack.emit", "end"]):
         return mask

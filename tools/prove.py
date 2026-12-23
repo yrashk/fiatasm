@@ -688,7 +688,8 @@ DECODE_ONLY = {
 
 def source_arms(arch):
     """Trace keys for each direct lowering arm and selected native encoder arms."""
-    paths = [Path(ROOT, 'lib', f'lira-{arch}.fi'), Path(ROOT, 'lib', f'{arch}.fi')]
+    paths = [Path(ROOT, 'lib', f'lira-{arch}.fi'), Path(ROOT, 'lib', f'{arch}.fi'),
+             Path(ROOT, 'lib', 'gen', f'{arch}-ext.fi')]
     native = {'x64': {'mov', 'x.mem', 'x.imm', 'jmp', 'x.jcc'},
               'a64': {'mov', 'a.imm', 'a.mem', 'a.bcc'},
               'rv64': {'li', 'rv.li32', 'rv.bcc'}}[arch]
@@ -729,7 +730,7 @@ def source_arms(arch):
     for key, (signature, pattern) in entries.items():
         path = Path(key[0])
         head = pattern.split()[1] if pattern != 'rule' else '<shape>'
-        if path == paths[1]:
+        if path in paths[1:]:
             arm = (signature, key[2])
             if arm in native_operands:
                 if arm not in unmatched:

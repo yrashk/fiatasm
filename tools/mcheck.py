@@ -16,7 +16,7 @@ so the two share bugs: they are one oracle used two ways.
 
 usage: mcheck.py ISA [--tests N] [--seed S] [--oracle unicorn|qemu|both] [--rule HEAD]... [--lib FILE] [--no-z3]
        mcheck.py ISA --plant     plant known mistakes in meanings and encodings; each must be caught"""
-import argparse, os, random, re, resource, subprocess, sys, tempfile, time
+import argparse, faulthandler, os, random, re, resource, subprocess, sys, tempfile, time
 from collections import ChainMap, Counter, defaultdict
 
 import importlib.util
@@ -527,6 +527,13 @@ class X64(Isa):
             return 'Unicorn (QEMU 5) mishandles BZHI and BEXTR lengths at and beyond the operand size; QEMU 8.2 checks them'
         if t.rule.head == 'cmpxchg' and any(it[0] == 'cap' and it[2] == 'reg32' for it in t.rule.pat):
             return 'Unicorn (QEMU 5) zero-extends RAX after a 32-bit CMPXCHG that succeeds; QEMU 8.2 checks it'
+        if t.rule.head == 'idiv' and any(it[0] == 'cap' and it[2] == 'reg32' for it in t.rule.pat):
+            m = re.match(r'idiv\s+(\w+)', t.lines[-1])
+            d = t.regs.get(('reg', s.lib.regs[m[1]][1]), 0) & 0xFFFFFFFF if m else 0
+            edx = t.regs.get(('reg', 2), 0) & 0xFFFFFFFF
+            eax = t.regs.get(('reg', 0), 0) & 0xFFFFFFFF
+            if edx == 0x80000000 and eax == 0 and d == 0xFFFFFFFF:
+                return 'Unicorn (QEMU 5) helper_idivl_EAX divides INT64_MIN by -1 in host C (SIGFPE); QEMU 8.2 checks it'
         return s.q_quirk(t) or s.q_reject(t.rule, t.lines[-1], lambda f, j: t.regs[f, j])
 
     _nanop = re.compile(r'(add|sub|mul|div)(sd|ss|pd)$')
@@ -1661,24 +1668,24 @@ def check_faults(isa, n, seed, heads=None, quiet=False):
 PLANTS = {
     'x64': [
         ('x64.fi', 'cf = ult(a, b)', 'cf = ult(b, a)', 'sub', 'sub borrow reversed'),
-        ('x64.fi', '    cf = lshr(d, c - 1) & 1', '    cf = lshr(d, c) & 1', 'shr', 'shr carry off by one'),
-        ('x64.fi', '    r = d >> c', '    r = lshr(d, c)', 'sar', 'sar as logical'),
-        ('x64.fi', 'means d = sext(32, s)', 'means d = s', 'movsx', 'movsxd zero-extending'),
-        ('x64.fi', '    rax = q\n    rdx = m', '    rax = m\n    rdx = q', 'div', 'div quotient and remainder swapped'),
-        ('x64.fi', 'means\n    if sf != of\n        d = s', 'means\n    if sf == of\n        d = s', 'cmovl', 'cmovl as ge'),
-        ('x64.fi', '    a = rsp - 8\n    store(8, a, v)', '    a = rsp - 8\n    store(8, rsp, v)', 'push',
+        ('gen/x64-ext.fi', '    cf = lshr(d, c - 1) & 1', '    cf = lshr(d, c) & 1', 'shr', 'shr carry off by one'),
+        ('gen/x64-ext.fi', '    r = d >> c', '    r = lshr(d, c)', 'sar', 'sar as logical'),
+        ('gen/x64-ext.fi', 'means d = sext(32, s)', 'means d = s', 'movsx', 'movsxd zero-extending'),
+        ('gen/x64-ext.fi', '    rax = q\n    rdx = m', '    rax = m\n    rdx = q', 'div', 'div quotient and remainder swapped'),
+        ('gen/x64-ext.fi', 'means\n    if sf != of\n        d = s', 'means\n    if sf == of\n        d = s', 'cmovl', 'cmovl as ge'),
+        ('gen/x64-ext.fi', '    a = rsp - 8\n    store(8, a, v)', '    a = rsp - 8\n    store(8, rsp, v)', 'push',
          'push storing above the new top'),
         ('x64.fi', 'pf = (cpop(r & 255) & 1) == 0', 'pf = (cpop(r & 255) & 1) != 0', 'add', 'parity inverted'),
         ('x64.fi', 'slice reg32 = reg[0:32] write zext', 'slice reg32 = reg[0:32] write merge', 'mov',
          '32-bit writes keeping the upper half'),
-        ('x64.fi', '        zf = 1\n        pf = 1\n        cf = 1', '        zf = 1\n        pf = 1\n        cf = 0', 'ucomisd',
+        ('gen/x64-ext.fi', '        zf = 1\n        pf = 1\n        cf = 1', '        zf = 1\n        pf = 1\n        cf = 0', 'ucomisd',
          'ucomisd unordered clearing CF'),
-        ('x64.fi', 'x.jcc 13, t', 'x.jcc 12, t', 'jge', 'jge emitting jl'),
+        ('gen/x64-ext.fi', 'x.jcc 13, t', 'x.jcc 12, t', 'jge', 'jge emitting jl'),
         ('x64.fi', '    emit 4, t - $ - 7\nend\nmeans d = t',
          '    emit 4, (t - $ - 7) ^ 1\nend\nmeans d = t', 'lea', 'RIP-relative lea displacement bit flipped'),
-        ('x64.fi', 'emit 1, 0xEB, t - $ - 2', 'emit 1, 0xEB, (t - $ - 2) ^ 1',
+        ('gen/x64-ext.fi', 'emit 1, 0xEB, t - $ - 2', 'emit 1, 0xEB, (t - $ - 2) ^ 1',
          'jmp.short', 'short JMP displacement bit flipped'),
-        ('x64.fi', 'emit 1, 0xE9\n    emit 4, t - $ - 5', 'emit 1, 0xE9\n    emit 4, (t - $ - 5) ^ 1',
+        ('gen/x64-ext.fi', 'emit 1, 0xE9\n    emit 4, t - $ - 5', 'emit 1, 0xE9\n    emit 4, (t - $ - 5) ^ 1',
          'jmp.near', 'near JMP displacement bit flipped'),
         ('x64.fi', 'emit 1, 0x70|cc, t - $ - 2', 'emit 1, 0x70|cc, (t - $ - 2) ^ 1',
          'jl', 'short JCC displacement bit flipped'),
@@ -1688,9 +1695,9 @@ PLANTS = {
          'emit 1, 0xE9\n    emit 4, t - $ - 5', 'call', 'CALL omits the return address push'),
         ('x64.fi', '0xFF, 0xD0|(r&7)', '0xFF, 0xD0|((r^1)&7)',
          'call', 'CALL target register bit flipped'),
-        ('x64.fi', '0x50|(r&7)', '0x50|((r^1)&7)',
+        ('gen/x64-ext.fi', '0x50|(r&7)', '0x50|((r^1)&7)',
          'push', 'PUSH data register bit flipped'),
-        ('x64.fi', '0x58|(r&7)', '0x58|((r^1)&7)',
+        ('gen/x64-ext.fi', '0x58|(r&7)', '0x58|((r^1)&7)',
          'pop', 'POP data register bit flipped'),
         ('x64.fi', 'x.rr 0x89, s, d', 'x.rr 0x89, s, (d^1)',
          'mov', 'MOV destination register bit flipped'),
@@ -1706,7 +1713,7 @@ PLANTS = {
          'or', 'OR encoded as XOR'),
         ('x64.fi', 'x.rr 0x31, s, d', 'x.rr 0x21, s, d',
          'xor', 'XOR encoded as AND'),
-        ('x64.fi', '    d = i2f(64, s, 64, 1, rm)\n    e = fexc(i2f(64, s, 64, 1, rm))\n    mxcsr = mxcsr |',
+        ('gen/x64-ext.fi', '    d = i2f(64, s, 64, 1, rm)\n    e = fexc(i2f(64, s, 64, 1, rm))\n    mxcsr = mxcsr |',
          '    d = i2f(64, s, 64, 1, rm)\n    e = fexc(i2f(64, s, 64, 1, rm))\n    mxcsr = 0x1F80 |', 'cvtsi2sd',
          'cvtsi2sd replacing the sticky flags (QEMU only)'),
         ('gen/x64-ext.fi', 'cf = ult(r, a) | (c & (r == a))', 'cf = ult(r, a)', 'adc', 'adc losing the carry-in carry'),
@@ -1716,14 +1723,14 @@ PLANTS = {
     ],
     # (file under lib/, text, planted text, rule head, what): each must make the check fail
     'rv64': [
-        ('rv64.fi', 'means d = s >> n', 'means d = lshr(s, n)', 'srai', 'srai as logical'),
-        ('rv64.fi', 'means d = ult(s, v)', 'means d = s < v', 'sltiu', 'sltiu as signed'),
-        ('rv64.fi', 'means d = sext(16, load(2, b + o))', 'means d = load(2, b + o)', 'lh', 'lh zero-extending'),
-        ('rv64.fi', '    n = (s + o) & -2', '    n = s + o', 'jalr', 'jalr keeping bit 0'),
-        ('rv64.fi', 'a, b\nmeans\n    if b == 0\n        d = -1\n    else\n        if (a ==',
+        ('gen/rv64-ext.fi', 'means d = s >> n', 'means d = lshr(s, n)', 'srai', 'srai as logical'),
+        ('gen/rv64-ext.fi', 'means d = ult(s, v)', 'means d = s < v', 'sltiu', 'sltiu as signed'),
+        ('gen/rv64-ext.fi', 'means d = sext(16, load(2, b + o))', 'means d = load(2, b + o)', 'lh', 'lh zero-extending'),
+        ('gen/rv64-ext.fi', '    n = (s + o) & -2', '    n = s + o', 'jalr', 'jalr keeping bit 0'),
+        ('gen/rv64-ext.fi', 'a, b\nmeans\n    if b == 0\n        d = -1\n    else\n        if (a ==',
          'a, b\nmeans\n    if b == 0\n        d = 0\n    else\n        if (a ==', 'div', 'div by zero giving 0'),
-        ('rv64.fi', 'means d = sext(32, imm & 0xFFFFF000)', 'means d = imm & 0xFFFFF000', 'lui', 'lui zero-extending'),
-        ('rv64.fi', 'means d = a - b', 'means d = b - a', 'sub', 'sub reversed'),
+        ('gen/rv64-ext.fi', 'means d = sext(32, imm & 0xFFFFF000)', 'means d = imm & 0xFFFFF000', 'lui', 'lui zero-extending'),
+        ('gen/rv64-ext.fi', 'means d = a - b', 'means d = b - a', 'sub', 'sub reversed'),
         ('gen/rv64-ext.fi', 'means d = sext(32, s1) >> (s2 & 31)', 'means d = sext(32, s1) >> (s2 & 63)', 'sraw',
          'sraw masking 63 (generated)'),
         ('gen/rv64-ext.fi', 'means d = cpop(s1)', 'means d = cpop(s1) + 1', 'cpop', 'cpop off by one (Zbb: QEMU only)'),
@@ -1736,13 +1743,13 @@ PLANTS = {
          'fsgnjn.s', 'fsgnjn.s not NaN-boxing (QEMU only)'),
         ('gen/rv64-ext.fi', 'means d = fbox(32, load(4, s1 + imm))', 'means d = load(4, s1 + imm)', 'flw',
          'flw not NaN-boxing (QEMU only)'),
-        ('rv64.fi', 'rv.bcc 5, a, b, t', 'rv.bcc 4, a, b, t',
+        ('gen/rv64-ext.fi', 'rv.bcc 5, a, b, t', 'rv.bcc 4, a, b, t',
          'bge', 'bge emitting blt'),
-        ('rv64.fi', '    emit 4, 0x40000000|((n & 63)<<20)|(s<<15)|(5<<12)|(d<<7)|0x13',
-         '    emit 4, ((n & 63)<<20)|(s<<15)|(5<<12)|(d<<7)|0x13', 'srai', 'srai emitting srli'),
-        ('rv64.fi', 'rule sltu d:reg, a:reg, b:reg => rv.r 0x00, 3, 0x33, d, a, b',
+        ('gen/rv64-ext.fi', '    emit 4, 0x40005013 | ((n & 0x3F) << 20) | (s << 15) | (d << 7)',
+         '    emit 4, 0x00005013 | ((n & 0x3F) << 20) | (s << 15) | (d << 7)', 'srai', 'srai emitting srli'),
+        ('gen/rv64-ext.fi', 'rule sltu d:reg, a:reg, b:reg => rv.r 0x00, 3, 0x33, d, a, b',
          'rule sltu d:reg, a:reg, b:reg => rv.r 0x00, 3, 0x33, d, b, a', 'sltu', 'sltu with operands swapped'),
-        ('rv64.fi', 'rv.u 0x17, d, imm',
+        ('gen/rv64-ext.fi', 'rv.u 0x17, d, imm',
          'rv.u 0x17, d, imm ^ 0x1000', 'auipc', 'AUIPC displacement bit flipped'),
         ('rv64.fi', '(((off>>1)&0x3FF)<<21)', '((((off>>1)&0x3FF)<<21) ^ 0x400000)',
          'jal', 'JAL displacement bit flipped'),
@@ -1750,27 +1757,27 @@ PLANTS = {
          'blt', 'short BLT displacement bit flipped'),
         ('rv64.fi', 'rv.b f3 ^ 1, s1, s2, 8', 'rv.b f3 ^ 1, s1, s2, 12',
          'blt', 'far BLT skip displacement bit flipped'),
-        ('rv64.fi', 'rv.jal d, t - $',
+        ('gen/rv64-ext.fi', 'rv.jal d, t - $',
          'rv.jal (d & -2), t - $', 'jal', 'JAL clears the low destination bit'),
-        ('rv64.fi', 'rv.i 0, 0x67, d, s, o', 'rv.i 0, 0x67, d, (s ^ 1), o',
+        ('gen/rv64-ext.fi', 'rv.i 0, 0x67, d, s, o', 'rv.i 0, 0x67, d, (s ^ 1), o',
          'jalr', 'JALR target register bit flipped'),
-        ('rv64.fi', 'rv.s 3, s, b, o', 'rv.s 3, (s^1), b, o',
+        ('gen/rv64-ext.fi', 'rv.s 3, s, b, o', 'rv.s 3, (s^1), b, o',
          'sd', 'SD data register bit flipped'),
-        ('rv64.fi', 'rv.i 3, 0x03, d, b, o', 'rv.i 3, 0x03, (d^1), b, o',
+        ('gen/rv64-ext.fi', 'rv.i 3, 0x03, d, b, o', 'rv.i 3, 0x03, (d^1), b, o',
          'ld', 'LD data register bit flipped'),
-        ('rv64.fi', 'rv.i 0, 0x13, d, s, v', 'rv.i 0, 0x13, (d^1), s, v',
+        ('gen/rv64-ext.fi', 'rv.i 0, 0x13, d, s, v', 'rv.i 0, 0x13, (d^1), s, v',
          'addi', 'ADDI destination register bit flipped'),
-        ('rv64.fi', 'rv.i 0, 0x13, d, s, v', 'rv.i 0, 0x13, d, (s^1), v',
+        ('gen/rv64-ext.fi', 'rv.i 0, 0x13, d, s, v', 'rv.i 0, 0x13, d, (s^1), v',
          'addi', 'ADDI source register bit flipped'),
-        ('rv64.fi', 'rv.r 0x00, 0, 0x33, d, a, b', 'rv.r 0x20, 0, 0x33, d, a, b',
+        ('gen/rv64-ext.fi', 'rv.r 0x00, 0, 0x33, d, a, b', 'rv.r 0x20, 0, 0x33, d, a, b',
          'add', 'ADD encoded as SUB'),
-        ('rv64.fi', 'rv.r 0x20, 0, 0x33, d, a, b', 'rv.r 0x00, 0, 0x33, d, a, b',
+        ('gen/rv64-ext.fi', 'rv.r 0x20, 0, 0x33, d, a, b', 'rv.r 0x00, 0, 0x33, d, a, b',
          'sub', 'SUB encoded as ADD'),
-        ('rv64.fi', 'rv.r 0x00, 7, 0x33, d, a, b', 'rv.r 0x00, 6, 0x33, d, a, b',
+        ('gen/rv64-ext.fi', 'rv.r 0x00, 7, 0x33, d, a, b', 'rv.r 0x00, 6, 0x33, d, a, b',
          'and', 'AND encoded as OR'),
-        ('rv64.fi', 'rv.r 0x00, 6, 0x33, d, a, b', 'rv.r 0x00, 4, 0x33, d, a, b',
+        ('gen/rv64-ext.fi', 'rv.r 0x00, 6, 0x33, d, a, b', 'rv.r 0x00, 4, 0x33, d, a, b',
          'or', 'OR encoded as XOR'),
-        ('rv64.fi', 'rv.r 0x00, 4, 0x33, d, a, b', 'rv.r 0x00, 7, 0x33, d, a, b',
+        ('gen/rv64-ext.fi', 'rv.r 0x00, 4, 0x33, d, a, b', 'rv.r 0x00, 7, 0x33, d, a, b',
          'xor', 'XOR encoded as AND'),
     ],
     'a64': [
@@ -1778,23 +1785,23 @@ PLANTS = {
         ('a64.fi', '    cf = ule(y, x)\n    vf = lshr((x ^ y) & (x ^ r), 63)\nend\n@from "Arm ARM A-profile, C6.2 CMP (SUBS with Rd=XZR, shifted',
          '    cf = ult(y, x)\n    vf = lshr((x ^ y) & (x ^ r), 63)\nend\n@from "Arm ARM A-profile, C6.2 CMP (SUBS with Rd=XZR, shifted',
          'cmp', 'cmp carry as strict borrow'),
-        ('a64.fi', 'means\n    if !zf & (nf == vf)\n        d = n', 'means\n    if nf == vf\n        d = n', 'csel.gt', 'csel.gt as ge'),
-        ('a64.fi', '    if m == 0\n        d = 0\n    else\n        d = udiv(n, m)', '    if m == 0\n        d = -1\n    else\n        d = udiv(n, m)',
+        ('gen/a64-ext.fi', 'means\n    if !zf & (nf == vf)\n        d = n', 'means\n    if nf == vf\n        d = n', 'csel.gt', 'csel.gt as ge'),
+        ('gen/a64-ext.fi', '    if m == 0\n        d = 0\n    else\n        d = udiv(n, m)', '    if m == 0\n        d = -1\n    else\n        d = udiv(n, m)',
          'udiv', 'udiv by zero giving -1'),
-        ('a64.fi', 'means d = t & -4096', 'means d = t', 'adrp', 'adrp keeping the page offset'),
-        ('a64.fi', '0x10000000|(((t-$)&3)<<29)|((((t-$)>>2)&0x7FFFF)<<5)|d',
+        ('gen/a64-ext.fi', 'means d = t & -4096', 'means d = t', 'adrp', 'adrp keeping the page offset'),
+        ('gen/a64-ext.fi', '0x10000000|(((t-$)&3)<<29)|((((t-$)>>2)&0x7FFFF)<<5)|d',
          '(0x10000000|(((t-$)&3)<<29)|((((t-$)>>2)&0x7FFFF)<<5)|d) ^ 0x20000000',
          'adr', 'ADR displacement bit flipped'),
-        ('a64.fi', 'emit 4, 0x14000000|(((t-$)>>2)&0x3FFFFFF)',
+        ('gen/a64-ext.fi', 'emit 4, 0x14000000|(((t-$)>>2)&0x3FFFFFF)',
          'emit 4, (0x14000000|(((t-$)>>2)&0x3FFFFFF)) ^ 1', 'b', 'B displacement bit flipped'),
         ('a64.fi', '0x54000000|((((t-$)>>2)&0x7FFFF)<<5)|cc',
          '(0x54000000|((((t-$)>>2)&0x7FFFF)<<5)|cc) ^ 0x20',
          'b.lt', 'short B.cond displacement bit flipped'),
         ('a64.fi', 'emit 4, 0x54000040|(cc^1)', 'emit 4, 0x54000060|(cc^1)',
          'b.lt', 'far B.cond skip displacement bit flipped'),
-        ('a64.fi', '0x94000000|(((t-$)>>2)&0x3FFFFFF)',
+        ('gen/a64-ext.fi', '0x94000000|(((t-$)>>2)&0x3FFFFFF)',
          '0x14000000|(((t-$)>>2)&0x3FFFFFF)', 'bl', 'BL omits the X30 write'),
-        ('a64.fi', '0xD63F0000|(n<<5)', '0xD63F0000|((n^1)<<5)',
+        ('gen/a64-ext.fi', '0xD63F0000 | (n << 5)', '0xD63F0000 | ((n ^ 1) << 5)',
          'blr', 'BLR target register bit flipped'),
         ('a64.fi', '0xF81F0FE0|r', '0xF81F0FE0|(r^1)',
          'push', 'PUSH data register bit flipped'),
@@ -1808,22 +1815,22 @@ PLANTS = {
          'add', 'ADD encoded as SUB'),
         ('a64.fi', 'a.rrr 0xCB000000, d, n, m', 'a.rrr 0x8B000000, d, n, m',
          'sub', 'SUB encoded as ADD'),
-        ('a64.fi', 'a.rrr 0x8A000000, d, n, m', 'a.rrr 0xAA000000, d, n, m',
+        ('gen/a64-ext.fi', 'a.rrr 0x8A000000, d, n, m', 'a.rrr 0xAA000000, d, n, m',
          'and', 'AND encoded as ORR'),
-        ('a64.fi', 'a.rrr 0xAA000000, d, n, m', 'a.rrr 0xCA000000, d, n, m',
+        ('gen/a64-ext.fi', 'a.rrr 0xAA000000, d, n, m', 'a.rrr 0xCA000000, d, n, m',
          'orr', 'ORR encoded as EOR'),
-        ('a64.fi', 'a.rrr 0xCA000000, d, n, m', 'a.rrr 0x8A000000, d, n, m',
+        ('gen/a64-ext.fi', 'a.rrr 0xCA000000, d, n, m', 'a.rrr 0x8A000000, d, n, m',
          'eor', 'EOR encoded as AND'),
         ('a64.fi', '    sp = sp - 16\n    store(8, sp, r)', '    store(8, sp - 8, r)\n    sp = sp - 16', 'push', 'push storing in the wrong slot'),
-        ('a64.fi', '        d = fsub(64, n, m, 0)', '        d = fsub(64, m, n, 0)', 'fsub', 'fsub reversed'),
-        ('a64.fi', '    if feq(64, n, m)\n            nf = 0\n            zf = 1\n            cf = 1',
+        ('gen/a64-ext.fi', '        d = fsub(64, n, m, 0)', '        d = fsub(64, m, n, 0)', 'fsub', 'fsub reversed'),
+        ('gen/a64-ext.fi', '    if feq(64, n, m)\n            nf = 0\n            zf = 1\n            cf = 1',
          '    if feq(64, n, m)\n            nf = 0\n            zf = 1\n            cf = 0', 'fcmp', 'fcmp equal clearing C'),
-        ('a64.fi', 'a.bcc 10, t', 'a.bcc 12, t', 'b.ge', 'b.ge emitting b.gt'),
-        ('a64.fi', 'rule csel.eq d:reg, n:reg, m:reg => a.csel 0, d, n, m', 'rule csel.eq d:reg, n:reg, m:reg => a.csel 0, d, m, n',
+        ('gen/a64-ext.fi', 'a.bcc 10, t', 'a.bcc 12, t', 'b.ge', 'b.ge emitting b.gt'),
+        ('gen/a64-ext.fi', 'rule csel.eq d:reg, n:reg, m:reg => a.csel 0, d, n, m', 'rule csel.eq d:reg, n:reg, m:reg => a.csel 0, d, m, n',
          'csel.eq', 'csel.eq with operands swapped'),
         ('a64.fi', 'emit 4, 0x92800000|((~v)<<5)|d', 'emit 4, 0xD2800000|((~v)<<5)|d',
          'mov', 'mov emitting movz for movn'),
-        ('a64.fi', '    if ((a & 15) + 8) > 16       ; FEAT_LSE2: inside one 16-byte block\n        trap "misaligned"\n    end\n    v = load(8, a)\n    store(8, a, v + s)',
+        ('gen/a64-ext.fi', '    if ((a & 15) + 8) > 16       ; FEAT_LSE2: inside one 16-byte block\n        trap "misaligned"\n    end\n    v = load(8, a)\n    store(8, a, v + s)',
          '    v = load(8, a)\n    store(8, a, v + s)', 'ldaddal', 'ldaddal ignoring alignment'),
     ],
 }
@@ -1867,6 +1874,9 @@ def plant(isa_cls, n, seed):
 
 
 def main():
+    faulthandler.enable()
+    if hasattr(sys.stdout, 'reconfigure'):
+        sys.stdout.reconfigure(line_buffering=True)
     ap = argparse.ArgumentParser(description='Check meanings against emulators')
     ap.add_argument('isa', choices=sorted(ISAS))
     ap.add_argument('--tests', type=int, default=3000)

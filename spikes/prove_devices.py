@@ -6,7 +6,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from prove import ARCH_INFO, DEFAULT_FIAT, LINK, ROOT, assemble_programs
 from prove import bv64, call_boundary, load_le, solve, state_mismatch, store_le
-from prove_immediates import Encoder, Materialized, VALUE, lines, rule_body, sign_extend
+from prove_immediates import Encoder, Materialized, VALUE, lines, read_library, rule_body, sign_extend
 from prove_memory import a64_access, a64_address, rv_access, rv_address, x64_access
 from prove_rv_literals import bitfields
 
@@ -199,7 +199,7 @@ def main():
                     raise
             else:
                 raise AssertionError(f'{arch} accepted invalid device index {invalid}')
-        prove_indices(arch, library.read_text(), library.with_name(f'{arch}.fi').read_text())
+        prove_indices(arch, library.read_text(), read_library(library.with_name(f'{arch}.fi')))
 
 
 if __name__ == '__main__':

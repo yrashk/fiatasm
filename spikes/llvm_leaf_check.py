@@ -451,17 +451,20 @@ def immediates(root):
     from llvm_leaf import upper_field
     upper = copy(lib.find("lui x10, 4096")[0].rule)
     assert upper_field(upper, 12, 4) == 0xfffff000
-    source = Path(upper.file).read_text()
+    parent_src = Path("lib/rv64.fi").read_text()
+    source = Path(upper.file).read_text() + "\n" + parent_src
     upper.file = root / "bad_upper.fi"
     for old, new in (("(imm & 4095)", "(imm & 8191)"), ("(imm >> 12) & 0xFFFFF", "(imm >> 13) & 0xFFFFF")):
+        assert old in source, old
         upper.file.write_text(source.replace(old, new))
         assert upper_field(upper, 12, 4) is None
 
-    source = Path(rule.file).read_text()
+    source = Path(rule.file).read_text() + "\n" + parent_src
     rule.file = root / "bad.fi"
     for old, new in (("fits(12, imm)", "fits(11, imm)"),
                      ("imm & 0xFFF", "imm & 0x7FF"),
                      ("rv.i 0, 0x13, d, s, v", "rv.i 0, 0x13, d, s, v + 1")):
+        assert old in source, old
         rule.file.write_text(source.replace(old, new))
         try:
             domain(rule, 4, "+")

@@ -9,7 +9,7 @@ from collections import Counter
 from pathlib import Path
 import re
 
-from prove_immediates import Encoder, Materialized, VALUE, bits, lines, sign_extend
+from prove_immediates import Encoder, Materialized, VALUE, bits, lines, read_library, sign_extend
 from prove import ARCH_INFO, ROOT, bv64, solve
 
 DEST = 'init_r1'
@@ -171,6 +171,6 @@ def prove_rv_alu(lira, native):
 
 if __name__ == '__main__':
     lib = Path(ROOT, 'lib')
-    lira, native = (lib / 'lira-rv64.fi').read_text(), (lib / 'rv64.fi').read_text()
+    lira, native = (lib / 'lira-rv64.fi').read_text(), read_library(lib / 'rv64.fi')
     prove_rv_set(lira, native)
     prove_rv_alu(lira, native)

@@ -326,11 +326,13 @@ def wasm_float(op):
 
 
 def attach(text, arch):
+    raw_lines = text.splitlines(keepends=True)
     out = []
-    for line in text.splitlines(keepends=True):
+    for idx, line in enumerate(raw_lines):
         m = re.match(r'^rule ([\w.]+) (.+)', line)
         meaning = []
-        if m:
+        has_means = idx + 1 < len(raw_lines) and raw_lines[idx + 1].startswith('means')
+        if m and not (arch == 'x64' and has_means):
             op = m[1]
             types = [arg.split(':')[-1] for arg in m[2].split(' =>')[0].split(', ')]
             if arch == 'a64':
@@ -347,7 +349,7 @@ def attach(text, arch):
             if props and props[0].split()[-1] in ('neon','sse') and ' => ' in line:
                 target = props[0].split()[-1]
                 model, width = re.findall(r'"(\w+)", (\d+)',props[-1])[0]
-                if not model.removeprefix('low64_').startswith('fp_'):
+                if not has_means and not model.removeprefix('low64_').startswith('fp_'):
                     meaning = packed_body(target, model, int(width))
                 if meaning:
                     props.insert(1, '@prove lanes')
@@ -390,14 +392,20 @@ def wasm(op):
 
 
 def vm_properties(text, target):
+    import isa_core_meta
+    core_meta = getattr(isa_core_meta, f'{target.upper()}_CORE_META', {})
     out = []
     for line in text.splitlines(keepends=True):
         if line.startswith('rule '):
-            if target == 'spirv':
-                props = spirv(line.split()[1])
-            else:
-                props = wasm(line.split()[1]) if target == 'wasm' else ebpf(line)
-            out.extend(p+'\n' for p in props)
+            sig = line[5:].split('=>')[0].strip()
+            parts = sig.split(None, 1)
+            key = (parts[0], re.sub(r'\s+', ' ', parts[1].strip()) if len(parts) > 1 else '')
+            if key not in core_meta:
+                if target == 'spirv':
+                    props = spirv(line.split()[1])
+                else:
+                    props = wasm(line.split()[1]) if target == 'wasm' else ebpf(line)
+                out.extend(p+'\n' for p in props)
         out.append(line)
     return ''.join(out)
 

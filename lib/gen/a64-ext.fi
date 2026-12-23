@@ -117,6 +117,29 @@ means
     vf = lshr((x ^ u) & (y ^ u), 63) & 1
     d = u
 end
+@says "add low 12 bits of target address to page register (pairs with adrp)"
+@from "Arm ARM (A64 XML 2023-12), ADD_addsub_imm (ADD_64_addsub_imm)"
+@property extra_low12
+@given x0
+@when add.lo12 x0, x0, 0x123abc
+@ensure x0 == old(x0) + 0xabc
+@cost 1
+rule add.lo12 d:reg, n:reg, t
+    a.require_imm t
+    emit 4, 0x91000000|((t&0xFFF)<<10)|(n<<5)|d
+end
+means
+    a = n
+    if idx(n) == 31
+        a = sp
+    end
+    r = a + (t & 0xFFF)
+    if idx(d) == 31
+        sp = r
+    else
+        d = r
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), ADDS_addsub_shift (ADDS_32_addsub_shift)"
 @property adds_32 a64
 @given x0, x1
@@ -155,6 +178,81 @@ means
     vf = lshr((x ^ u) & (y ^ u), 63) & 1
     d = u
 end
+@says "PC-relative address within +/- 1 MiB (signed 21-bit byte offset)"
+@from "Arm ARM (A64 XML 2023-12), ADR (ADR_only_pcreladdr)"
+@property control_adr
+@given x0
+@relative x0
+@when adr x0, origin + 259
+@ensure x0 == 259
+@cost 1
+rule adr d:reg, t
+    a.require_imm t
+    assert fits(21, t - $)
+    emit 4, 0x10000000|(((t-$)&3)<<29)|((((t-$)>>2)&0x7FFFF)<<5)|d
+end
+means d = t
+@says "PC-relative 4 KiB page address within +/- 4 GiB (signed 21-bit page delta)"
+@from "Arm ARM (A64 XML 2023-12), ADRP (ADRP_only_pcreladdr)"
+@property control_adrp
+@given x0
+@relative x0 page
+@when adrp x0, origin - 8192
+@ensure x0 == -8192
+@cost 1
+rule adrp d:reg, t
+    a.require_imm t
+    assert fits(21, (t >> 12) - ($ >> 12))
+    emit 4, 0x90000000|((((t>>12)-($>>12))&3)<<29)|(((((t>>12)-($>>12))>>2)&0x7FFFF)<<5)|d
+end
+means d = t & -4096
+@says "64-bit logical bitmask immediate; an all-ones element (imms low bits all set, or imms 62/63 with N 0) is reserved: op | (N<<22) | (immr<<16) | (imms<<10) | (Rn<<5) | Rd"
+@from "Arm ARM (A64 XML 2023-12), AND_log_imm (AND_64_log_imm)"
+@property extra_and_mask
+@given x0
+@when and.imm x0, x0, 1, 5, 7
+@ensure x0 == old(x0) & 0xf800000000000007
+@cost 1
+rule and.imm d:reg, n:reg, N, immr, imms
+    a.require_imm N
+    a.require_imm immr
+    a.require_imm imms
+    assert (((N == 1) & ((imms >> 6) == 0) & (imms != 63)) | ((N == 0) & ((((imms >> 5) == 0) & (imms != 31)) | (((imms >> 4) == 2) & (imms != 47)) | (((imms >> 3) == 6) & (imms != 55)) | (((imms >> 2) == 14) & (imms != 59)) | (imms == 60)))) & ((immr >> 6) == 0), "and.imm: not a bitmask immediate (N, immr, imms)"
+    emit 4, 0x92000000|(N<<22)|(immr<<16)|(imms<<10)|(n<<5)|d
+end
+means
+    r = n & decodebitmasks(N, immr, imms)
+    if idx(d) == 31
+        sp = r
+    else
+        d = r
+    end
+end
+@from "Arm ARM (A64 XML 2023-12), AND_log_shift (AND_32_log_shift)"
+@property and_low32
+@given x0, x1
+@when and w0, w0, w1
+@ensure x0 == (old(x0) & old(x1)) & 0xffffffff
+@ensure x1 == old(x1)
+@cost 1
+rule and d:wreg, n:wreg, m:wreg => a.rrr 0x0A000000, d, n, m
+means d = n & m
+@from "Arm ARM (A64 XML 2023-12), AND_log_shift (AND_64_log_shift)"
+@property and_words
+@given x0, x1
+@when and x0, x0, x1
+@ensure x0 == old(x0) & old(x1)
+@ensure x1 == old(x1)
+@property aliases_and
+@operand dst in x0, x2
+@operand rhs in x0, x1
+@operand lhs in x0, x1
+@given dst, lhs, rhs
+@when and dst, lhs, rhs
+@ensure dst == (old(lhs) & old(rhs))
+@cost 1
+rule and d:reg, n:reg, m:reg => a.rrr 0x8A000000, d, n, m
+means d = n & m
 @from "Arm ARM (A64 XML 2023-12), ANDS_log_shift (ANDS_32_log_shift)"
 @property ands_32 a64
 @given x0, x1
@@ -172,6 +270,21 @@ means
     d = r
 end
 @from "Arm ARM (A64 XML 2023-12), ANDS_log_shift (ANDS_64_log_shift)"
+@property extra_tst
+@given x0, x1, x2
+@when tst x0, x1
+@when cset.eq x2
+@ensure x2 == select(old(x0) & old(x1), 0, 1)
+@cost 1
+rule tst n:reg, m:reg => a.rrr 0xEA000000, 31, n, m
+means
+    r = n & m
+    nf = lshr(r, 63)
+    zf = r == 0
+    cf = 0
+    vf = 0
+end
+@from "Arm ARM (A64 XML 2023-12), ANDS_log_shift (ANDS_64_log_shift)"
 @property ands_64 a64
 @given x0, x1
 @when ands x0, x0, x1
@@ -187,6 +300,15 @@ means
     vf = 0
     d = r
 end
+@from "Arm ARM (A64 XML 2023-12), ASRV (ASRV_64_dp_2src)"
+@property asrv_variable
+@given x0, x1
+@when asrv x0, x0, x1
+@ensure x0 == asr(old(x0), (old(x1) & 63))
+@ensure x1 == old(x1)
+@cost 1
+rule asrv d:reg, n:reg, m:reg => a.rrr 0x9AC02800, d, n, m
+means d = n >> (m & 63)
 @from "Arm ARM (A64 XML 2023-12), AUTDA (AUTDA_64P_dp_1src)"
 @property encoding_autda bytes
 @given a:u8, b:u8
@@ -385,6 +507,257 @@ means
     end
     x30 = undefined
 end
+@from "Arm ARM (A64 XML 2023-12), B_cond (B_only_condbranch)"
+@property branch_b_eq
+@given x0, x1
+@exit taken
+@when cmp x0, x1
+@when b.eq taken
+@ensure taken == select((old(x0) - old(x1)), 0, 1)
+@cost 1
+rule b.eq t
+    a.require_imm t
+    a.bcc 0, t
+end
+means
+    if zf
+        pc = t
+    end
+end
+@from "Arm ARM (A64 XML 2023-12), B_cond (B_only_condbranch)"
+@property branch_b_ne
+@given x0, x1
+@exit taken
+@when cmp x0, x1
+@when b.ne taken
+@ensure taken == select((old(x0) - old(x1)), 0, 1) ^ 1
+@cost 1
+rule b.ne t
+    a.require_imm t
+    a.bcc 1, t
+end
+means
+    if !zf
+        pc = t
+    end
+end
+@from "Arm ARM (A64 XML 2023-12), B_cond (B_only_condbranch)"
+@property branch_b_hs
+@given x0, x1
+@exit taken
+@when cmp x0, x1
+@when b.hs taken
+@ensure taken == sltu(old(x0), old(x1)) ^ 1
+@cost 1
+rule b.hs t
+    a.require_imm t
+    a.bcc 2, t
+end
+means
+    if cf
+        pc = t
+    end
+end
+@from "Arm ARM (A64 XML 2023-12), B_cond (B_only_condbranch)"
+@property branch_b_lo
+@given x0, x1
+@exit taken
+@when cmp x0, x1
+@when b.lo taken
+@ensure taken == sltu(old(x0), old(x1))
+@cost 1
+rule b.lo t
+    a.require_imm t
+    a.bcc 3, t
+end
+means
+    if !cf
+        pc = t
+    end
+end
+@from "Arm ARM (A64 XML 2023-12), B_cond (B_only_condbranch)"
+@property branch_b_mi
+@given x0, x1
+@exit taken
+@when cmp x0, x1
+@when b.mi taken
+@ensure taken == ((old(x0) - old(x1)) >> 63)
+@cost 1
+rule b.mi t
+    a.require_imm t
+    a.bcc 4, t
+end
+means
+    if nf
+        pc = t
+    end
+end
+@from "Arm ARM (A64 XML 2023-12), B_cond (B_only_condbranch)"
+@property branch_b_pl
+@given x0, x1
+@exit taken
+@when cmp x0, x1
+@when b.pl taken
+@ensure taken == ((old(x0) - old(x1)) >> 63) ^ 1
+@cost 1
+rule b.pl t
+    a.require_imm t
+    a.bcc 5, t
+end
+means
+    if !nf
+        pc = t
+    end
+end
+@from "Arm ARM (A64 XML 2023-12), B_cond (B_only_condbranch)"
+@property branch_b_vs
+@given x0, x1
+@exit taken
+@when cmp x0, x1
+@when b.vs taken
+@ensure taken == (((old(x0) ^ old(x1)) & (old(x0) ^ (old(x0) - old(x1)))) >> 63)
+@cost 1
+rule b.vs t
+    a.require_imm t
+    a.bcc 6, t
+end
+means
+    if vf
+        pc = t
+    end
+end
+@from "Arm ARM (A64 XML 2023-12), B_cond (B_only_condbranch)"
+@property branch_b_vc
+@given x0, x1
+@exit taken
+@when cmp x0, x1
+@when b.vc taken
+@ensure taken == (((old(x0) ^ old(x1)) & (old(x0) ^ (old(x0) - old(x1)))) >> 63) ^ 1
+@cost 1
+rule b.vc t
+    a.require_imm t
+    a.bcc 7, t
+end
+means
+    if !vf
+        pc = t
+    end
+end
+@from "Arm ARM (A64 XML 2023-12), B_cond (B_only_condbranch)"
+@property branch_b_hi
+@given x0, x1
+@exit taken
+@when cmp x0, x1
+@when b.hi taken
+@ensure taken == (1 ^ sltu(old(x1), old(x0))) ^ 1
+@cost 1
+rule b.hi t
+    a.require_imm t
+    a.bcc 8, t
+end
+means
+    if cf & !zf
+        pc = t
+    end
+end
+@from "Arm ARM (A64 XML 2023-12), B_cond (B_only_condbranch)"
+@property branch_b_ls
+@given x0, x1
+@exit taken
+@when cmp x0, x1
+@when b.ls taken
+@ensure taken == (1 ^ sltu(old(x1), old(x0)))
+@cost 1
+rule b.ls t
+    a.require_imm t
+    a.bcc 9, t
+end
+means
+    if !(cf & !zf)
+        pc = t
+    end
+end
+@from "Arm ARM (A64 XML 2023-12), B_cond (B_only_condbranch)"
+@property branch_b_ge
+@given x0, x1
+@exit taken
+@when cmp x0, x1
+@when b.ge taken
+@ensure taken == slt(old(x0), old(x1)) ^ 1
+@cost 1
+rule b.ge t
+    a.require_imm t
+    a.bcc 10, t
+end
+means
+    if nf == vf
+        pc = t
+    end
+end
+@from "Arm ARM (A64 XML 2023-12), B_cond (B_only_condbranch)"
+@property branch_b_lt
+@given x0, x1
+@exit taken
+@when cmp x0, x1
+@when b.lt taken
+@ensure taken == slt(old(x0), old(x1))
+@cost 1
+rule b.lt t
+    a.require_imm t
+    a.bcc 11, t
+end
+means
+    if nf != vf
+        pc = t
+    end
+end
+@from "Arm ARM (A64 XML 2023-12), B_cond (B_only_condbranch)"
+@property branch_b_gt
+@given x0, x1
+@exit taken
+@when cmp x0, x1
+@when b.gt taken
+@ensure taken == (1 ^ slt(old(x1), old(x0))) ^ 1
+@cost 1
+rule b.gt t
+    a.require_imm t
+    a.bcc 12, t
+end
+means
+    if !zf & (nf == vf)
+        pc = t
+    end
+end
+@from "Arm ARM (A64 XML 2023-12), B_cond (B_only_condbranch)"
+@property branch_b_le
+@given x0, x1
+@exit taken
+@when cmp x0, x1
+@when b.le taken
+@ensure taken == (1 ^ slt(old(x1), old(x0)))
+@cost 1
+rule b.le t
+    a.require_imm t
+    a.bcc 13, t
+end
+means
+    if !(!zf & (nf == vf))
+        pc = t
+    end
+end
+@from "Arm ARM (A64 XML 2023-12), B_uncond (B_only_branch_imm)"
+@property control_b
+@given x0
+@exit always
+@when b taken
+@ensure taken == 1
+@cost 1
+rule b t
+    a.require_imm t
+    assert fits(28, t - $) & (((t - $) & 3) == 0)
+    emit 4, 0x14000000|(((t-$)>>2)&0x3FFFFFF)
+end
+means pc = t
 @from "Arm ARM (A64 XML 2023-12), BFM (BFM_32M_bitfield)"
 @property bfm_32 a64
 @given x0, x1
@@ -406,6 +779,29 @@ means
     else
         d = (d & ~(((1 << (imms + 1)) - 1) << (32 - immr))) | ((n & ((1 << (imms + 1)) - 1)) << (32 - immr))
     end
+end
+@says "bitfield insert: BFI Xd, Xn, #lsb, #width"
+@from "Arm ARM (A64 XML 2023-12), BFM (BFM_64M_bitfield)"
+@property bfi_top
+@given x0, x1
+@when bfi x0, x1, 48, 16
+@ensure x0 == (old(x0) & 0xffffffffffff) | (old(x1) << 48)
+@ensure x1 == old(x1)
+@property boundary_bfi
+@given x0, x1
+@when bfi x0, x1, 0, 64
+@ensure x0 == old(x1)
+@ensure x1 == old(x1)
+@cost 2
+rule bfi d:reg, n:reg, lsb, width
+    a.require_imm lsb
+    a.require_imm width
+    assert (lsb >= 0) & (lsb < 64) & (width >= 1) & (width <= 64 - lsb), "bfi bitfield out of range"
+    emit 4, 0xB3400000|(((64-lsb)&63)<<16)|((width-1)<<10)|(n<<5)|d
+end
+means
+    k = ((1 << width) - 1) << lsb
+    d = (d & ~k) | ((n << lsb) & k)
 end
 @from "Arm ARM (A64 XML 2023-12), BFM (BFM_64M_bitfield)"
 @property bfm_64 a64
@@ -485,6 +881,39 @@ means
     vf = 0
     d = r
 end
+@from "Arm ARM (A64 XML 2023-12), BL (BL_only_branch_imm)"
+@property control_bl
+@given x30
+@relative x30
+@exit always
+@when bl taken
+@ensure taken == 1
+@ensure x30 == 4
+@cost 1
+rule bl t
+    a.require_imm t
+    assert fits(28, t - $) & (((t - $) & 3) == 0)
+    emit 4, 0x94000000|(((t-$)>>2)&0x3FFFFFF)
+end
+means
+    x30 = pc.next
+    pc = t
+end
+@from "Arm ARM (A64 XML 2023-12), BLR (BLR_64_branch_reg)"
+@property control_blr
+@given x30
+@relative x30
+@exit always via x16
+@when blr x16
+@ensure taken == 1
+@ensure x30 == 4
+@cost 1
+rule blr n:reg => emit 4, 0xD63F0000 | (n << 5)
+means
+    a = n
+    x30 = pc.next
+    pc = a
+end
 @from "Arm ARM (A64 XML 2023-12), BLRA (BLRAAZ_64_branch_reg)"
 @property encoding_blraaz bytes
 @given a:u8
@@ -535,6 +964,15 @@ means
     x30 = pc.next
     pc = undefined
 end
+@from "Arm ARM (A64 XML 2023-12), BR (BR_64_branch_reg)"
+@property control_br
+@given x0
+@exit always via x16
+@when br x16
+@ensure taken == 1
+@cost 1
+rule br n:reg => emit 4, 0xD61F0000 | (n << 5)
+means pc = n
 @from "Arm ARM (A64 XML 2023-12), BRA (BRAAZ_64_branch_reg)"
 @property encoding_braaz bytes
 @given a:u8
@@ -689,6 +1127,31 @@ means
     end
     v = load(8, a)
     if v == zext(64, s)
+        store(8, a, t)
+    end
+    s = v
+end
+@says "atomic compare-and-swap with acquire-release semantics: CASAL Xs, Xt, [Xn]"
+@from "Arm ARM (A64 XML 2023-12), CAS (CASAL_C64_comswap)"
+@property atomic_casal
+@given x0, x1
+@memory x2
+@when casal x0, x1, [x2]
+@ensure x0 == old(mem1)
+@ensure mem1 == select(old(x0) ^ old(mem1), old(mem1), old(x1))
+@ensure x2 == old(x2)
+@cost 10
+rule casal s:reg, t:reg, [b:reg] => emit 4, 0xC8E0FC00|(s<<16)|(b<<5)|t
+means
+    a = b
+    if idx(b) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16       ; FEAT_LSE2: inside one 16-byte block
+        trap "misaligned"
+    end
+    v = load(8, a)
+    if v == s
         store(8, a, t)
     end
     s = v
@@ -1165,6 +1628,40 @@ means
     s = v
     s2 = v2
 end
+@from "Arm ARM (A64 XML 2023-12), CBNZ (CBNZ_64_compbranch)"
+@property branch_cbnz
+@given x0
+@exit taken
+@when cbnz x0, taken
+@ensure taken == select(old(x0), 1, 0)
+@cost 1
+rule cbnz n:reg, t
+    a.require_imm t
+    assert fits(21, t - $) & (((t - $) & 3) == 0)
+    emit 4, 0xB5000000|((((t-$)>>2)&0x7FFFF)<<5)|n
+end
+means
+    if n != 0
+        pc = t
+    end
+end
+@from "Arm ARM (A64 XML 2023-12), CBZ (CBZ_64_compbranch)"
+@property branch_cbz
+@given x0
+@exit taken
+@when cbz x0, taken
+@ensure taken == select(old(x0), 0, 1)
+@cost 1
+rule cbz n:reg, t
+    a.require_imm t
+    assert fits(21, t - $) & (((t - $) & 3) == 0)
+    emit 4, 0xB4000000|((((t-$)>>2)&0x7FFFF)<<5)|n
+end
+means
+    if n == 0
+        pc = t
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), CCMN_reg (CCMN_32_condcmp_reg)"
 @property ccmn_32 a64
 @given x0, x1, x2
@@ -1335,6 +1832,15 @@ means
     y = n ^ (n << 1)
     d = clz(lshr(y, 1)) - 1
 end
+@from "Arm ARM (A64 XML 2023-12), CLZ_int (CLZ_64_dp_1src)"
+@property clz_word
+@given x0, x1
+@when clz x0, x1
+@ensure x0 == clz(old(x1))
+@ensure x1 == old(x1)
+@cost 1
+rule clz d:reg, n:reg => emit 4, 0xDAC01000 | d | (n << 5)
+means d = clz(n)
 @from "Arm ARM (A64 XML 2023-12), CNT (CNT_32_dp_1src)"
 @property encoding_cnt_w bytes
 @given a:u8, b:u8
@@ -1445,6 +1951,134 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), CSEL (CSEL_64_condsel)"
+@property select_eq
+@given x0, x1
+@when cmp x0, x1
+@when csel.eq x0, x1, x0
+@ensure x0 == select((1 - sltu(old(x0), old(x1)) - sltu(old(x1), old(x0))), old(x1), old(x0))
+@ensure x1 == old(x1)
+@cost 1
+rule csel.eq d:reg, n:reg, m:reg => a.csel 0, d, n, m
+means
+    if zf
+        d = n
+    else
+        d = m
+    end
+end
+@from "Arm ARM (A64 XML 2023-12), CSEL (CSEL_64_condsel)"
+@property select_ne
+@given x0, x1
+@when cmp x0, x1
+@when csel.ne x0, x1, x0
+@ensure x0 == select((1 - (1 - sltu(old(x0), old(x1)) - sltu(old(x1), old(x0)))), old(x1), old(x0))
+@ensure x1 == old(x1)
+@cost 1
+rule csel.ne d:reg, n:reg, m:reg => a.csel 1, d, n, m
+means
+    if !zf
+        d = n
+    else
+        d = m
+    end
+end
+@from "Arm ARM (A64 XML 2023-12), CSEL (CSEL_64_condsel)"
+@property select_hs
+@given x0, x1
+@when cmp x0, x1
+@when csel.hs x0, x1, x0
+@ensure x0 == select((1 - sltu(old(x0), old(x1))), old(x1), old(x0))
+@ensure x1 == old(x1)
+@cost 1
+rule csel.hs d:reg, n:reg, m:reg => a.csel 2, d, n, m
+means
+    if cf
+        d = n
+    else
+        d = m
+    end
+end
+@from "Arm ARM (A64 XML 2023-12), CSEL (CSEL_64_condsel)"
+@property select_lo
+@given x0, x1
+@when cmp x0, x1
+@when csel.lo x0, x1, x0
+@ensure x0 == select(sltu(old(x0), old(x1)), old(x1), old(x0))
+@ensure x1 == old(x1)
+@cost 1
+rule csel.lo d:reg, n:reg, m:reg => a.csel 3, d, n, m
+means
+    if !cf
+        d = n
+    else
+        d = m
+    end
+end
+@from "Arm ARM (A64 XML 2023-12), CSEL (CSEL_64_condsel)"
+@property select_ge
+@given x0, x1
+@when cmp x0, x1
+@when csel.ge x0, x1, x0
+@ensure x0 == select((1 - slt(old(x0), old(x1))), old(x1), old(x0))
+@ensure x1 == old(x1)
+@cost 1
+rule csel.ge d:reg, n:reg, m:reg => a.csel 10, d, n, m
+means
+    if nf == vf
+        d = n
+    else
+        d = m
+    end
+end
+@from "Arm ARM (A64 XML 2023-12), CSEL (CSEL_64_condsel)"
+@property select_lt
+@given x0, x1
+@when cmp x0, x1
+@when csel.lt x0, x1, x0
+@ensure x0 == select(slt(old(x0), old(x1)), old(x1), old(x0))
+@ensure x1 == old(x1)
+@cost 1
+rule csel.lt d:reg, n:reg, m:reg => a.csel 11, d, n, m
+means
+    if nf != vf
+        d = n
+    else
+        d = m
+    end
+end
+@from "Arm ARM (A64 XML 2023-12), CSEL (CSEL_64_condsel)"
+@property select_gt
+@given x0, x1
+@when cmp x0, x1
+@when csel.gt x0, x1, x0
+@ensure x0 == select(slt(old(x1), old(x0)), old(x1), old(x0))
+@ensure x1 == old(x1)
+@cost 1
+rule csel.gt d:reg, n:reg, m:reg => a.csel 12, d, n, m
+means
+    if !zf & (nf == vf)
+        d = n
+    else
+        d = m
+    end
+end
+@from "Arm ARM (A64 XML 2023-12), CSEL (CSEL_64_condsel)"
+@property select_le
+@given x0, x1
+@when cmp x0, x1
+@when csel.le x0, x1, x0
+@ensure x0 == select((1 - slt(old(x1), old(x0))), old(x1), old(x0))
+@ensure x1 == old(x1)
+@cost 1
+rule csel.le d:reg, n:reg, m:reg => a.csel 13, d, n, m
+means
+    if !(!zf & (nf == vf))
+        d = n
+    else
+        d = m
+    end
+end
+@from "Arm ARM (A64 XML 2023-12), CSEL (CSEL_64_condsel)"
 @property csel_64 a64
 @given x0, x1, x2
 @when cmp x0, x1
@@ -1490,6 +2124,86 @@ means
         d = m + 1
     end
 end
+@from "Arm ARM (A64 XML 2023-12), CSINC (CSINC_64_condsel)"
+@property set_eq
+@given x0, x1
+@when cmp x0, x1
+@when cset.eq x0
+@ensure x0 == (1 - sltu(old(x0), old(x1)) - sltu(old(x1), old(x0)))
+@ensure x1 == old(x1)
+@cost 1
+rule cset.eq d:reg => a.cset 0, d
+means d = zf
+@from "Arm ARM (A64 XML 2023-12), CSINC (CSINC_64_condsel)"
+@property set_ne
+@given x0, x1
+@when cmp x0, x1
+@when cset.ne x0
+@ensure x0 == (1 - (1 - sltu(old(x0), old(x1)) - sltu(old(x1), old(x0))))
+@ensure x1 == old(x1)
+@cost 1
+rule cset.ne d:reg => a.cset 1, d
+means d = !zf
+@from "Arm ARM (A64 XML 2023-12), CSINC (CSINC_64_condsel)"
+@property set_hs
+@given x0, x1
+@when cmp x0, x1
+@when cset.hs x0
+@ensure x0 == (1 - sltu(old(x0), old(x1)))
+@ensure x1 == old(x1)
+@cost 1
+rule cset.hs d:reg => a.cset 2, d
+means d = cf
+@from "Arm ARM (A64 XML 2023-12), CSINC (CSINC_64_condsel)"
+@property set_lo
+@given x0, x1
+@when cmp x0, x1
+@when cset.lo x0
+@ensure x0 == sltu(old(x0), old(x1))
+@ensure x1 == old(x1)
+@cost 1
+rule cset.lo d:reg => a.cset 3, d
+means d = !cf
+@from "Arm ARM (A64 XML 2023-12), CSINC (CSINC_64_condsel)"
+@property set_ge
+@given x0, x1
+@when cmp x0, x1
+@when cset.ge x0
+@ensure x0 == (1 - slt(old(x0), old(x1)))
+@ensure x1 == old(x1)
+@cost 1
+rule cset.ge d:reg => a.cset 10, d
+means d = nf == vf
+@from "Arm ARM (A64 XML 2023-12), CSINC (CSINC_64_condsel)"
+@property set_lt
+@given x0, x1
+@when cmp x0, x1
+@when cset.lt x0
+@ensure x0 == slt(old(x0), old(x1))
+@ensure x1 == old(x1)
+@cost 1
+rule cset.lt d:reg => a.cset 11, d
+means d = nf != vf
+@from "Arm ARM (A64 XML 2023-12), CSINC (CSINC_64_condsel)"
+@property set_gt
+@given x0, x1
+@when cmp x0, x1
+@when cset.gt x0
+@ensure x0 == slt(old(x1), old(x0))
+@ensure x1 == old(x1)
+@cost 1
+rule cset.gt d:reg => a.cset 12, d
+means d = !zf & (nf == vf)
+@from "Arm ARM (A64 XML 2023-12), CSINC (CSINC_64_condsel)"
+@property set_le
+@given x0, x1
+@when cmp x0, x1
+@when cset.le x0
+@ensure x0 == (1 - slt(old(x1), old(x0)))
+@ensure x1 == old(x1)
+@cost 1
+rule cset.le d:reg => a.cset 13, d
+means d = !(!zf & (nf == vf))
 @from "Arm ARM (A64 XML 2023-12), CSINC (CSINC_64_condsel)"
 @property csinc_64 a64
 @given x0, x1, x2
@@ -1651,6 +2365,52 @@ means
     r = n ^ ~m
     d = r
 end
+@from "Arm ARM (A64 XML 2023-12), EOR_log_imm (EOR_64_log_imm)"
+@property extra_eor_mask
+@given x0
+@when eor.imm x0, x0, 1, 5, 7
+@ensure x0 == old(x0) ^ 0xf800000000000007
+@cost 1
+rule eor.imm d:reg, n:reg, N, immr, imms
+    a.require_imm N
+    a.require_imm immr
+    a.require_imm imms
+    assert (((N == 1) & ((imms >> 6) == 0) & (imms != 63)) | ((N == 0) & ((((imms >> 5) == 0) & (imms != 31)) | (((imms >> 4) == 2) & (imms != 47)) | (((imms >> 3) == 6) & (imms != 55)) | (((imms >> 2) == 14) & (imms != 59)) | (imms == 60)))) & ((immr >> 6) == 0), "eor.imm: not a bitmask immediate (N, immr, imms)"
+    emit 4, 0xD2000000|(N<<22)|(immr<<16)|(imms<<10)|(n<<5)|d
+end
+means
+    r = n ^ decodebitmasks(N, immr, imms)
+    if idx(d) == 31
+        sp = r
+    else
+        d = r
+    end
+end
+@from "Arm ARM (A64 XML 2023-12), EOR_log_shift (EOR_32_log_shift)"
+@property eor_low32
+@given x0, x1
+@when eor w0, w0, w1
+@ensure x0 == (old(x0) ^ old(x1)) & 0xffffffff
+@ensure x1 == old(x1)
+@cost 1
+rule eor d:wreg, n:wreg, m:wreg => a.rrr 0x4A000000, d, n, m
+means d = n ^ m
+@from "Arm ARM (A64 XML 2023-12), EOR_log_shift (EOR_64_log_shift)"
+@property eor_words
+@given x0, x1
+@when eor x0, x0, x1
+@ensure x0 == old(x0) ^ old(x1)
+@ensure x1 == old(x1)
+@property aliases_eor
+@operand dst in x0, x2
+@operand rhs in x0, x1
+@operand lhs in x0, x1
+@given dst, lhs, rhs
+@when eor dst, lhs, rhs
+@ensure dst == (old(lhs) ^ old(rhs))
+@cost 1
+rule eor d:reg, n:reg, m:reg => a.rrr 0xCA000000, d, n, m
+means d = n ^ m
 @from "Arm ARM (A64 XML 2023-12), ERETA (ERETAA_64E_branch_reg)"
 @property encoding_eretaa bytes
 @when eretaa
@@ -1769,6 +2529,29 @@ means
         a = sp
     end
     if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    store(8, a, v + s)
+    t = v
+end
+@says "atomic fetch-and-add with acquire-release semantics: LDADDAL Xs, Xt, [Xn]; under FEAT_LSE2 (Armv8.4) an access that crosses a 16-byte block faults"
+@from "Arm ARM (A64 XML 2023-12), LDADD (LDADDAL_64_memop)"
+@property atomic_ldaddal
+@given x0, x1
+@memory x2
+@when ldaddal x0, x1, [x2]
+@ensure x1 == old(mem1)
+@ensure mem1 == old(x0) + old(mem1)
+@ensure x2 == old(x2)
+@cost 10
+rule ldaddal s:reg, t:reg, [b:reg] => emit 4, 0xF8E00000|(s<<16)|(b<<5)|t
+means
+    a = b
+    if idx(b) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16       ; FEAT_LSE2: inside one 16-byte block
         trap "misaligned"
     end
     v = load(8, a)
@@ -3153,6 +3936,47 @@ means
     t2 = v2
     if idx(t1) == idx(t2)                 ; CONSTRAINED UNPREDICTABLE
         t1 = undefined
+    end
+end
+@says "load pair of 64-bit registers: LDP Xt1, Xt2, [Xn, #imm] (8-byte aligned, -512..504)"
+@from "Arm ARM (A64 XML 2023-12), LDP_gen (LDP_64_ldstpair_off)"
+@property pair_ldp
+@memory x2 16 pair
+@given x0, x1
+@when ldp x0, x1, [x2 + 16]
+@ensure x2 == old(x2)
+@ensure x0 == old(mem1)
+@ensure x1 == old(mem2)
+@ensure mem1 == old(mem1)
+@ensure mem2 == old(mem2)
+@property edge_pair_ldp
+@operand disp in -512, 504
+@memory x2 disp pair
+@given x0, x1
+@when ldp x0, x1, [x2 + disp]
+@ensure x2 == old(x2)
+@ensure x0 == old(mem1)
+@ensure x1 == old(mem2)
+@ensure mem1 == old(mem1)
+@ensure mem2 == old(mem2)
+@cost 4
+rule ldp d1:reg, d2:reg, [b:reg + o]
+    a.require_imm o
+    assert d1 != d2, "ldp needs distinct destinations"
+    assert ((o & 7) == 0) & fits(7, o >> 3), "ldp offset must be 8-byte aligned in -512..504"
+    emit 4, 0xA9400000|(((o>>3)&0x7F)<<15)|(d2<<10)|(b<<5)|d1
+end
+means
+    a = b
+    if idx(b) == 31
+        a = sp
+    end
+    v1 = load(8, a + o)
+    v2 = load(8, a + o + 8)
+    d1 = v1
+    d2 = v2
+    if idx(d1) == idx(d2)
+        d2 = undefined
     end
 end
 @from "Arm ARM (A64 XML 2023-12), LDPSW (LDPSW_64_ldstpair_off)"
@@ -5585,6 +6409,58 @@ means
     excl.valid = 1
     t = load(2, a)
 end
+@from "Arm ARM (A64 XML 2023-12), LSLV (LSLV_64_dp_2src)"
+@property lslv_variable
+@given x0, x1
+@when lslv x0, x0, x1
+@ensure x0 == old(x0) << (old(x1) & 63)
+@ensure x1 == old(x1)
+@cost 1
+rule lslv d:reg, n:reg, m:reg => a.rrr 0x9AC02000, d, n, m
+means d = n << (m & 63)
+@from "Arm ARM (A64 XML 2023-12), LSRV (LSRV_64_dp_2src)"
+@property lsrv_variable
+@given x0, x1
+@when lsrv x0, x0, x1
+@ensure x0 == old(x0) >> (old(x1) & 63)
+@ensure x1 == old(x1)
+@cost 1
+rule lsrv d:reg, n:reg, m:reg => a.rrr 0x9AC02400, d, n, m
+means d = lshr(n, m & 63)
+@from "Arm ARM (A64 XML 2023-12), MADD (MADD_64A_dp_3src)"
+@property mul_words
+@given x0, x1
+@when mul x0, x0, x1
+@ensure x0 == old(x0) * old(x1)
+@ensure x1 == old(x1)
+@property aliases_mul
+@operand dst in x0, x2
+@operand rhs in x0, x1
+@operand lhs in x0, x1
+@given dst, lhs, rhs
+@when mul dst, lhs, rhs
+@ensure dst == (old(lhs) * old(rhs))
+@cost 3
+rule mul d:reg, n:reg, m:reg => a.rrr 0x9B007C00, d, n, m
+means d = n * m
+@from "Arm ARM (A64 XML 2023-12), MADD (MADD_64A_dp_3src)"
+@property madd_alias
+@given x0, x1
+@when madd x0, x0, x1, x0
+@ensure x0 == old(x0) + old(x0) * old(x1)
+@ensure x1 == old(x1)
+@cost 3
+rule madd d:reg, n:reg, m:reg, a:reg => emit 4, 0x9B000000 | d | (n << 5) | (m << 16) | (a << 10)
+means d = a + n * m
+@from "Arm ARM (A64 XML 2023-12), MSUB (MSUB_64A_dp_3src)"
+@property msub_alias
+@given x0, x1
+@when msub x0, x0, x1, x0
+@ensure x0 == old(x0) - old(x0) * old(x1)
+@ensure x1 == old(x1)
+@cost 3
+rule msub d:reg, n:reg, m:reg, a:reg => emit 4, 0x9B008000 | d | (n << 5) | (m << 16) | (a << 10)
+means d = a - n * m
 @from "Arm ARM (A64 XML 2023-12), ORN_log_shift (ORN_32_log_shift)"
 @property orn_32 a64
 @given x0, x1
@@ -5598,6 +6474,15 @@ means
     d = r
 end
 @from "Arm ARM (A64 XML 2023-12), ORN_log_shift (ORN_64_log_shift)"
+@property complement
+@given x0, x1
+@when mvn x0, x1
+@ensure x0 == old(x1) ^ -1
+@ensure x1 == old(x1)
+@cost 1
+rule mvn d:reg, m:reg => a.rrr 0xAA200000, d, 31, m
+means d = ~m
+@from "Arm ARM (A64 XML 2023-12), ORN_log_shift (ORN_64_log_shift)"
 @property orn_64 a64
 @given x0, x1
 @when orn x0, x0, x1
@@ -5609,6 +6494,52 @@ means
     r = n | ~m
     d = r
 end
+@from "Arm ARM (A64 XML 2023-12), ORR_log_imm (ORR_64_log_imm)"
+@property extra_orr_mask
+@given x0
+@when orr.imm x0, x0, 1, 5, 7
+@ensure x0 == old(x0) | 0xf800000000000007
+@cost 1
+rule orr.imm d:reg, n:reg, N, immr, imms
+    a.require_imm N
+    a.require_imm immr
+    a.require_imm imms
+    assert (((N == 1) & ((imms >> 6) == 0) & (imms != 63)) | ((N == 0) & ((((imms >> 5) == 0) & (imms != 31)) | (((imms >> 4) == 2) & (imms != 47)) | (((imms >> 3) == 6) & (imms != 55)) | (((imms >> 2) == 14) & (imms != 59)) | (imms == 60)))) & ((immr >> 6) == 0), "orr.imm: not a bitmask immediate (N, immr, imms)"
+    emit 4, 0xB2000000|(N<<22)|(immr<<16)|(imms<<10)|(n<<5)|d
+end
+means
+    r = n | decodebitmasks(N, immr, imms)
+    if idx(d) == 31
+        sp = r
+    else
+        d = r
+    end
+end
+@from "Arm ARM (A64 XML 2023-12), ORR_log_shift (ORR_32_log_shift)"
+@property orr_low32
+@given x0, x1
+@when orr w0, w0, w1
+@ensure x0 == (old(x0) | old(x1)) & 0xffffffff
+@ensure x1 == old(x1)
+@cost 1
+rule orr d:wreg, n:wreg, m:wreg => a.rrr 0x2A000000, d, n, m
+means d = n | m
+@from "Arm ARM (A64 XML 2023-12), ORR_log_shift (ORR_64_log_shift)"
+@property orr_words
+@given x0, x1
+@when orr x0, x0, x1
+@ensure x0 == old(x0) | old(x1)
+@ensure x1 == old(x1)
+@property aliases_orr
+@operand dst in x0, x2
+@operand rhs in x0, x1
+@operand lhs in x0, x1
+@given dst, lhs, rhs
+@when orr dst, lhs, rhs
+@ensure dst == (old(lhs) | old(rhs))
+@cost 1
+rule orr d:reg, n:reg, m:reg => a.rrr 0xAA000000, d, n, m
+means d = n | m
 @from "Arm ARM (A64 XML 2023-12), PACDA (PACDA_64P_dp_1src)"
 @property encoding_pacda bytes
 @given a:u8, b:u8
@@ -5737,6 +6668,33 @@ means x30 = undefined
 @cost 1
 rule pacibz => emit 4, 0xD503235F
 means x30 = undefined
+@from "Arm ARM (A64 XML 2023-12), RBIT_int (RBIT_64_dp_1src)"
+@property rbit_word
+@given x0, x1
+@when rbit x0, x1
+@ensure x0 == reverse(old(x1))
+@ensure x1 == old(x1)
+@cost 1
+rule rbit d:reg, n:reg => emit 4, 0xDAC00000 | d | (n << 5)
+means
+    x = n
+    x = (lshr(x, 1) & 0x5555555555555555) | ((x & 0x5555555555555555) << 1)
+    x = (lshr(x, 2) & 0x3333333333333333) | ((x & 0x3333333333333333) << 2)
+    x = (lshr(x, 4) & 0xf0f0f0f0f0f0f0f) | ((x & 0xf0f0f0f0f0f0f0f) << 4)
+    x = (lshr(x, 8) & 0xff00ff00ff00ff) | ((x & 0xff00ff00ff00ff) << 8)
+    x = (lshr(x, 16) & 0xffff0000ffff) | ((x & 0xffff0000ffff) << 16)
+    x = (lshr(x, 32) & 0xffffffff) | ((x & 0xffffffff) << 32)
+    d = x
+end
+@from "Arm ARM (A64 XML 2023-12), RET (RET_64R_branch_reg)"
+@property control_ret
+@given x0
+@exit always via x30
+@when ret
+@ensure taken == 1
+@cost 1
+rule ret => emit 4, 0xD65F03C0
+means pc = x30
 @from "Arm ARM (A64 XML 2023-12), RETA (RETAA_64E_branch_reg)"
 @property encoding_retaa bytes
 @when retaa
@@ -5751,6 +6709,21 @@ means pc = undefined
 @ensure word(0) == 0xd65f0fff
 rule retab => emit 4, 0xD65F0FFF
 means pc = undefined
+@from "Arm ARM (A64 XML 2023-12), REV (REV_64_dp_1src)"
+@property rev_word
+@given x0, x1
+@when rev x0, x1
+@ensure x0 == bswap(old(x1))
+@ensure x1 == old(x1)
+@cost 1
+rule rev d:reg, n:reg => emit 4, 0xDAC00C00 | d | (n << 5)
+means
+    x = n
+    x = (lshr(x, 8) & 0xff00ff00ff00ff) | ((x & 0xff00ff00ff00ff) << 8)
+    x = (lshr(x, 16) & 0xffff0000ffff) | ((x & 0xffff0000ffff) << 16)
+    x = (lshr(x, 32) & 0xffffffff) | ((x & 0xffffffff) << 32)
+    d = x
+end
 @from "Arm ARM (A64 XML 2023-12), REV16_int (REV16_32_dp_1src)"
 @property rev16_32 a64
 @given x0
@@ -5810,6 +6783,18 @@ means
     if mask & 1
         vf = r & 1
     end
+end
+@from "Arm ARM (A64 XML 2023-12), RORV (RORV_64_dp_2src)"
+@property rotate
+@given x0, x1
+@when rorv x0, x0, x1
+@ensure x0 == (old(x0) >> old(x1)) | (old(x0) << -old(x1))
+@ensure x1 == old(x1)
+@cost 1
+rule rorv d:reg, n:reg, m:reg => a.rrr 0x9AC02C00, d, n, m
+means
+    k = m & 63
+    d = lshr(n, k) | (n << ((64 - k) & 63))
 end
 @from "Arm ARM (A64 XML 2023-12), SBC (SBC_32_addsub_carry)"
 @property sbc_32 a64
@@ -5906,6 +6891,38 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), SBFM (SBFM_64M_bitfield)"
+@property asr_fixed
+@given x0
+@when asr x0, x0, 63
+@ensure x0 == asr(old(x0), 63)
+@cost 1
+rule asr d:reg, s:reg, n
+    a.require_imm n
+    assert (n >> 6) == 0, "asr: shift out of range"
+    emit 4, 0x9340FC00|(n<<16)|(s<<5)|d
+end
+means d = s >> n
+@says "signed bitfield extract: SBFX Xd, Xn, #lsb, #width"
+@from "Arm ARM (A64 XML 2023-12), SBFM (SBFM_64M_bitfield)"
+@property sbfx_top
+@given x0, x1
+@when sbfx x0, x1, 48, 16
+@ensure x0 == asr(old(x1), 48)
+@ensure x1 == old(x1)
+@property boundary_sbfx
+@given x0, x1
+@when sbfx x0, x1, 0, 64
+@ensure x0 == old(x1)
+@ensure x1 == old(x1)
+@cost 1
+rule sbfx d:reg, n:reg, lsb, width
+    a.require_imm lsb
+    a.require_imm width
+    assert (lsb >= 0) & (lsb < 64) & (width >= 1) & (width <= 64 - lsb), "sbfx bitfield out of range"
+    emit 4, 0x93400000|(lsb<<16)|((lsb+width-1)<<10)|(n<<5)|d
+end
+means d = sext(width, lshr(n, lsb))
+@from "Arm ARM (A64 XML 2023-12), SBFM (SBFM_64M_bitfield)"
 @property sbfm_64 a64
 @given x0
 @when sbfm x0, x0, 5, 20
@@ -5925,6 +6942,26 @@ means
         d = sext(imms - immr + 1, lshr(n, immr))
     else
         d = sext(imms + 1, n) << (64 - immr)
+    end
+end
+@from "Arm ARM (A64 XML 2023-12), SDIV (SDIV_64_dp_2src)"
+@property sdiv_nonzero
+@given x0, x1
+@assume x1 != 0
+@when sdiv x0, x0, x1
+@ensure x0 == sdiv(old(x0), old(x1))
+@ensure x1 == old(x1)
+@property sdiv_zero
+@given x0
+@when sdiv x0, x0, xzr
+@ensure x0 == 0
+@cost 20
+rule sdiv d:reg, n:reg, m:reg => a.rrr 0x9AC00C00, d, n, m
+means
+    if m == 0
+        d = 0
+    else
+        d = n / m
     end
 end
 @from "Arm ARM (A64 XML 2023-12), SETF (SETF8_only_setf)"
@@ -6393,6 +7430,29 @@ means
     store(8, a, t1)
     store(8, a + 8, t2)
 end
+@says "store pair of 64-bit registers: STP Xt1, Xt2, [Xn, #imm] (8-byte aligned, -512..504)"
+@from "Arm ARM (A64 XML 2023-12), STP_gen (STP_64_ldstpair_off)"
+@property pair_stp
+@memory x2 16 pair
+@given x0, x1
+@when stp x0, x1, [x2 + 16]
+@ensure x2 == old(x2)
+@ensure mem1 == old(x0)
+@ensure mem2 == old(x1)
+@cost 1
+rule stp s1:reg, s2:reg, [b:reg + o]
+    a.require_imm o
+    assert ((o & 7) == 0) & fits(7, o >> 3), "stp offset must be 8-byte aligned in -512..504"
+    emit 4, 0xA9000000|(((o>>3)&0x7F)<<15)|(s2<<10)|(b<<5)|s1
+end
+means
+    a = b
+    if idx(b) == 31
+        a = sp
+    end
+    store(8, a + o, s1)
+    store(8, a + o + 8, s2)
+end
 @from "Arm ARM (A64 XML 2023-12), STTR (STTR_32_ldst_unpriv)"
 @property memory_sttr_32 a64
 @memory x2
@@ -6668,6 +7728,15 @@ means
     end
     excl.valid = 0
 end
+@from "Arm ARM (A64 XML 2023-12), SUB_addsub_shift (SUB_64_addsub_shift)"
+@property negate
+@given x0, x1
+@when neg x0, x1
+@ensure x0 == -old(x1)
+@ensure x1 == old(x1)
+@cost 1
+rule neg d:reg, m:reg => a.rrr 0xCB000000, d, 31, m
+means d = 0 - m
 @from "Arm ARM (A64 XML 2023-12), SUBS_addsub_shift (SUBS_32_addsub_shift)"
 @property subs_32 a64
 @given x0, x1
@@ -6810,6 +7879,29 @@ means
         a = sp
     end
     if ((a & 15) + 8) > 16
+        trap "misaligned"
+    end
+    v = load(8, a)
+    store(8, a, s)
+    t = v
+end
+@says "atomic swap with acquire-release semantics: SWPAL Xs, Xt, [Xn]"
+@from "Arm ARM (A64 XML 2023-12), SWP (SWPAL_64_memop)"
+@property atomic_swpal
+@given x0, x1
+@memory x2
+@when swpal x0, x1, [x2]
+@ensure x1 == old(mem1)
+@ensure mem1 == old(x0)
+@ensure x2 == old(x2)
+@cost 10
+rule swpal s:reg, t:reg, [b:reg] => emit 4, 0xF8E08000|(s<<16)|(b<<5)|t
+means
+    a = b
+    if idx(b) == 31
+        a = sp
+    end
+    if ((a & 15) + 8) > 16       ; FEAT_LSE2: inside one 16-byte block
         trap "misaligned"
     end
     v = load(8, a)
@@ -7025,6 +8117,50 @@ means
     end
 end
 @from "Arm ARM (A64 XML 2023-12), UBFM (UBFM_64M_bitfield)"
+@property lsl_fixed
+@given x0
+@when lsl x0, x0, 63
+@ensure x0 == old(x0) << 63
+@cost 1
+rule lsl d:reg, s:reg, n
+    a.require_imm n
+    assert (n >> 6) == 0, "lsl: shift out of range"
+    emit 4, 0xD3400000|(((64-n)&63)<<16)|((63-n)<<10)|(s<<5)|d
+end
+means d = s << n
+@from "Arm ARM (A64 XML 2023-12), UBFM (UBFM_64M_bitfield)"
+@property lsr_fixed
+@given x0
+@when lsr x0, x0, 63
+@ensure x0 == old(x0) >> 63
+@cost 1
+rule lsr d:reg, s:reg, n
+    a.require_imm n
+    assert (n >> 6) == 0, "lsr: shift out of range"
+    emit 4, 0xD340FC00|(n<<16)|(s<<5)|d
+end
+means d = lshr(s, n)
+@says "unsigned bitfield extract: UBFX Xd, Xn, #lsb, #width"
+@from "Arm ARM (A64 XML 2023-12), UBFM (UBFM_64M_bitfield)"
+@property ubfx_top
+@given x0, x1
+@when ubfx x0, x1, 48, 16
+@ensure x0 == (old(x1) >> 48) & 65535
+@ensure x1 == old(x1)
+@property boundary_ubfx
+@given x0, x1
+@when ubfx x0, x1, 0, 64
+@ensure x0 == old(x1)
+@ensure x1 == old(x1)
+@cost 1
+rule ubfx d:reg, n:reg, lsb, width
+    a.require_imm lsb
+    a.require_imm width
+    assert (lsb >= 0) & (lsb < 64) & (width >= 1) & (width <= 64 - lsb), "ubfx bitfield out of range"
+    emit 4, 0xD3400000|(lsb<<16)|((lsb+width-1)<<10)|(n<<5)|d
+end
+means d = lshr(n, lsb) & ((1 << width) - 1)
+@from "Arm ARM (A64 XML 2023-12), UBFM (UBFM_64M_bitfield)"
 @property ubfm_64 a64
 @given x0, x1
 @when ubfm x1, x0, 5, 20
@@ -7059,6 +8195,26 @@ rule udf imm
     emit 4, 0x00000000 | (imm & 0xFFFF)
 end
 means trap "illegal"
+@from "Arm ARM (A64 XML 2023-12), UDIV (UDIV_64_dp_2src)"
+@property udiv_nonzero
+@given x0, x1
+@assume x1 != 0
+@when udiv x0, x0, x1
+@ensure x0 == udiv(old(x0), old(x1))
+@ensure x1 == old(x1)
+@property udiv_zero
+@given x0
+@when udiv x0, x0, xzr
+@ensure x0 == 0
+@cost 20
+rule udiv d:reg, n:reg, m:reg => a.rrr 0x9AC00800, d, n, m
+means
+    if m == 0
+        d = 0
+    else
+        d = udiv(n, m)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), UMADDL (UMADDL_64WA_dp_3src)"
 @property umaddl_32 a64
 @given x0, x1, x2
@@ -7184,6 +8340,56 @@ means x30 = undefined
 
 ; ---- A64 Scalar Floating-Point Extensions ----
 
+@from "Arm ARM (A64 XML 2023-12), FABS_float (FABS_D_floatdp1)"
+@property fabs_bits
+@given x0, x1
+@when fmov d31, x1
+@when fabs d0, d31
+@when fmov x0, d0
+@ensure x0 == old(x1) & 0x7fffffffffffffff
+@ensure x1 == old(x1)
+@cost 2
+rule fabs d:freg, n:freg => emit 4, 0x1E60C000 | d | (n << 5)
+means
+    d = n & 0x7FFFFFFFFFFFFFFF
+    fregh[idx(d)] = 0
+end
+@from "Arm ARM (A64 XML 2023-12), FADD_float (FADD_S_floatdp2)"
+@property numeric_fadd_32_64 concrete-a64
+@given x0, x1
+@when fmov d17, x0
+@when fmov d18, x1
+@when fadd f20, f17, f18
+@when fmov x0, d20
+@ensure fp_canon(32, x0) == fp_add(32, 0, old(x0), old(x1))
+@cost 2
+rule fadd d:sreg, n:sreg, m:sreg => a.rrr 0x1E202800, d, n, m
+means
+    if fisnan(32, n) | fisnan(32, m)
+        d = fprop(32, n, m)
+    else
+        d = fadd(32, n, m, 0)
+    end
+    fregh[idx(d)] = 0
+end
+@from "Arm ARM (A64 XML 2023-12), FADD_float (FADD_D_floatdp2)"
+@property numeric_fadd_64_64 concrete-a64
+@given x0, x1
+@when fmov d17, x0
+@when fmov d18, x1
+@when fadd d20, d17, d18
+@when fmov x0, d20
+@ensure fp_canon(64, x0) == fp_add(64, 0, old(x0), old(x1))
+@cost 2
+rule fadd d:freg, n:freg, m:freg => a.rrr 0x1E602800, d, n, m
+means
+    if fisnan(64, n) | fisnan(64, m)
+        d = fprop(64, n, m)
+    else
+        d = fadd(64, n, m, 0)
+    end
+    fregh[idx(d)] = 0
+end
 @from "Arm ARM (A64 XML 2023-12), FCCMP_float (FCCMP_S_floatccmp)"
 @property numeric_fccmp_32_64 concrete-a64
 @given x0, x1, x2
@@ -7406,6 +8612,70 @@ means
         zf = lshr(nzcv, 2) & 1
         cf = lshr(nzcv, 1) & 1
         vf = nzcv & 1
+    end
+end
+@from "Arm ARM (A64 XML 2023-12), FCMP_float (FCMP_S_floatcmp)"
+@property extra_compare_32 concrete-a64
+@given x0, x1, x2, x3
+@when fmov d16, x0
+@when fmov d17, x1
+@when fcmp f16, f17
+@when cset.eq x2
+@when cset.lo x3
+@ensure x2 == fp_eq(32, 0, old(x0), old(x1))
+@ensure x3 == fp_lt(32, 0, old(x0), old(x1))
+@cost 2
+rule fcmp n:sreg, m:sreg => emit 4, 0x1E202000|(m<<16)|(n<<5)
+means
+    if fisnan(32, n) | fisnan(32, m)
+        nf = 0
+        zf = 0
+        cf = 1
+        vf = 1
+    else
+        if feq(32, n, m)
+            nf = 0
+            zf = 1
+            cf = 1
+            vf = 0
+        else
+            nf = flt(32, n, m)
+            zf = 0
+            cf = !flt(32, n, m)
+            vf = 0
+        end
+    end
+end
+@from "Arm ARM (A64 XML 2023-12), FCMP_float (FCMP_D_floatcmp)"
+@property extra_compare_64 concrete-a64
+@given x0, x1, x2, x3
+@when fmov d16, x0
+@when fmov d17, x1
+@when fcmp d16, d17
+@when cset.eq x2
+@when cset.lo x3
+@ensure x2 == fp_eq(64, 0, old(x0), old(x1))
+@ensure x3 == fp_lt(64, 0, old(x0), old(x1))
+@cost 2
+rule fcmp n:freg, m:freg => emit 4, 0x1E602000|(m<<16)|(n<<5)
+means
+    if fisnan(64, n) | fisnan(64, m)
+        nf = 0
+        zf = 0
+        cf = 1
+        vf = 1
+    else
+        if feq(64, n, m)
+            nf = 0
+            zf = 1
+            cf = 1
+            vf = 0
+        else
+            nf = flt(64, n, m)
+            zf = 0
+            cf = !flt(64, n, m)
+            vf = 0
+        end
     end
 end
 @from "Arm ARM (A64 XML 2023-12), FCSEL_float (FCSEL_S_floatsel)"
@@ -7942,6 +9212,21 @@ means
         d = f2i(64, n, 64, 0, 3)
     end
 end
+@from "Arm ARM (A64 XML 2023-12), FCVTZS_float_int (FCVTZS_64D_float2int)"
+@property numeric_fcvtzs_64_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fcvtzs x0, d17
+@ensure x0 == fp_to_arm(64, 1, 64, 1, old(x0))
+@cost 4
+rule fcvtzs d:reg, n:freg => emit 4, 0x9E780000 | d | (n << 5)
+means
+    if fisnan(64, n)
+        d = 0
+    else
+        d = f2i(64, n, 64, 1, 1)
+    end
+end
 @from "Arm ARM (A64 XML 2023-12), FCVTZU_float_int (FCVTZU_32S_float2int)"
 @property numeric_fcvtzu_32_32 concrete-a64
 @given x0
@@ -8001,6 +9286,42 @@ means
     else
         d = f2i(64, n, 64, 0, 1)
     end
+end
+@from "Arm ARM (A64 XML 2023-12), FDIV_float (FDIV_S_floatdp2)"
+@property numeric_fdiv_32_64 concrete-a64
+@given x0, x1
+@when fmov d17, x0
+@when fmov d18, x1
+@when fdiv f20, f17, f18
+@when fmov x0, d20
+@ensure fp_canon(32, x0) == fp_div(32, 0, old(x0), old(x1))
+@cost 10
+rule fdiv d:sreg, n:sreg, m:sreg => a.rrr 0x1E201800, d, n, m
+means
+    if fisnan(32, n) | fisnan(32, m)
+        d = fprop(32, n, m)
+    else
+        d = fdiv(32, n, m, 0)
+    end
+    fregh[idx(d)] = 0
+end
+@from "Arm ARM (A64 XML 2023-12), FDIV_float (FDIV_D_floatdp2)"
+@property numeric_fdiv_64_64 concrete-a64
+@given x0, x1
+@when fmov d17, x0
+@when fmov d18, x1
+@when fdiv d20, d17, d18
+@when fmov x0, d20
+@ensure fp_canon(64, x0) == fp_div(64, 0, old(x0), old(x1))
+@cost 15
+rule fdiv d:freg, n:freg, m:freg => a.rrr 0x1E601800, d, n, m
+means
+    if fisnan(64, n) | fisnan(64, m)
+        d = fprop(64, n, m)
+    else
+        d = fdiv(64, n, m, 0)
+    end
+    fregh[idx(d)] = 0
 end
 @from "Arm ARM (A64 XML 2023-12), FJCVTZS (FJCVTZS_32D_float2int)"
 @property numeric_fjcvtzs_64_32 concrete-a64
@@ -8252,6 +9573,43 @@ means
     end
     fregh[idx(d)] = 0
 end
+@from "Arm ARM (A64 XML 2023-12), FMOV_float (FMOV_D_floatdp1)"
+@property fmov_bits
+@given x0, x1
+@when fmov d31, x1
+@when fmov d0, d31
+@when fmov x0, d0
+@ensure x0 == old(x1)
+@ensure x1 == old(x1)
+@cost 2
+rule fmov d:freg, n:freg => emit 4, 0x1E604000 | d | (n << 5)
+means
+    d = n
+    fregh[idx(d)] = 0
+end
+@from "Arm ARM (A64 XML 2023-12), FMOV_float_gen (FMOV_D64_float2int)"
+@property fmov_in
+@given x0, x1
+@when fmov d31, x1
+@when fmov x0, d31
+@ensure x0 == old(x1)
+@ensure x1 == old(x1)
+@cost 3
+rule fmov d:freg, n:reg => emit 4, 0x9E670000 | d | (n << 5)
+means
+    d = n
+    fregh[idx(d)] = 0
+end
+@from "Arm ARM (A64 XML 2023-12), FMOV_float_gen (FMOV_64D_float2int)"
+@property fmov_out
+@given x0, x1
+@when fmov d31, x1
+@when fmov x0, d31
+@ensure x0 == old(x1)
+@ensure x1 == old(x1)
+@cost 2
+rule fmov d:reg, n:freg => emit 4, 0x9E660000 | d | (n << 5)
+means d = n
 @from "Arm ARM (A64 XML 2023-12), FMSUB_float (FMSUB_S_floatdp3)"
 @property numeric_fmsub_32_64 concrete-a64
 @given x0, x1, x2
@@ -8340,6 +9698,56 @@ means
             end
         end
     end
+    fregh[idx(d)] = 0
+end
+@from "Arm ARM (A64 XML 2023-12), FMUL_float (FMUL_S_floatdp2)"
+@property numeric_fmul_32_64 concrete-a64
+@given x0, x1
+@when fmov d17, x0
+@when fmov d18, x1
+@when fmul f20, f17, f18
+@when fmov x0, d20
+@ensure fp_canon(32, x0) == fp_mul(32, 0, old(x0), old(x1))
+@cost 3
+rule fmul d:sreg, n:sreg, m:sreg => a.rrr 0x1E200800, d, n, m
+means
+    if fisnan(32, n) | fisnan(32, m)
+        d = fprop(32, n, m)
+    else
+        d = fmul(32, n, m, 0)
+    end
+    fregh[idx(d)] = 0
+end
+@from "Arm ARM (A64 XML 2023-12), FMUL_float (FMUL_D_floatdp2)"
+@property numeric_fmul_64_64 concrete-a64
+@given x0, x1
+@when fmov d17, x0
+@when fmov d18, x1
+@when fmul d20, d17, d18
+@when fmov x0, d20
+@ensure fp_canon(64, x0) == fp_mul(64, 0, old(x0), old(x1))
+@cost 3
+rule fmul d:freg, n:freg, m:freg => a.rrr 0x1E600800, d, n, m
+means
+    if fisnan(64, n) | fisnan(64, m)
+        d = fprop(64, n, m)
+    else
+        d = fmul(64, n, m, 0)
+    end
+    fregh[idx(d)] = 0
+end
+@from "Arm ARM (A64 XML 2023-12), FNEG_float (FNEG_D_floatdp1)"
+@property fneg_bits
+@given x0, x1
+@when fmov d31, x1
+@when fneg d0, d31
+@when fmov x0, d0
+@ensure x0 == old(x1) ^ 0x8000000000000000
+@ensure x1 == old(x1)
+@cost 2
+rule fneg d:freg, n:freg => emit 4, 0x1E614000 | d | (n << 5)
+means
+    d = n ^ 0x8000000000000000
     fregh[idx(d)] = 0
 end
 @from "Arm ARM (A64 XML 2023-12), FNMADD_float (FNMADD_S_floatdp3)"
@@ -8884,6 +10292,88 @@ means
     d = frint(64, n, 1)
     fregh[idx(d)] = 0
 end
+@from "Arm ARM (A64 XML 2023-12), FSQRT_float (FSQRT_S_floatdp1)"
+@property numeric_fsqrt_32_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fsqrt f20, f17
+@when fmov x0, d20
+@ensure fp_canon(32, x0) == fp_sqrt(32, 0, old(x0))
+@cost 10
+rule fsqrt d:sreg, n:sreg => emit 4, 0x1E21C000 | d | (n << 5)
+means
+    if fisnan(32, n)
+        d = fprop(32, n, n)
+    else
+        d = fsqrt(32, n, 0)
+    end
+    fregh[idx(d)] = 0
+end
+@from "Arm ARM (A64 XML 2023-12), FSQRT_float (FSQRT_D_floatdp1)"
+@property numeric_fsqrt_64_64 concrete-a64
+@given x0
+@when fmov d17, x0
+@when fsqrt d20, d17
+@when fmov x0, d20
+@ensure fp_canon(64, x0) == fp_sqrt(64, 0, old(x0))
+@cost 15
+rule fsqrt d:freg, n:freg => emit 4, 0x1E61C000 | d | (n << 5)
+means
+    if fisnan(64, n)
+        d = fprop(64, n, n)
+    else
+        d = fsqrt(64, n, 0)
+    end
+    fregh[idx(d)] = 0
+end
+@from "Arm ARM (A64 XML 2023-12), FSUB_float (FSUB_S_floatdp2)"
+@property numeric_fsub_32_64 concrete-a64
+@given x0, x1
+@when fmov d17, x0
+@when fmov d18, x1
+@when fsub f20, f17, f18
+@when fmov x0, d20
+@ensure fp_canon(32, x0) == fp_sub(32, 0, old(x0), old(x1))
+@cost 2
+rule fsub d:sreg, n:sreg, m:sreg => a.rrr 0x1E203800, d, n, m
+means
+    if fisnan(32, n) | fisnan(32, m)
+        d = fprop(32, n, m)
+    else
+        d = fsub(32, n, m, 0)
+    end
+    fregh[idx(d)] = 0
+end
+@from "Arm ARM (A64 XML 2023-12), FSUB_float (FSUB_D_floatdp2)"
+@property numeric_fsub_64_64 concrete-a64
+@given x0, x1
+@when fmov d17, x0
+@when fmov d18, x1
+@when fsub d20, d17, d18
+@when fmov x0, d20
+@ensure fp_canon(64, x0) == fp_sub(64, 0, old(x0), old(x1))
+@cost 2
+rule fsub d:freg, n:freg, m:freg => a.rrr 0x1E603800, d, n, m
+means
+    if fisnan(64, n) | fisnan(64, m)
+        d = fprop(64, n, m)
+    else
+        d = fsub(64, n, m, 0)
+    end
+    fregh[idx(d)] = 0
+end
+@from "Arm ARM (A64 XML 2023-12), SCVTF_float_int (SCVTF_D64_float2int)"
+@property numeric_scvtf_64_64 concrete-a64
+@given x0
+@when scvtf d17, x0
+@when fmov x0, d17
+@ensure x0 == fp_from_int(64, 0, 64, 1, old(x0))
+@cost 5
+rule scvtf d:freg, n:reg => emit 4, 0x9E620000 | d | (n << 5)
+means
+    d = i2f(64, n, 64, 1, 0)
+    fregh[idx(d)] = 0
+end
 @from "Arm ARM (A64 XML 2023-12), UCVTF_float_int (UCVTF_S32_float2int)"
 @property numeric_ucvtf_32_32 concrete-a64
 @given x0
@@ -9052,6 +10542,15 @@ means trap "illegal"
 rule dgh => emit 4, 0xD50320DF
 means
 end
+@from "Arm ARM (A64 XML 2023-12), DMB (DMB_BO_barriers)"
+@property control_dmb_ish
+@given x0
+@encoding bf3b03d5
+@when dmb.ish
+@ensure x0 == old(x0)
+@cost 10
+rule dmb.ish => emit 4, 0xD5033BBF
+means pc = pc.next
 @from "Arm ARM (A64 XML 2023-12), DMB (DMB_BO_barriers)"
 @property control_dmb a64
 @given x0
@@ -9234,6 +10733,15 @@ rule msr op0, op1, crn, crm, op2, t:reg
     assert op2 < 8
     emit 4, 0xD5100000 | (((op0 - 2) & 1) << 19) | ((op1 & 7) << 16) | ((crn & 15) << 12) | ((crm & 15) << 8) | ((op2 & 7) << 5) | (t & 31)
 end
+@from "Arm ARM (A64 XML 2023-12), NOP (NOP_HI_hints)"
+@property control_nop
+@given x0
+@encoding 1f2003d5
+@when nop
+@ensure x0 == old(x0)
+@cost 1
+rule nop => emit 4, 0xD503201F
+means pc = pc.next
 @from "Arm ARM (A64 XML 2023-12), SB (SB_only_barriers)"
 @property control_sb a64
 @given x0
@@ -9274,6 +10782,18 @@ rule smc imm
     emit 4, 0xD4000003 | ((imm & 0xFFFF) << 5)
 end
 means trap "illegal"
+@from "Arm ARM (A64 XML 2023-12), SVC (SVC_EX_exception)"
+@property encoding_svc bytes
+@given n:u16
+@when svc n
+@ensure size == 4
+@ensure word(0) == 0xd4000001 | (old(n) << 5)
+rule svc n
+    a.require_imm n
+    assert (n >> 16) == 0, "svc: immediate out of range"
+    emit 4, 0xD4000001|(n<<5)
+end
+means trap "svc"
 @from "Arm ARM (A64 XML 2023-12), SYS (SYS_CR_systeminstrs)"
 @property llvm_sys bytes
 @given rt:u8, op1:u8, cn:u8, cm:u8, op2:u8

@@ -8,7 +8,7 @@ register, with the caller's stack and preserved registers intact.
 from pathlib import Path
 import sys
 
-from prove_immediates import Encoder, Materialized, VALUE, lines, prove_literals
+from prove_immediates import Encoder, Materialized, VALUE, lines, prove_literals, read_library
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from prove import ARCH_INFO, DEFAULT_FIAT, LINK, ROOT, SYSCALLS
@@ -113,7 +113,7 @@ def main():
             raise AssertionError(f'{arch} syscall ABI mismatch: {answers}')
         print(f'syscalls: {arch}: {len(SYSCALLS)} entry contracts and {len(SYSCALLS)-1} return paths proved')
         if arch != 'rv64':
-            source = library.with_name(f'{arch}.fi').read_text()
+            source = read_library(library.with_name(f'{arch}.fi'))
             prove_literals(arch, source, verbose=False)
             prove_wrapper(arch, library.read_text(), source)
 

@@ -167,7 +167,8 @@ def declarations(path):
         if tag == '@property':
             if len(words) not in (1, 2) or not re.fullmatch(r'[A-Za-z_]\w*', words[0]):
                 raise ValueError(f'{path}:{n}: expected @property NAME [TARGET]')
-            pending.append(Property(path, words[0], words[1] if len(words) == 2 else path.stem))
+            default_target = path.stem[:-4] if path.stem.endswith('-ext') and path.stem[:-4] in ('x64', 'a64', 'rv64', 'wasm', 'ebpf') else path.stem
+            pending.append(Property(path, words[0], words[1] if len(words) == 2 else default_target))
         elif tag in ('@prove', '@given', '@assume', '@when', '@ensure', '@memory', '@relative', '@encoding', '@oracle', '@exit', '@trap', '@operand', '@setup'):
             if not pending or not words:
                 raise ValueError(f'{path}:{n}: misplaced or empty {tag}')

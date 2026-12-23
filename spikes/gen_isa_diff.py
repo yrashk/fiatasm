@@ -112,6 +112,7 @@ def _synth_cases_from_gen(isa, gen_rel=None):
         'x64': {
             'reg': (['rax', 'rcx', 'rdx', 'r9'], ['rax', 'rcx', 'rdx', 'r9']),
             'reg32': (['eax', 'ecx', 'edx', 'r9d'], ['eax', 'ecx', 'edx', 'r9d']),
+            'reg16': (['ax', 'cx', 'dx', 'r9w'], ['ax', 'cx', 'dx', 'r9w']),
             'reg8': (['al', 'cl', 'dl', 'r9b'], ['al', 'cl', 'dl', 'r9b']),
             'xmm': (['xmm1', 'xmm2', 'xmm3', 'xmm10'], ['xmm1', 'xmm2', 'xmm3', 'xmm10']),
             'ymm': (['ymm1', 'ymm2', 'ymm3', 'ymm10'], ['ymm1', 'ymm2', 'ymm3', 'ymm10']),
@@ -136,6 +137,8 @@ def _synth_cases_from_gen(isa, gen_rel=None):
                 cases.append((head, f'.option rvc\n{head}', head))
             elif base_isa == 'rv64':
                 cases.append((head, f'.option norvc\n{head}', head))
+            elif base_isa == 'a64' and head == 'dmb.ish':
+                cases.append(('dmb.ish', 'dmb ish', head))
             else:
                 cases.append((head, head, head))
             continue
@@ -186,6 +189,89 @@ def _synth_cases_from_gen(isa, gen_rel=None):
             ps, gs = ('p1.z', 'p1/z') if is_z else ('p1', 'p1')
             cases.append((f'{head} z1.{arr_l}, {ps}, [x3]', f'{head} {{ z1.{arr_l} }}, {gs}, [x3]', head))
             continue
+        if base_isa == 'x64' and head in ('jmp.short', 'jmp.near') and ops == ['t']:
+            if head == 'jmp.short':
+                cases.append(('jmp.short $', '1:\njmp 1b', head))
+            else:
+                cases.append(('jmp.near $', '.byte 0xe9\n.long -5', head))
+            continue
+        if base_isa == 'x64' and ops == ['t']:
+            cases.append((f'{head} $', f'1:\n{head} 1b', head))
+            continue
+        if base_isa == 'x64' and head in ('push', 'pop') and ops == ['r:reg']:
+            cases.append((f'{head} r8', f'{head} r8', head))
+            continue
+        if base_isa == 'x64' and head in ('lock.cmpxchg', 'lock.xadd') and ops == ['[b:reg + o]', 's:reg']:
+            op = head.split('.', 1)[1]
+            cases.append((f'{head} [rdx + 8], rcx', f'lock {op} qword ptr [rdx + 8], rcx', head))
+            continue
+        if base_isa == 'x64' and head == 'test' and ops == ['d:reg', 'v']:
+            cases.append(('test rcx, 3', 'test rcx, 3', head))
+            continue
+        if base_isa == 'x64' and head == 'xchg' and ops == ['d:reg', 's:reg']:
+            cases.append(('xchg rax, r9', 'xchg rax, r9', head))
+            cases.append(('xchg rdi, rdi', 'xchg rdi, rdi', head))
+            continue
+        if base_isa == 'x64' and head == 'xchg' and ops == ['[b:reg + o]', 's:reg']:
+            cases.append(('xchg [rdx + 8], rcx', 'xchg qword ptr [rdx + 8], rcx', head))
+            continue
+        if base_isa == 'x64' and head in ('movsd', 'movss') and ops == ['d:xmm', 's:xmm']:
+            cases.append((f'{head} xmm8, xmm1', f'{head} xmm8, xmm1', head))
+            continue
+        if base_isa == 'x64' and head in ('movsd', 'movss') and ops == ['d:xmm', '[b:reg + o]']:
+            cases.append((f'{head} xmm8, [rdx + 8]', f'{head} xmm8, [rdx + 8]', head))
+            continue
+        if base_isa == 'x64' and head in ('movsd', 'movss') and ops == ['[b:reg + o]', 's:xmm']:
+            cases.append((f'{head} [rdx + 8], xmm8', f'{head} [rdx + 8], xmm8', head))
+            continue
+        if base_isa == 'x64' and head == 'movsx' and ops == ['d:reg', 's:reg32']:
+            cases.append(('movsx rdi, esi', 'movsxd rdi, esi', head))
+            continue
+        if base_isa == 'x64' and head in ('shl', 'shr', 'sar') and ops == ['d:reg', '"cl"']:
+            cases.append((f'{head} rdi, cl', f'{head} rdi, cl', head))
+            continue
+        if base_isa == 'x64' and head.startswith('set') and ops == ['d:reg8']:
+            cases.append((f'{head} sil', f'{head} sil', head))
+            continue
+        if base_isa == 'a64' and head in ('adr', 'adrp'):
+            cases.append((f'{head} x5, $', f'{head} x5, .', head))
+            continue
+        if base_isa == 'a64' and head in ('b', 'bl'):
+            cases.append((f'{head} $', f'{head} .', head))
+            continue
+        if base_isa == 'a64' and head in ('cbz', 'cbnz'):
+            cases.append((f'{head} x5, $', f'{head} x5, .', head))
+            continue
+        if base_isa == 'a64' and head == 'svc':
+            cases.append(('svc 3', 'svc #3', head))
+            continue
+        if base_isa == 'a64' and head.startswith('b.'):
+            cases.append((f'{head} $', f'{head} .', head))
+            continue
+        if base_isa == 'a64' and head.startswith('csel.'):
+            cc = head.split('.', 1)[1]
+            cases.append((f'{head} x5, x6, x7', f'csel x5, x6, x7, {cc}', head))
+            continue
+        if base_isa == 'a64' and head.startswith('cset.'):
+            cc = head.split('.', 1)[1]
+            cases.append((f'{head} x5', f'cset x5, {cc}', head))
+            continue
+        if base_isa == 'a64' and head == 'add.lo12':
+            cases.append(('add.lo12 x5, x6, 24', 'add x5, x6, #24', head))
+            continue
+        if base_isa == 'a64' and head in ('and.imm', 'orr.imm', 'eor.imm'):
+            op = head.split('.', 1)[0]
+            cases.append((f'{head} x5, x6, 1, 0, 7', f'{op} x5, x6, #0xff', head))
+            continue
+        if base_isa == 'a64' and head in ('lsl', 'lsr', 'asr'):
+            cases.append((f'{head} x5, x6, 3', f'{head} x5, x6, #3', head))
+            continue
+        if base_isa == 'a64' and head in ('ubfx', 'sbfx', 'bfi'):
+            cases.append((f'{head} x5, x6, 4, 8', f'{head} x5, x6, #4, #8', head))
+            continue
+        if base_isa == 'a64' and head in ('ldp', 'stp'):
+            cases.append((f'{head} x5, x6, [x7 + 16]', f'{head} x5, x6, [x7, #16]', head))
+            continue
         if base_isa == 'a64' and head in ('ld1', 'ld2', 'ld3', 'ld4', 'st1', 'st2', 'st3', 'st4', 'ld1r', 'ld2r', 'ld3r', 'ld4r') and ops[-1] == '[b:reg]':
             # NEON structure load/store: ld2 v1.4s, v2.4s, [x3] -> ld2 { v1.4s, v2.4s }, [x3]
             arr_l = ops[0].split(':v', 1)[1]
@@ -220,18 +306,28 @@ def _synth_cases_from_gen(isa, gen_rel=None):
             else:
                 raise RuntimeError(f'unhandled rv64c rule {head} {ops}')
             continue
-        if base_isa == 'rv64' and len(ops) == 2 and ops[0].startswith('[') and '+ imm]' in ops[0]:
-            # FP store: fsw [s1:reg + imm], s2:freg  ->  fsw f5, 24(x5)
+        if base_isa == 'rv64' and head in ('lui', 'auipc'):
+            cases.append((f'{head} x5, 0x12345000', f'.option norvc\n{head} x5, 0x12345', head))
+            continue
+        if base_isa == 'rv64' and head == 'jal':
+            cases.append(('jal x5, $', '.option norvc\njal x5, .', head))
+            continue
+        if base_isa == 'rv64' and head in ('beq', 'bne', 'blt', 'bge', 'bltu', 'bgeu'):
+            cases.append((f'{head} x5, x6, $', f'.option norvc\n{head} x5, x6, .', head))
+            continue
+        if base_isa == 'rv64' and len(ops) == 2 and ops[0].startswith('[') and ('+ imm]' in ops[0] or '+ o]' in ops[0]):
+            # Store: fsw [s1:reg + imm], s2:freg  or  sb [b:reg + o], s:reg
             f_b, g_b = take_reg('reg')
-            f_s, g_s = take_reg('freg')
-            cases.append((f'{head} [{f_b} + 24], {f_s}', f'{head} {g_s}, 24({g_b})', head))
+            src_cls = ops[1].split(':', 1)[1].strip()
+            f_s, g_s = take_reg(src_cls)
+            cases.append((f'{head} [{f_b} + 24], {f_s}', f'.option norvc\n{head} {g_s}, 24({g_b})', head))
             continue
 
         f_ops, g_ops = [], []
         for op in ops:
             if op.startswith('[') and op.endswith(']'):
                 inner = op[1:-1].strip()
-                if '+ imm' in inner:
+                if '+ imm' in inner or '+ o' in inner:
                     cls = inner.split('+', 1)[0].strip().split(':', 1)[1]
                     fr, gr = take_reg(cls)
                     f_ops.append(f'[{fr} + 24]')
@@ -283,7 +379,7 @@ def _synth_cases_from_gen(isa, gen_rel=None):
             elif op == 'z':
                 f_ops.append('0')
                 g_ops.append('#0.0' if head.startswith('f') else '#0')
-            elif op in ('imm', 'uimm', 'idx', 'immr', 'imms', 'sh', 'mask'):
+            elif op in ('imm', 'uimm', 'idx', 'immr', 'imms', 'sh', 'mask', 'v', 'o'):
                 if base_isa == 'a64':
                     f_ops.append('3')
                     g_ops.append('#3')
@@ -433,6 +529,12 @@ def operand_variants(isa, cases):
             return re.sub(r'\b(' + pattern + r')(\d+)\b', rename, s)
 
         for f, g, head in cases:
+            if isa == 'x64' and (
+                (head in ('shl', 'shr', 'sar') and f.endswith(', cl'))
+                or (head == 'xchg' and '[' not in f)
+                or (head in ('movsd', 'movss') and '[' not in f)
+            ):
+                continue
             oracle = change(g)
             if isa == 'rv64' and not head.startswith('c.'):
                 oracle = '.option norvc\n' + oracle
@@ -592,10 +694,13 @@ def verify_wasm():
         elif pat == 'lane':
             stmts.append(f'{head} 0')
         elif pat == 't':
-            stmts.append(f'{head} funcref')
-        elif pat in ('x', 'mem', 'data', 'elem', 'tbl'):
+            if head in ('block', 'loop'):
+                stmts.append(f'{head} void\nfinish')
+            else:
+                stmts.append(f'{head} funcref')
+        elif pat in ('x', 'mem', 'data', 'elem', 'tbl', 'n'):
             stmts.append(f'{head} 0')
-        elif pat in ('data, mem', 'dst, src', 'elem, tbl'):
+        elif pat in ('data, mem', 'dst, src', 'elem, tbl', 'ty, tbl'):
             stmts.append(f'{head} 0, 0')
         elif head == 'i8x16.shuffle':
             stmts.append('i8x16.shuffle 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15')
@@ -646,6 +751,10 @@ def verify_wasm():
             'm0:',
             'emit 1, 1, 0x00, 1',
             'm1:',
+            'section 6, g1 - g0',
+            'g0:',
+            'emit 1, 1, 0x7F, 1, 0x41, 0, 0x0B',
+            'g1:',
             'section 9, e1 - e0',
             'e0:',
             'emit 1, 1, 0x01, 0x00, 1, 0',
@@ -659,7 +768,7 @@ def verify_wasm():
             'emit 1, 1',
             'uleb b1 - b0',
             'b0:',
-            'emit 1, 0',
+            'emit 1, 1, 1, 0x7F',
         ] + [s for st in stmts for s in ('unreachable', st)] + [
             'unreachable',
             'finish',

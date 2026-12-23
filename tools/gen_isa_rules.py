@@ -41,6 +41,7 @@ GEN_DIR = os.path.join(LIB_DIR, 'gen')
 VENDOR_DIR = os.path.join(ROOT, 'third_party', 'isa-specs')
 
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import isa_core_meta  # noqa: E402
 import isa_coverage  # noqa: E402
 import tileir_spec  # noqa: E402
 import llvm_spec
@@ -78,25 +79,26 @@ def existing_handwritten_heads(lib_path):
 RV64_BASE_URL = 'https://raw.githubusercontent.com/riscv/riscv-opcodes/master'
 
 RV64_GROUPS = [
-    ('rv_i', 'RV64I Base Integer (remaining)', 'RISC-V Unprivileged ISA v20240411, §2 RV32I/RV64I'),
-    ('rv64_i', 'RV64I 64-bit Word Operations', 'RISC-V Unprivileged ISA v20240411, §5 RV64I'),
-    ('rv_m', 'M Extension (Multiply/Divide High)', 'RISC-V Unprivileged ISA v20240411, §12 M Extension'),
-    ('rv64_m', 'RV64M 32-bit Word Multiply/Divide', 'RISC-V Unprivileged ISA v20240411, §12 M Extension'),
-    ('rv_a', 'A Extension (32-bit Atomics)', 'RISC-V Unprivileged ISA v20240411, §13 A Extension'),
-    ('rv64_a', 'RV64A (64-bit Atomics)', 'RISC-V Unprivileged ISA v20240411, §13 A Extension'),
-    ('rv_f', 'F Extension (Single-Precision FP)', 'RISC-V Unprivileged ISA v20240411, §20 F Extension'),
-    ('rv64_f', 'RV64F (64-bit Int <-> Single FP)', 'RISC-V Unprivileged ISA v20240411, §20 F Extension'),
-    ('rv_d', 'D Extension (Double-Precision FP)', 'RISC-V Unprivileged ISA v20240411, §21 D Extension'),
-    ('rv64_d', 'RV64D (64-bit Int <-> Double FP)', 'RISC-V Unprivileged ISA v20240411, §21 D Extension'),
-    ('rv_zicsr', 'Zicsr (Control and Status Registers)', 'RISC-V Unprivileged ISA v20240411, §7 Zicsr'),
-    ('rv_zifencei', 'Zifencei (Instruction-Fetch Fence)', 'RISC-V Unprivileged ISA v20240411, §6 Zifencei'),
-    ('rv_zba', 'Zba (Address Generation Bitmanip)', 'RISC-V Unprivileged ISA v20240411, §28.4 Zba'),
-    ('rv64_zba', 'RV64 Zba (Word Address Generation)', 'RISC-V Unprivileged ISA v20240411, §28.4 Zba'),
-    ('rv_zbb', 'Zbb (Basic Bit Manipulation)', 'RISC-V Unprivileged ISA v20240411, §28.4 Zbb'),
-    ('rv64_zbb', 'RV64 Zbb (Word Bit Manipulation)', 'RISC-V Unprivileged ISA v20240411, §28.4 Zbb'),
-    ('rv_zbc', 'Zbc (Carry-Less Multiplication)', 'RISC-V Unprivileged ISA v20240411, §28.4 Zbc'),
-    ('rv_zbs', 'Zbs (Single-Bit Instructions)', 'RISC-V Unprivileged ISA v20240411, §28.4 Zbs'),
-    ('rv64_zbs', 'RV64 Zbs (Single-Bit Immediate)', 'RISC-V Unprivileged ISA v20240411, §28.4 Zbs'),
+    ('rv_i', 'RV64I Base Integer (remaining)', 'RISC-V Unprivileged ISA v20240411, §2 RV32I/RV64I', None),
+    ('rv_m', 'M Extension (Core Multiply/Divide)', 'RISC-V Unprivileged ISA v20240411, §12 M Extension', {'mul', 'div', 'divu', 'rem', 'remu'}),
+    ('rv64_i', 'RV64I 64-bit Word Operations', 'RISC-V Unprivileged ISA v20240411, §5 RV64I', None),
+    ('rv_m', 'M Extension (Multiply High)', 'RISC-V Unprivileged ISA v20240411, §12 M Extension', None),
+    ('rv64_m', 'RV64M 32-bit Word Multiply/Divide', 'RISC-V Unprivileged ISA v20240411, §12 M Extension', None),
+    ('rv_a', 'A Extension (32-bit Atomics)', 'RISC-V Unprivileged ISA v20240411, §13 A Extension', None),
+    ('rv64_a', 'RV64A (64-bit Atomics)', 'RISC-V Unprivileged ISA v20240411, §13 A Extension', None),
+    ('rv_f', 'F Extension (Single-Precision FP)', 'RISC-V Unprivileged ISA v20240411, §20 F Extension', None),
+    ('rv64_f', 'RV64F (64-bit Int <-> Single FP)', 'RISC-V Unprivileged ISA v20240411, §20 F Extension', None),
+    ('rv_d', 'D Extension (Double-Precision FP)', 'RISC-V Unprivileged ISA v20240411, §21 D Extension', None),
+    ('rv64_d', 'RV64D (64-bit Int <-> Double FP)', 'RISC-V Unprivileged ISA v20240411, §21 D Extension', None),
+    ('rv_zicsr', 'Zicsr (Control and Status Registers)', 'RISC-V Unprivileged ISA v20240411, §7 Zicsr', None),
+    ('rv_zifencei', 'Zifencei (Instruction-Fetch Fence)', 'RISC-V Unprivileged ISA v20240411, §6 Zifencei', None),
+    ('rv_zba', 'Zba (Address Generation Bitmanip)', 'RISC-V Unprivileged ISA v20240411, §28.4 Zba', None),
+    ('rv64_zba', 'RV64 Zba (Word Address Generation)', 'RISC-V Unprivileged ISA v20240411, §28.4 Zba', None),
+    ('rv_zbb', 'Zbb (Basic Bit Manipulation)', 'RISC-V Unprivileged ISA v20240411, §28.4 Zbb', None),
+    ('rv64_zbb', 'RV64 Zbb (Word Bit Manipulation)', 'RISC-V Unprivileged ISA v20240411, §28.4 Zbb', None),
+    ('rv_zbc', 'Zbc (Carry-Less Multiplication)', 'RISC-V Unprivileged ISA v20240411, §28.4 Zbc', None),
+    ('rv_zbs', 'Zbs (Single-Bit Instructions)', 'RISC-V Unprivileged ISA v20240411, §28.4 Zbs', None),
+    ('rv64_zbs', 'RV64 Zbs (Single-Bit Immediate)', 'RISC-V Unprivileged ISA v20240411, §28.4 Zbs', None),
 ]
 
 
@@ -151,6 +153,103 @@ def _rv_shift(var, hi, lo, mask_needed=False):
 # Heads with no entry (F/D floating point, CSR access) have no meaning yet: see `tools/means.py LIB`.
 
 RV64_MEANS = {
+    'lui': 'd = sext(32, imm & 0xFFFFF000)',
+    'auipc': 'd = pc + sext(32, imm & 0xFFFFF000)',
+    'addi': 'd = s + v',
+    'slti': 'd = s < v',
+    'sltiu': 'd = ult(s, v)',
+    'xori': 'd = s ^ v',
+    'ori': 'd = s | v',
+    'andi': 'd = s & v',
+    'slli': 'd = s << n',
+    'srli': 'd = lshr(s, n)',
+    'srai': 'd = s >> n',
+    'add': 'd = a + b',
+    'sub': 'd = a - b',
+    'sll': 'd = a << (b & 63)',
+    'slt': 'd = a < b',
+    'sltu': 'd = ult(a, b)',
+    'xor': 'd = a ^ b',
+    'srl': 'd = lshr(a, b & 63)',
+    'sra': 'd = a >> (b & 63)',
+    'or': 'd = a | b',
+    'and': 'd = a & b',
+    'mul': 'd = a * b',
+    'div': '''
+if b == 0
+    d = -1
+else
+    if (a == 0x8000000000000000) & (b == -1)
+        d = a
+    else
+        d = a / b
+    end
+end''',
+    'divu': '''
+if b == 0
+    d = -1
+else
+    d = udiv(a, b)
+end''',
+    'rem': '''
+if b == 0
+    d = a
+else
+    if (a == 0x8000000000000000) & (b == -1)
+        d = 0
+    else
+        d = a % b
+    end
+end''',
+    'remu': '''
+if b == 0
+    d = a
+else
+    d = urem(a, b)
+end''',
+    'lb': 'd = sext(8, load(1, b + o))',
+    'lh': 'd = sext(16, load(2, b + o))',
+    'lw': 'd = sext(32, load(4, b + o))',
+    'ld': 'd = load(8, b + o)',
+    'lbu': 'd = load(1, b + o)',
+    'lhu': 'd = load(2, b + o)',
+    'lwu': 'd = load(4, b + o)',
+    'sb': 'store(1, b + o, s)',
+    'sh': 'store(2, b + o, s)',
+    'sw': 'store(4, b + o, s)',
+    'sd': 'store(8, b + o, s)',
+    'jal': '''
+d = pc + 4
+pc = t''',
+    'jalr': '''
+n = (s + o) & -2      ; read s before writing d: they may be the same register
+d = pc + 4
+pc = n''',
+    'beq': '''
+if a == b
+    pc = t
+end''',
+    'bne': '''
+if a != b
+    pc = t
+end''',
+    'blt': '''
+if a < b
+    pc = t
+end''',
+    'bge': '''
+if a >= b
+    pc = t
+end''',
+    'bltu': '''
+if ult(a, b)
+    pc = t
+end''',
+    'bgeu': '''
+if !ult(a, b)
+    pc = t
+end''',
+    'ecall': 'trap "ecall"',
     'ebreak': 'trap "ebreak"',
     'fence': '',
     'fence.i': '',
@@ -1265,14 +1364,28 @@ def integer_properties(arch, head):
     return [*extra, f"@property {op.replace('.', '_')}_{width} {arch}", *lines]
 
 
+def _core_meta_entry(arch, head_str):
+    meta = getattr(isa_core_meta, f'{arch.upper()}_CORE_META', None)
+    if not meta:
+        return None
+    parts = head_str.split(None, 1)
+    head = parts[0]
+    pat = re.sub(r'\s+', ' ', parts[1].strip()) if len(parts) > 1 else ''
+    return meta.get((head, pat))
+
+
 def attach_means(text, table, arch):
     """Insert `means` after every rule whose head has an entry in `table` (SPEC 15.1)."""
     lines = text.split('\n')
     out, i = [], 0
     while i < len(lines):
         line = lines[i]
+        core_entry = None
         if line.startswith('rule '):
-            out.extend(integer_properties(arch, line[5:].split('=>')[0].strip()))
+            head_str = line[5:].split('=>')[0].strip()
+            core_entry = _core_meta_entry(arch, head_str)
+            if core_entry is None and not (arch == 'rv64' and head_str.split()[0] in RV64_CORE_HEADS):
+                out.extend(integer_properties(arch, head_str))
         out.append(line)
         code = line.split(';')[0].strip()
         start = i
@@ -1287,12 +1400,15 @@ def attach_means(text, table, arch):
                         depth += 1
                     elif t == 'end':
                         depth -= 1
-            body = table.get(code[5:].split('=>')[0].split()[0])
-            if callable(body):        # a meaning that depends on the rule's operands or encoding
-                body = body(code[5:].split('=>')[0].strip(), '\n'.join(lines[start:i + 1]))
+            if core_entry is not None:
+                body = core_entry['means']
+            else:
+                body = table.get(code[5:].split('=>')[0].split()[0])
+                if callable(body):        # a meaning that depends on the rule's operands or encoding
+                    body = body(code[5:].split('=>')[0].strip(), '\n'.join(lines[start:i + 1]))
             if body is not None:
                 body = body.strip('\n')
-                if arch == 'a64' and re.match(r'rule \w+\s+d:[fs]reg', code):
+                if core_entry is None and arch == 'a64' and re.match(r'rule \w+\s+d:[fs]reg', code):
                     body += '\nfregh[idx(d)] = 0'
                 if body and '\n' not in body:
                     out.append(f'means {body}')
@@ -1754,8 +1870,9 @@ def checked_immediates(prefix):
         @functools.wraps(generate)
         def checked(*args, **kwargs):
             text, mnemonics, rules, tests = generate(*args, **kwargs)
+            lines = text.split('\n')
             out = []
-            for line in text.split('\n'):
+            for idx, line in enumerate(lines):
                 header, arrow, body = line.partition('=>')
                 parts = header.split(None, 2)
                 if (len(parts) != 3 or parts[0] != 'rule'
@@ -1767,6 +1884,11 @@ def checked_immediates(prefix):
                 if not fields:
                     out.append(line)
                     continue
+                if not arrow and idx + 1 < len(lines):
+                    nxt = lines[idx + 1].lstrip()
+                    if nxt.startswith('|') or nxt.startswith(f'{prefix}.require_imm '):
+                        out.append(line)
+                        continue
                 out.append(header.rstrip())
                 out.extend(f'    {prefix}.require_imm {field}' for field in fields)
                 if arrow:
@@ -1776,6 +1898,165 @@ def checked_immediates(prefix):
     return decorate
 
 
+RV64_CORE_R = frozenset({
+    'add', 'sub', 'sll', 'slt', 'sltu', 'xor', 'srl', 'sra', 'or', 'and',
+    'mul', 'div', 'divu', 'rem', 'remu',
+})
+RV64_CORE_HEADS = RV64_CORE_R | frozenset({
+    'lui', 'auipc', 'addi', 'slti', 'sltiu', 'xori', 'ori', 'andi',
+    'slli', 'srli', 'srai',
+    'lb', 'lh', 'lw', 'ld', 'lbu', 'lhu', 'lwu',
+    'sb', 'sh', 'sw', 'sd',
+    'jal', 'jalr', 'beq', 'bne', 'blt', 'bge', 'bltu', 'bgeu', 'ecall',
+})
+RV64_CORE_COSTS = {
+    **{m: 1 for m in RV64_CORE_HEADS if m != 'ecall'},
+    'mul': 3,
+    'div': 20, 'divu': 20, 'rem': 20, 'remu': 20,
+    'lb': 4, 'lh': 4, 'lw': 4, 'ld': 4, 'lbu': 4, 'lhu': 4, 'lwu': 4,
+}
+
+
+def _rv64_core_properties(mnem):
+    """Exact @property contracts for the 46 core RV64IM instructions."""
+    if mnem == 'lui':
+        return ['@property extra_lui', '@given x10', '@when lui x10, 0x12345000', '@ensure x10 == 0x12345000']
+    if mnem == 'auipc':
+        return ['@property control_auipc', '@given x10', '@relative x10', '@when auipc x10, -8192', '@ensure x10 == -8192']
+    if mnem == 'addi':
+        return [
+            '@property addi_negative', '@given x10, x11', '@when addi x10, x11, (-2048)',
+            '@ensure x10 == old(x11) + -2048', '@ensure x11 == old(x11)',
+            '@property operand_addi', '@operand dst in x10, x11', '@operand k in 0, 2047',
+            '@given dst, x10', '@when addi dst, x10, k', '@ensure dst == old(x10) + k',
+        ]
+    if mnem in ('slti', 'sltiu'):
+        fn = 'slt' if mnem == 'slti' else 'sltu'
+        return [f'@property {mnem}_compare', '@given x10', f'@when {mnem} x10, x10, (-1)', f'@ensure x10 == {fn}(old(x10), -1)']
+    if mnem in ('xori', 'ori', 'andi'):
+        op = {'xori': '^', 'ori': '|', 'andi': '&'}[mnem]
+        return [
+            f'@property {mnem}_negative', '@given x10, x11', f'@when {mnem} x10, x11, (-2048)',
+            f'@ensure x10 == old(x11) {op} -2048', '@ensure x11 == old(x11)',
+        ]
+    if mnem in ('slli', 'srli', 'srai'):
+        expr = {'slli': 'old(x10) << 63', 'srli': 'old(x10) >> 63', 'srai': 'asr(old(x10), 63)'}[mnem]
+        return [f'@property {mnem}_fixed', '@given x10', f'@when {mnem} x10, x10, 63', f'@ensure x10 == {expr}']
+    alu_aliases = {
+        'add': ('add_sum', '+'), 'sub': ('sub_words', '-'), 'xor': ('xor_words', '^'),
+        'or': ('or_words', '|'), 'and': ('and_words', '&'), 'mul': ('mul_words', '*'),
+    }
+    if mnem in alu_aliases:
+        pname, op = alu_aliases[mnem]
+        return [
+            f'@property {pname}', '@given x10, x11', f'@when {mnem} x10, x10, x11',
+            f'@ensure x10 == old(x10) {op} old(x11)', '@ensure x11 == old(x11)',
+            f'@property aliases_{mnem}', '@operand dst in x10, x12', '@operand rhs in x10, x11',
+            '@operand lhs in x10, x11', '@given dst, lhs, rhs', f'@when {mnem} dst, lhs, rhs',
+            f'@ensure dst == (old(lhs) {op} old(rhs))',
+        ]
+    if mnem in ('sll', 'srl', 'sra'):
+        expr = {
+            'sll': 'old(x10) << (old(x11) & 63)',
+            'srl': 'old(x10) >> (old(x11) & 63)',
+            'sra': 'asr(old(x10), (old(x11) & 63))',
+        }[mnem]
+        return [
+            f'@property {mnem}_variable', '@given x10, x11', f'@when {mnem} x10, x10, x11',
+            f'@ensure x10 == {expr}', '@ensure x11 == old(x11)',
+        ]
+    if mnem in ('slt', 'sltu'):
+        lines = [
+            f'@property {mnem}_compare', '@given x10, x11', f'@when {mnem} x10, x10, x11',
+            f'@ensure x10 == {mnem}(old(x10), old(x11))', '@ensure x11 == old(x11)',
+        ]
+        if mnem == 'sltu':
+            lines += [
+                '@property chain_carry', '@given x10, x11, x12',
+                '@when add x12, x10, x11', '@when sltu x10, x12, x10', '@when add x11, x11, x10',
+                '@ensure x12 == old(x10) + old(x11)',
+                '@ensure x10 == sltu(old(x10) + old(x11), old(x10))',
+                '@ensure x11 == old(x11) + sltu(old(x10) + old(x11), old(x10))',
+            ]
+        return lines
+    if mnem in ('div', 'divu', 'rem', 'remu'):
+        fn = {'div': 'sdiv', 'divu': 'udiv', 'rem': 'srem', 'remu': 'urem'}[mnem]
+        zval = '-1' if mnem.startswith('div') else 'old(x10)'
+        return [
+            f'@property {mnem}_nonzero', '@given x10, x11', '@assume x11 != 0',
+            f'@when {mnem} x10, x10, x11', f'@ensure x10 == {fn}(old(x10), old(x11))', '@ensure x11 == old(x11)',
+            f'@property {mnem}_zero', '@given x10', f'@when {mnem} x10, x10, x0', f'@ensure x10 == {zval}',
+        ]
+    loads = {
+        'lb': (8, 'asr(old(mem1) << 56, 56)'), 'lh': (16, 'asr(old(mem1) << 48, 48)'),
+        'lw': (32, 'asr(old(mem1) << 32, 32)'), 'ld': (64, 'old(mem1) & 0xffffffffffffffff'),
+        'lbu': (8, 'old(mem1) & 0xff'), 'lhu': (16, 'old(mem1) & 0xffff'),
+        'lwu': (32, 'old(mem1) & 0xffffffff'),
+    }
+    if mnem in loads:
+        bits, expr = loads[mnem]
+        lines = [
+            f'@property memory_{mnem}_{bits}_load', '@given x10', '@memory x11 8',
+            f'@when {mnem} x10, [x11 + 8]', f'@ensure x10 == {expr}',
+            '@ensure mem1 == old(mem1)', '@ensure x11 == old(x11)',
+            f'@property edge_memory_{mnem}_{bits}_load', '@operand disp in -2048, -1, 0, 2047',
+            '@given x10', '@memory x11 disp', f'@when {mnem} x10, [x11 + disp]',
+            f'@ensure x10 == {expr}', '@ensure mem1 == old(mem1)', '@ensure x11 == old(x11)',
+        ]
+        if mnem == 'ld':
+            lines += [
+                '@property unmapped_memory_ld_64_load cpu-rv64', '@given x10, x11',
+                '@assume x11 == 0', '@when ld x10, [x11 + 0]', '@trap segv',
+            ]
+        return lines
+    stores = {
+        'sb': (8, '0xffffffffffffff00', '0xff'), 'sh': (16, '0xffffffffffff0000', '0xffff'),
+        'sw': (32, '0xffffffff00000000', '0xffffffff'), 'sd': (64, '0x0', '0xffffffffffffffff'),
+    }
+    if mnem in stores:
+        bits, keep, mask = stores[mnem]
+        ens = f'@ensure mem1 == (old(mem1) & {keep}) | (old(x10) & {mask})'
+        lines = [
+            f'@property memory_{mnem}_{bits}_store', '@given x10', '@memory x11 8',
+            f'@when {mnem} [x11 + 8], x10', ens, '@ensure x10 == old(x10)', '@ensure x11 == old(x11)',
+            f'@property edge_memory_{mnem}_{bits}_store', '@operand disp in -2048, -1, 0, 2047',
+            '@given x10', '@memory x11 disp', f'@when {mnem} [x11 + disp], x10', ens,
+            '@ensure x10 == old(x10)', '@ensure x11 == old(x11)',
+        ]
+        if mnem == 'sd':
+            lines += [
+                '@property unmapped_memory_sd_64_store cpu-rv64', '@given x10, x11',
+                '@assume x11 == 0', '@when sd [x11 + 0], x10', '@trap segv',
+            ]
+        return lines
+    if mnem == 'jal':
+        return [
+            '@property control_jal', '@given x10', '@relative x10', '@exit always',
+            '@when jal x10, taken', '@ensure x10 == 4', '@ensure taken == 1',
+        ]
+    if mnem == 'jalr':
+        return [
+            '@property control_jalr', '@given x10', '@relative x10', '@exit always via x5',
+            '@when jalr x10, x5, 1', '@ensure taken == 1', '@ensure x10 == 4',
+        ]
+    branches = {
+        'beq': 'select((old(x10) - old(x11)), 0, 1)',
+        'bne': 'select((old(x10) - old(x11)), 0, 1) ^ 1',
+        'blt': 'slt(old(x10), old(x11))',
+        'bge': 'slt(old(x10), old(x11)) ^ 1',
+        'bltu': 'sltu(old(x10), old(x11))',
+        'bgeu': 'sltu(old(x10), old(x11)) ^ 1',
+    }
+    if mnem in branches:
+        return [
+            f'@property branch_{mnem}', '@given x10, x11', '@exit taken',
+            f'@when {mnem} x10, x11, taken', f'@ensure taken == {branches[mnem]}',
+        ]
+    if mnem == 'ecall':
+        return ['@property encoding_ecall bytes', '@when ecall', '@ensure size == 4', '@ensure word(0) == 0x73']
+    return []
+
+
 @checked_immediates('rv')
 def generate_rv64(cache_dir, online=False):
     lut = _parse_rv_arg_lut(cache_dir, online=online)
@@ -1783,14 +2064,14 @@ def generate_rv64(cache_dir, online=False):
     seen = set(existing)
 
     out = [
-        '; gen/rv64-ext.fi – Auto-generated RISC-V 64 extension encodings.',
+        '; gen/rv64-ext.fi – Auto-generated RISC-V 64 instruction encodings (RV64IMAFDC + Zb* + Zicsr).',
         ';',
         '; GENERATED FILE – DO NOT EDIT BY HAND.',
         '; Source:    https://github.com/riscv/riscv-opcodes (vendored in third_party/isa-specs/rv64/)',
         '; Generator: python3 tools/gen_isa_rules.py rv64',
-        '; Layer:     native ISA extension rules (32-bit little-endian RV64 words), included by `lib/rv64.fi`.',
+        '; Layer:     native ISA rules (32-bit/16-bit little-endian RV64 words), included by `lib/rv64.fi`.',
         '; Registers: adds `f0`..`f31` (class `freg`, encoding 0..31) alongside `x0`..`x31` (`reg`).',
-        '; Note:      never shadows hand-written rules in `lib/rv64.fi` (byte identity preserved).',
+        '; Note:      never shadows hand-written helpers/pseudo-ops in `lib/rv64.fi` (byte identity preserved).',
         '; Meanings:  attached from `RV64_MEANS` in the generator (SPEC 15). Single values in `freg` are NaN-boxed:',
         ';            writes set the upper 32 bits, reads of an improperly boxed value see the canonical NaN.',
         '',
@@ -1806,7 +2087,7 @@ def generate_rv64(cache_dir, online=False):
     total_mnems = 0
     test_cases = []  # (fiat_stmt, gas_stmt, ext_name)
 
-    for ext_file, title, manual_base in RV64_GROUPS:
+    for ext_file, title, manual_base, only_mnems in RV64_GROUPS:
         raw = read_spec(
             f'rv64/extensions/{ext_file}',
             f'{RV64_BASE_URL}/extensions/{ext_file}',
@@ -1821,41 +2102,88 @@ def generate_rv64(cache_dir, online=False):
             mnem, fixed, fields = _parse_rv_line(s)
             if not re.match(r'^[a-z][a-z0-9_.]*$', mnem):
                 continue
+            if only_mnems is not None and mnem not in only_mnems:
+                continue
             if mnem in seen:
                 continue
             seen.add(mnem)
             fset = tuple(fields)
             from_str = f'{manual_base} ({mnem.upper()}, riscv-opcodes:{ext_file})'
 
-            def emit_one(pat, asserts, parts, gas_stmt=None, fiat_stmt=None):
+            def emit_one(pat, asserts, parts, gas_stmt=None, fiat_stmt=None, body=None):
                 nonlocal total_rules
                 section_lines.append(f'@from "{from_str}"')
+                section_lines.extend(_rv64_core_properties(mnem))
                 section_lines.extend(rv_fp_properties(mnem))
-                expr = ' | '.join([f'0x{fixed:08X}'] + parts) if parts else f'0x{fixed:08X}'
-                if not asserts:
-                    if pat:
-                        section_lines.append(f'rule {mnem} {pat} => emit 4, {expr}')
+                if mnem in RV64_CORE_COSTS:
+                    section_lines.append(f'@cost {RV64_CORE_COSTS[mnem]}')
+                if body is not None:
+                    if not asserts and len(body) == 1:
+                        section_lines.append(f'rule {mnem} {pat} => {body[0]}' if pat else f'rule {mnem} => {body[0]}')
                     else:
-                        section_lines.append(f'rule {mnem} => emit 4, {expr}')
+                        section_lines.append(f'rule {mnem} {pat}' if pat else f'rule {mnem}')
+                        for a in asserts:
+                            section_lines.append(f'    assert {a}')
+                        for b in body:
+                            section_lines.append(f'    {b}')
+                        section_lines.append('end')
                 else:
-                    section_lines.append(f'rule {mnem} {pat}' if pat else f'rule {mnem}')
-                    for a in asserts:
-                        section_lines.append(f'    assert {a}')
-                    section_lines.append(f'    emit 4, {expr}')
-                    section_lines.append('end')
+                    expr = ' | '.join([f'0x{fixed:08X}'] + parts) if parts else f'0x{fixed:08X}'
+                    if not asserts:
+                        if pat:
+                            section_lines.append(f'rule {mnem} {pat} => emit 4, {expr}')
+                        else:
+                            section_lines.append(f'rule {mnem} => emit 4, {expr}')
+                    else:
+                        section_lines.append(f'rule {mnem} {pat}' if pat else f'rule {mnem}')
+                        for a in asserts:
+                            section_lines.append(f'    assert {a}')
+                        section_lines.append(f'    emit 4, {expr}')
+                        section_lines.append('end')
                 total_rules += 1
                 if gas_stmt and fiat_stmt:
                     test_cases.append((fiat_stmt, gas_stmt, ext_file))
 
+            op7 = fixed & 0x7F
+            f3 = (fixed >> 12) & 7
+            f7 = (fixed >> 25) & 0x7F
+
             # Map each field signature to idiomatic Fiat syntax + exact bit packing
             if fset == ():
                 emit_one('', [], [], mnem, mnem)
-            elif fset == ('rd', 'rs1', 'rs2'):
+            elif fset == ('rd', 'imm20'):
                 emit_one(
-                    'd:reg, s1:reg, s2:reg', [],
-                    [_rv_shift('s2', *lut['rs2']), _rv_shift('s1', *lut['rs1']), _rv_shift('d', *lut['rd'])],
-                    f'{mnem} x5, x6, x7', f'{mnem} x5, x6, x7',
+                    'd:reg, imm',
+                    ['((imm & 4095) == 0) & (fits(32, imm) | ((imm >> 32) == 0)), "upper immediate must be a 4 KiB multiple in 32 bits"'],
+                    [],
+                    f'{mnem} x5, 0x12345', f'{mnem} x5, 0x12345000',
+                    body=[f'rv.u 0x{op7:02X}, d, imm'],
                 )
+            elif fset == ('rd', 'jimm20'):
+                emit_one(
+                    'd:reg, t', [], [],
+                    f'{mnem} x5, .', f'{mnem} x5, $',
+                    body=['rv.jal d, t - $'],
+                )
+            elif fset == ('bimm12hi', 'rs1', 'rs2', 'bimm12lo'):
+                emit_one(
+                    'a:reg, b:reg, t', [], [],
+                    f'{mnem} x5, x6, .', f'{mnem} x5, x6, $',
+                    body=[f'rv.bcc {f3}, a, b, t'],
+                )
+            elif fset == ('rd', 'rs1', 'rs2'):
+                if mnem in RV64_CORE_R:
+                    emit_one(
+                        'd:reg, a:reg, b:reg', [], [],
+                        f'{mnem} x5, x6, x7', f'{mnem} x5, x6, x7',
+                        body=[f'rv.r 0x{f7:02X}, {f3}, 0x{op7:02X}, d, a, b'],
+                    )
+                else:
+                    emit_one(
+                        'd:reg, s1:reg, s2:reg', [],
+                        [_rv_shift('s2', *lut['rs2']), _rv_shift('s1', *lut['rs1']), _rv_shift('d', *lut['rd'])],
+                        f'{mnem} x5, x6, x7', f'{mnem} x5, x6, x7',
+                    )
             elif fset == ('rd', 'rs1'):
                 emit_one(
                     'd:reg, s1:reg', [],
@@ -1863,10 +2191,35 @@ def generate_rv64(cache_dir, online=False):
                     f'{mnem} x5, x6', f'{mnem} x5, x6',
                 )
             elif fset == ('rd', 'rs1', 'imm12'):
+                if op7 == 0x03:
+                    emit_one(
+                        'd:reg, [b:reg + o]', [], [],
+                        f'{mnem} x5, 24(x6)', f'{mnem} x5, [x6 + 24]',
+                        body=[f'rv.i {f3}, 0x03, d, b, o'],
+                    )
+                elif op7 == 0x67:
+                    emit_one(
+                        'd:reg, s:reg, o', [], [],
+                        f'{mnem} x5, x6, 4', f'{mnem} x5, x6, 4',
+                        body=[f'rv.i {f3}, 0x67, d, s, o'],
+                    )
+                elif op7 == 0x13:
+                    emit_one(
+                        'd:reg, s:reg, v', [], [],
+                        f'{mnem} x5, x6, -17', f'{mnem} x5, x6, -17',
+                        body=[f'rv.i {f3}, 0x13, d, s, v'],
+                    )
+                else:
+                    emit_one(
+                        'd:reg, s1:reg, imm', ['fits(12, imm)'],
+                        [_rv_shift('imm', *lut['imm12'], True), _rv_shift('s1', *lut['rs1']), _rv_shift('d', *lut['rd'])],
+                        f'{mnem} x5, x6, -17', f'{mnem} x5, x6, -17',
+                    )
+            elif fset == ('imm12hi', 'rs1', 'rs2', 'imm12lo'):
                 emit_one(
-                    'd:reg, s1:reg, imm', ['fits(12, imm)'],
-                    [_rv_shift('imm', *lut['imm12'], True), _rv_shift('s1', *lut['rs1']), _rv_shift('d', *lut['rd'])],
-                    f'{mnem} x5, x6, -17', f'{mnem} x5, x6, -17',
+                    '[b:reg + o], s:reg', [], [],
+                    f'{mnem} x7, 24(x6)', f'{mnem} [x6 + 24], x7',
+                    body=[f'rv.s {f3}, s, b, o'],
                 )
             elif fset == ('rd', 'rs1', 'shamtw'):
                 emit_one(
@@ -1875,11 +2228,18 @@ def generate_rv64(cache_dir, online=False):
                     f'{mnem} x5, x6, 13', f'{mnem} x5, x6, 13',
                 )
             elif fset == ('rd', 'rs1', 'shamtd'):
-                emit_one(
-                    'd:reg, s1:reg, n', ['n >= 0', 'n < 64'],
-                    [_rv_shift('n', *lut['shamtd'], True), _rv_shift('s1', *lut['rs1']), _rv_shift('d', *lut['rd'])],
-                    f'{mnem} x5, x6, 37', f'{mnem} x5, x6, 37',
-                )
+                if ext_file == 'rv64_i':
+                    emit_one(
+                        'd:reg, s:reg, n', ['(n >= 0) & (n < 64)'],
+                        [_rv_shift('n', *lut['shamtd'], True), _rv_shift('s', *lut['rs1']), _rv_shift('d', *lut['rd'])],
+                        f'{mnem} x5, x6, 37', f'{mnem} x5, x6, 37',
+                    )
+                else:
+                    emit_one(
+                        'd:reg, s1:reg, n', ['n >= 0', 'n < 64'],
+                        [_rv_shift('n', *lut['shamtd'], True), _rv_shift('s1', *lut['rs1']), _rv_shift('d', *lut['rd'])],
+                        f'{mnem} x5, x6, 37', f'{mnem} x5, x6, 37',
+                    )
             elif fset == ('rd', 'rs1', 'rs2', 'aq', 'rl'):
                 emit_one(
                     'd:reg, s2:reg, [s1:reg]', [],
@@ -2884,15 +3244,124 @@ def generate_a64(cache_dir, online=False):
                     tmpl = ''.join(at.itertext()).strip()
                     parts = tmpl.split(None, 1)
                     mnem = parts[0].lower()
-                    if not re.match(r'^[a-z][a-z0-9_.]*$', mnem):
-                        continue
-                    if mnem in existing:
+                    if mnem != 'b.<cond>' and not re.match(r'^[a-z][a-z0-9_.]*$', mnem):
                         continue
                     ops = re.sub(r'\s+', ' ', parts[1].strip()) if len(parts) > 1 else ''
                     # Normalize "{, #0}" / " {,#0}" -> "{,#0}"
                     ops_norm = ops.replace('{, #0}', '{,#0}').replace(' {,#0}', '{,#0}')
                     fixed, var_fields = _parse_a64_bits(rd, enc)
                     if fixed is None:
+                        continue
+
+                    a64_core_meta = isa_core_meta.A64_CORE_META
+                    def _emit_a64_alias(amnem, pat, body_lines, fiat_s, gas_s):
+                        if amnem in existing or (amnem, pat) in seen_rules or (amnem, pat) not in a64_core_meta:
+                            return
+                        seen_rules.add((amnem, pat))
+                        enc_name = enc.attrib.get('name', sec_id)
+                        meta = a64_core_meta[(amnem, pat)]
+                        rl = list(meta['says']) + [f'@from "Arm ARM (A64 XML 2023-12), {sec_id} ({enc_name})"'] + list(meta['props'])
+                        if meta['cost']:
+                            rl.append(meta['cost'])
+                        if len(body_lines) == 1 and not body_lines[0].startswith(('assert ', 'a.require_imm ')):
+                            rl.append(f'rule {amnem} {pat} => {body_lines[0]}' if pat else f'rule {amnem} => {body_lines[0]}')
+                        else:
+                            rl.append(f'rule {amnem} {pat}' if pat else f'rule {amnem}')
+                            rl.extend(f'    {b}' for b in body_lines)
+                            rl.append('end')
+                        buckets[icls].extend(rl)
+                        mnem_set.add(amnem)
+                        test_cases.append((fiat_s, gas_s, icls))
+
+                    # Emit dotted / alias / bitfield / logical-imm / pair rules derived from MRA XML base encodings
+                    if mnem == 'b.<cond>' and fixed == 0x54000000:
+                        for cname, cc in (('eq', 0), ('ne', 1), ('hs', 2), ('lo', 3), ('mi', 4), ('pl', 5),
+                                          ('vs', 6), ('vc', 7), ('hi', 8), ('ls', 9), ('ge', 10), ('lt', 11),
+                                          ('gt', 12), ('le', 13)):
+                            _emit_a64_alias(f'b.{cname}', 't', ['a.require_imm t', f'a.bcc {cc}, t'],
+                                            f'b.{cname} $', f'b.{cname} .')
+                        continue
+                    if mnem == 'csel' and fixed == 0x9A800000:
+                        for cname, cc in (('eq', 0), ('ne', 1), ('hs', 2), ('lo', 3), ('ge', 10), ('lt', 11), ('gt', 12), ('le', 13)):
+                            _emit_a64_alias(f'csel.{cname}', 'd:reg, n:reg, m:reg', [f'a.csel {cc}, d, n, m'],
+                                            f'csel.{cname} x5, x6, x7', f'csel x5, x6, x7, {cname}')
+                    if mnem == 'csinc' and fixed == 0x9A800400:
+                        for cname, cc in (('eq', 0), ('ne', 1), ('hs', 2), ('lo', 3), ('ge', 10), ('lt', 11), ('gt', 12), ('le', 13)):
+                            _emit_a64_alias(f'cset.{cname}', 'd:reg', [f'a.cset {cc}, d'],
+                                            f'cset.{cname} x5', f'cset x5, {cname}')
+                    if mnem == 'add' and fixed == 0x91000000:
+                        _emit_a64_alias('add.lo12', 'd:reg, n:reg, t', [
+                            'a.require_imm t', f'emit 4, 0x{fixed:08X}|((t&0xFFF)<<10)|(n<<5)|d',
+                        ], 'add.lo12 x5, x6, 24', 'add x5, x6, #24')
+                    if mnem == 'sub' and fixed == 0xCB000000:
+                        _emit_a64_alias('neg', 'd:reg, m:reg', [f'a.rrr 0x{fixed:08X}, d, 31, m'],
+                                        'neg x5, x6', 'neg x5, x6')
+                    if mnem == 'orn' and fixed == 0xAA200000:
+                        _emit_a64_alias('mvn', 'd:reg, m:reg', [f'a.rrr 0x{fixed:08X}, d, 31, m'],
+                                        'mvn x5, x6', 'mvn x5, x6')
+                    if mnem == 'ands' and fixed == 0xEA000000:
+                        _emit_a64_alias('tst', 'n:reg, m:reg', [f'a.rrr 0x{fixed:08X}, 31, n, m'],
+                                        'tst x5, x6', 'tst x5, x6')
+                    if mnem == 'madd' and fixed == 0x9B000000:
+                        _emit_a64_alias('mul', 'd:reg, n:reg, m:reg', [f'a.rrr 0x{fixed | (31 << 10):08X}, d, n, m'],
+                                        'mul x5, x6, x7', 'mul x5, x6, x7')
+                    if mnem == 'dmb' and fixed == 0xD50330BF:
+                        _emit_a64_alias('dmb.ish', '', [f'emit 4, 0x{fixed | (0xB << 8):08X}'],
+                                        'dmb.ish', 'dmb ish')
+                    if mnem in ('and', 'orr', 'eor') and fixed in (0x92000000, 0xB2000000, 0xD2000000):
+                        am = f'{mnem}.imm'
+                        _emit_a64_alias(am, 'd:reg, n:reg, N, immr, imms', [
+                            'a.require_imm N', 'a.require_imm immr', 'a.require_imm imms',
+                            f'assert (((N == 1) & ((imms >> 6) == 0) & (imms != 63)) | ((N == 0) & ((((imms >> 5) == 0) & (imms != 31)) | (((imms >> 4) == 2) & (imms != 47)) | (((imms >> 3) == 6) & (imms != 55)) | (((imms >> 2) == 14) & (imms != 59)) | (imms == 60)))) & ((immr >> 6) == 0), "{am}: not a bitmask immediate (N, immr, imms)"',
+                            f'emit 4, 0x{fixed:08X}|(N<<22)|(immr<<16)|(imms<<10)|(n<<5)|d',
+                        ], f'{am} x5, x6, 1, 0, 7', f'{mnem} x5, x6, #0xff')
+                    if mnem == 'ubfm' and fixed == 0xD3400000:
+                        _emit_a64_alias('lsl', 'd:reg, s:reg, n', [
+                            'a.require_imm n', 'assert (n >> 6) == 0, "lsl: shift out of range"',
+                            f'emit 4, 0x{fixed:08X}|(((64-n)&63)<<16)|((63-n)<<10)|(s<<5)|d',
+                        ], 'lsl x5, x6, 3', 'lsl x5, x6, #3')
+                        _emit_a64_alias('lsr', 'd:reg, s:reg, n', [
+                            'a.require_imm n', 'assert (n >> 6) == 0, "lsr: shift out of range"',
+                            f'emit 4, 0x{fixed | (63 << 10):08X}|(n<<16)|(s<<5)|d',
+                        ], 'lsr x5, x6, 3', 'lsr x5, x6, #3')
+                        _emit_a64_alias('ubfx', 'd:reg, n:reg, lsb, width', [
+                            'a.require_imm lsb', 'a.require_imm width',
+                            'assert (lsb >= 0) & (lsb < 64) & (width >= 1) & (width <= 64 - lsb), "ubfx bitfield out of range"',
+                            f'emit 4, 0x{fixed:08X}|(lsb<<16)|((lsb+width-1)<<10)|(n<<5)|d',
+                        ], 'ubfx x5, x6, 4, 8', 'ubfx x5, x6, #4, #8')
+                    if mnem == 'sbfm' and fixed == 0x93400000:
+                        _emit_a64_alias('asr', 'd:reg, s:reg, n', [
+                            'a.require_imm n', 'assert (n >> 6) == 0, "asr: shift out of range"',
+                            f'emit 4, 0x{fixed | (63 << 10):08X}|(n<<16)|(s<<5)|d',
+                        ], 'asr x5, x6, 3', 'asr x5, x6, #3')
+                        _emit_a64_alias('sbfx', 'd:reg, n:reg, lsb, width', [
+                            'a.require_imm lsb', 'a.require_imm width',
+                            'assert (lsb >= 0) & (lsb < 64) & (width >= 1) & (width <= 64 - lsb), "sbfx bitfield out of range"',
+                            f'emit 4, 0x{fixed:08X}|(lsb<<16)|((lsb+width-1)<<10)|(n<<5)|d',
+                        ], 'sbfx x5, x6, 4, 8', 'sbfx x5, x6, #4, #8')
+                    if mnem == 'bfm' and fixed == 0xB3400000:
+                        _emit_a64_alias('bfi', 'd:reg, n:reg, lsb, width', [
+                            'a.require_imm lsb', 'a.require_imm width',
+                            'assert (lsb >= 0) & (lsb < 64) & (width >= 1) & (width <= 64 - lsb), "bfi bitfield out of range"',
+                            f'emit 4, 0x{fixed:08X}|(((64-lsb)&63)<<16)|((width-1)<<10)|(n<<5)|d',
+                        ], 'bfi x5, x6, 4, 8', 'bfi x5, x6, #4, #8')
+                    if mnem == 'ldp' and fixed == 0xA9400000:
+                        _emit_a64_alias('ldp', 'd1:reg, d2:reg, [b:reg + o]', [
+                            'a.require_imm o',
+                            'assert d1 != d2, "ldp needs distinct destinations"',
+                            'assert ((o & 7) == 0) & fits(7, o >> 3), "ldp offset must be 8-byte aligned in -512..504"',
+                            f'emit 4, 0x{fixed:08X}|(((o>>3)&0x7F)<<15)|(d2<<10)|(b<<5)|d1',
+                        ], 'ldp x5, x6, [x7 + 16]', 'ldp x5, x6, [x7, #16]')
+                        continue
+                    if mnem == 'stp' and fixed == 0xA9000000:
+                        _emit_a64_alias('stp', 's1:reg, s2:reg, [b:reg + o]', [
+                            'a.require_imm o',
+                            'assert ((o & 7) == 0) & fits(7, o >> 3), "stp offset must be 8-byte aligned in -512..504"',
+                            f'emit 4, 0x{fixed:08X}|(((o>>3)&0x7F)<<15)|(s2<<10)|(b<<5)|s1',
+                        ], 'stp x5, x6, [x7 + 16]', 'stp x5, x6, [x7, #16]')
+                        continue
+
+                    if mnem in existing:
                         continue
                     # Optional fields that default to 0 when omitted in syntax
                     opt_zero = set()
@@ -3050,6 +3519,84 @@ def generate_a64(cache_dir, online=False):
                             test_cases.append((f'{mnem} {p}2, {p}3, {p}4, {p}5, [x6]', f'{mnem} {p}2, {p}3, {p}4, {p}5, [x6]', icls))
                         continue
 
+                    a64_core_meta = isa_core_meta.A64_CORE_META
+                    a64_core_heads = {m for m, _ in a64_core_meta}
+                    a64_core_rrr = {
+                        'and', 'eor', 'orr', 'asrv', 'lslv', 'lsrv', 'rorv', 'sdiv', 'udiv',
+                        'fadd', 'fsub', 'fmul', 'fdiv',
+                    }
+
+                    def _emit_a64_core(pat, body_lines, fiat_s, gas_s):
+                        if (mnem, pat) in seen_rules or (mnem, pat) not in a64_core_meta:
+                            return
+                        seen_rules.add((mnem, pat))
+                        enc_name = enc.attrib.get('name', sec_id)
+                        meta = a64_core_meta[(mnem, pat)]
+                        rl = list(meta['says']) + [f'@from "Arm ARM (A64 XML 2023-12), {sec_id} ({enc_name})"'] + list(meta['props'])
+                        if meta['cost']:
+                            rl.append(meta['cost'])
+                        if len(body_lines) == 1 and not body_lines[0].startswith(('assert ', 'a.require_imm ')):
+                            rl.append(f'rule {mnem} {pat} => {body_lines[0]}' if pat else f'rule {mnem} => {body_lines[0]}')
+                        else:
+                            rl.append(f'rule {mnem} {pat}' if pat else f'rule {mnem}')
+                            rl.extend(f'    {b}' for b in body_lines)
+                            rl.append('end')
+                        buckets[icls].extend(rl)
+                        mnem_set.add(mnem)
+                        test_cases.append((fiat_s, gas_s, icls))
+
+                    if mnem == 'adr' and ops_norm == '<Xd>, <label>' and set(var_fields.keys()) == {'Rd', 'immhi', 'immlo'}:
+                        _emit_a64_core('d:reg, t', [
+                            'a.require_imm t',
+                            'assert fits(21, t - $)',
+                            f'emit 4, 0x{fixed:08X}|(((t-$)&3)<<29)|((((t-$)>>2)&0x7FFFF)<<5)|d',
+                        ], 'adr x5, $', 'adr x5, .')
+                        continue
+                    if mnem == 'adrp' and ops_norm == '<Xd>, <label>' and set(var_fields.keys()) == {'Rd', 'immhi', 'immlo'}:
+                        _emit_a64_core('d:reg, t', [
+                            'a.require_imm t',
+                            'assert fits(21, (t >> 12) - ($ >> 12))',
+                            f'emit 4, 0x{fixed:08X}|((((t>>12)-($>>12))&3)<<29)|(((((t>>12)-($>>12))>>2)&0x7FFFF)<<5)|d',
+                        ], 'adrp x5, $', 'adrp x5, .')
+                        continue
+                    if mnem in ('b', 'bl') and ops_norm == '<label>' and set(var_fields.keys()) == {'imm26'}:
+                        _emit_a64_core('t', [
+                            'a.require_imm t',
+                            'assert fits(28, t - $) & (((t - $) & 3) == 0)',
+                            f'emit 4, 0x{fixed:08X}|(((t-$)>>2)&0x3FFFFFF)',
+                        ], f'{mnem} $', f'{mnem} .')
+                        continue
+                    if mnem in ('cbz', 'cbnz') and ops_norm == '<Xt>, <label>' and set(var_fields.keys()) == {'Rt', 'imm19'}:
+                        _emit_a64_core('n:reg, t', [
+                            'a.require_imm t',
+                            'assert fits(21, t - $) & (((t - $) & 3) == 0)',
+                            f'emit 4, 0x{fixed:08X}|((((t-$)>>2)&0x7FFFF)<<5)|n',
+                        ], f'{mnem} x5, $', f'{mnem} x5, .')
+                        continue
+                    if mnem == 'ret' and ops_norm == '{<Xn>}' and set(var_fields.keys()) == {'Rn'}:
+                        _emit_a64_core('', [f'emit 4, 0x{fixed | (30 << 5):08X}'], 'ret', 'ret')
+                        continue
+                    if mnem == 'svc' and ops_norm == '#<imm>' and set(var_fields.keys()) == {'imm16'}:
+                        _emit_a64_core('n', [
+                            'a.require_imm n',
+                            'assert (n >> 16) == 0, "svc: immediate out of range"',
+                            f'emit 4, 0x{fixed:08X}|(n<<5)',
+                        ], 'svc 0', 'svc #0')
+                        continue
+                    if mnem == 'fcmp' and ops_norm in ('<Dn>, <Dm>', '<Sn>, <Sm>') and set(var_fields.keys()) == {'Rn', 'Rm'}:
+                        cls = 'freg' if ops_norm.startswith('<D') else 'sreg'
+                        p = 'd' if cls == 'freg' else 'f'
+                        gp = 'd' if cls == 'freg' else 's'
+                        _emit_a64_core(f'n:{cls}, m:{cls}', [
+                            f'emit 4, 0x{fixed:08X}|(m<<16)|(n<<5)',
+                        ], f'fcmp {p}5, {p}6', f'fcmp {gp}5, {gp}6')
+                        continue
+                    if mnem in ('ldaddal', 'swpal', 'casal') and ops_norm in ('<Xs>, <Xt>, [<Xn|SP>]', '<Xs>, <Xt>, [<Xn|SP>{,#0}]') and set(var_fields.keys()) == {'Rs', 'Rt', 'Rn'}:
+                        _emit_a64_core('s:reg, t:reg, [b:reg]', [
+                            f'emit 4, 0x{fixed:08X}|(s<<16)|(b<<5)|t',
+                        ], f'{mnem} x5, x6, [x7]', f'{mnem} x5, x6, [x7]')
+                        continue
+
                     if ops_norm not in A64_TEMPLATES:
                         continue
                     op_specs, asserts = A64_TEMPLATES[ops_norm]
@@ -3061,6 +3608,8 @@ def generate_a64(cache_dir, online=False):
                         continue
 
                     fiat_pat = ', '.join(tok for tok, _, _, _ in op_specs)
+                    if mnem in a64_core_heads and (mnem, fiat_pat) not in a64_core_meta:
+                        continue
                     if (mnem, fiat_pat) in seen_rules:
                         continue
                     seen_rules.add((mnem, fiat_pat))
@@ -3075,15 +3624,31 @@ def generate_a64(cache_dir, online=False):
                         shift_parts.append(_rv_shift(var, hi, lo, mask_needed=mask))
                     expr = ' | '.join([f'0x{fixed:08X}'] + shift_parts) if shift_parts else f'0x{fixed:08X}'
 
-                    lines = [f'@from "{from_str}"']
-                    if not asserts:
-                        lines.append(f'rule {mnem} {fiat_pat} => emit 4, {expr}' if fiat_pat else f'rule {mnem} => emit 4, {expr}')
+                    if (mnem, fiat_pat) in a64_core_meta:
+                        meta = a64_core_meta[(mnem, fiat_pat)]
+                        lines = list(meta['says']) + [f'@from "{from_str}"'] + list(meta['props'])
+                        if meta['cost']:
+                            lines.append(meta['cost'])
+                        if mnem in a64_core_rrr and not asserts:
+                            lines.append(f'rule {mnem} {fiat_pat} => a.rrr 0x{fixed:08X}, d, n, m')
+                        elif not asserts:
+                            lines.append(f'rule {mnem} {fiat_pat} => emit 4, {expr}' if fiat_pat else f'rule {mnem} => emit 4, {expr}')
+                        else:
+                            lines.append(f'rule {mnem} {fiat_pat}' if fiat_pat else f'rule {mnem}')
+                            for a in asserts:
+                                lines.append(f'    assert {a}')
+                            lines.append(f'    emit 4, {expr}')
+                            lines.append('end')
                     else:
-                        lines.append(f'rule {mnem} {fiat_pat}' if fiat_pat else f'rule {mnem}')
-                        for a in asserts:
-                            lines.append(f'    assert {a}')
-                        lines.append(f'    emit 4, {expr}')
-                        lines.append('end')
+                        lines = [f'@from "{from_str}"']
+                        if not asserts:
+                            lines.append(f'rule {mnem} {fiat_pat} => emit 4, {expr}' if fiat_pat else f'rule {mnem} => emit 4, {expr}')
+                        else:
+                            lines.append(f'rule {mnem} {fiat_pat}' if fiat_pat else f'rule {mnem}')
+                            for a in asserts:
+                                lines.append(f'    assert {a}')
+                            lines.append(f'    emit 4, {expr}')
+                            lines.append('end')
                     buckets[icls].extend(lines)
                     mnem_set.add(mnem)
 
@@ -3492,7 +4057,9 @@ def generate_a64_simd(cache_dir, online=False):
         online=online,
         timeout=120,
     )
-    existing_base = set(isa_coverage.parse_fi(os.path.join(LIB_DIR, 'a64.fi'))['rule_heads'])
+    existing_base = set(isa_coverage.parse_fi(os.path.join(LIB_DIR, 'a64.fi'))['rule_heads']) | {
+        m for m, _ in isa_core_meta.A64_CORE_META
+    }
     scalar_only_classes = {'reg', 'wreg', 'freg', 'sreg'}
 
     xml_blobs = []
@@ -4739,7 +5306,7 @@ def generate_x64(cache_dir, online=False):
                 continue
             mnem = ic_m.group(1).lower()
             ext = ex_m.group(1)
-            if mnem not in usable_base_allow or mnem in existing:
+            if mnem not in usable_base_allow or mnem in existing or mnem in {m for m, _ in isa_core_meta.X64_CORE_META}:
                 continue
 
             cur_pat = None
@@ -4985,6 +5552,307 @@ def generate_x64(cache_dir, online=False):
                             sr.append('3')
                         stmt = f'{mnem} ' + ', '.join(sr)
                         test_cases.append((stmt, stmt, 'base'))
+
+    # ---- Core 64-bit Base, CMOVcc, SETcc, Jcc & SSE2 rules from vendored Intel XED ----
+    x64_core_meta = isa_core_meta.X64_CORE_META
+    xed_to_fiat = {
+        'ret_near': 'ret',
+        'movsxd': 'movsx',
+        'movsd_xmm': 'movsd',
+        'cmpxchg_lock': 'lock.cmpxchg',
+        'xadd_lock': 'lock.xadd',
+        'cmovz': 'cmove', 'cmovnz': 'cmovne', 'cmovnb': 'cmovae', 'cmovnbe': 'cmova',
+        'cmovnl': 'cmovge', 'cmovnle': 'cmovg',
+        'setz': 'sete', 'setnz': 'setne', 'setnb': 'setae', 'setnbe': 'seta',
+        'setnl': 'setge', 'setnle': 'setg',
+        'jz': 'je', 'jnz': 'jne', 'jnb': 'jae', 'jnbe': 'ja', 'jnl': 'jge', 'jnle': 'jg',
+    }
+    x64_core_heads = {m for m, _ in x64_core_meta}
+    if x64_core_heads:
+        xed_txt = read_spec(
+            'x64/datafiles/xed-isa.txt', f'{XED_BASE_URL}/xed-isa.txt',
+            os.path.join(cache_dir, 'x64', 'xed-isa.txt') if cache_dir else None,
+            online=online,
+        ).decode('utf-8', errors='replace')
+        core_lines = []
+        core_emitted = set()
+
+        def _emit_x64_core(mnem, pat, ext, body_lines, fiat_s, gas_s):
+            if (mnem, pat) in core_emitted or (mnem, pat) not in x64_core_meta:
+                return
+            core_emitted.add((mnem, pat))
+            base_rules_seen.add((mnem, pat))
+            meta = x64_core_meta[(mnem, pat)]
+            core_lines.extend(meta['says'])
+            core_lines.append(f'@from "Intel SDM Vol 2A–2B ({mnem.upper()}, Intel XED {ext})"')
+            core_lines.extend(meta['props'])
+            if meta['cost']:
+                core_lines.append(meta['cost'])
+            if len(body_lines) == 1 and not body_lines[0].startswith(('assert ', 'x.require_imm ', '|')):
+                core_lines.append(f'rule {mnem} {pat} => {body_lines[0]}' if pat else f'rule {mnem} => {body_lines[0]}')
+            else:
+                core_lines.append(f'rule {mnem} {pat}' if pat else f'rule {mnem}')
+                for b in body_lines:
+                    core_lines.append(b if b.startswith('|') else f'    {b}')
+                core_lines.append('end')
+            mnem_set.add(mnem)
+            test_cases.append((fiat_s, gas_s, 'base'))
+
+        for blk in xed_txt.split('\n{\n')[1:]:
+            body = blk.split('\n}', 1)[0]
+            ic_m = re.search(r'^ICLASS\s*:\s*(\S+)', body, re.M)
+            ex_m = re.search(r'^EXTENSION\s*:\s*(\S+)', body, re.M)
+            if not ic_m or not ex_m:
+                continue
+            ic_low = ic_m.group(1).lower()
+            mnem = xed_to_fiat.get(ic_low, ic_low)
+            if mnem not in x64_core_heads and not (ic_low == 'jmp' and ('jmp.short' in x64_core_heads or 'jmp.near' in x64_core_heads)):
+                continue
+            ext = ex_m.group(1)
+            cur_pat = None
+            for raw_line in body.splitlines():
+                s = raw_line.strip()
+                if s.startswith('PATTERN'):
+                    cur_pat = s.split(':', 1)[1].split('#', 1)[0].strip()
+                elif s.startswith('OPERANDS') and cur_pat:
+                    ops_str = s.split(':', 1)[1].split('#', 1)[0].strip()
+                    toks = cur_pat.split()
+                    cur_pat = None
+                    if any(t in toks for t in ('not64', 'mode16', 'mode32')):
+                        continue
+                    if any(t.startswith(('REP=', 'LOCK=')) for t in toks):
+                        continue
+                    hexes = [int(t, 16) for t in toks if re.match(r'^0x[0-9A-Fa-f]{2}$', t)]
+                    if mnem == 'nop' and '0b1001_0' in toks and 'SRM[0b000]' in toks and 'not_refining_f3' in toks:
+                        hexes = [0x90]
+
+                    # 0. Memory-operand core rules (xchg, lock.cmpxchg, lock.xadd, movsd, movss)
+                    if 'MEM0' in ops_str or 'MEM1' in ops_str:
+                        if mnem == 'xchg' and (mnem, '[b:reg + o], s:reg') in x64_core_meta and hexes == [0x87] and 'MEM0:rw:v' in ops_str:
+                            _emit_x64_core(mnem, '[b:reg + o], s:reg', ext, [
+                                'x.require_imm o',
+                                f'x.rm 0x48, 0x{hexes[0]:02X}, s, b, o',
+                            ], 'xchg [rdx + 8], rax', 'xchg qword ptr [rdx + 8], rax')
+                        elif mnem in ('lock.cmpxchg', 'lock.xadd') and (mnem, '[b:reg + o], s:reg') in x64_core_meta and len(hexes) == 2 and hexes[0] == 0x0F and ':v' in ops_str:
+                            _emit_x64_core(mnem, '[b:reg + o], s:reg', ext, [
+                                'x.require_imm o',
+                                f'emit 1, 0xF0, 0x48|((s>>3)<<2)|(b>>3), 0x0F, 0x{hexes[1]:02X}',
+                                'x.mem s, b, o',
+                            ], f'{mnem} [rdx + 8], rcx', f'lock {mnem.split(".", 1)[1]} qword ptr [rdx + 8], rcx')
+                        elif mnem in ('movsd', 'movss') and len(hexes) == 2 and hexes[0] == 0x0F:
+                            pfx = 0xF2 if mnem == 'movsd' else 0xF3
+                            if hexes[1] == 0x10 and (mnem, 'd:xmm, [b:reg + o]') in x64_core_meta:
+                                _emit_x64_core(mnem, 'd:xmm, [b:reg + o]', ext, [
+                                    'x.require_imm o',
+                                    f'emit 1, 0x{pfx:02X}, 0x40|((d>>3)<<2)|(b>>3), 0x0F, 0x10',
+                                    'x.mem d, b, o',
+                                ], f'{mnem} xmm8, [rdx + 8]', f'{mnem} xmm8, [rdx + 8]')
+                            elif hexes[1] == 0x11 and (mnem, '[b:reg + o], s:xmm') in x64_core_meta:
+                                _emit_x64_core(mnem, '[b:reg + o], s:xmm', ext, [
+                                    'x.require_imm o',
+                                    f'emit 1, 0x{pfx:02X}, 0x40|((s>>3)<<2)|(b>>3), 0x0F, 0x11',
+                                    'x.mem s, b, o',
+                                ], f'{mnem} [rdx + 8], xmm8', f'{mnem} [rdx + 8], xmm8')
+                        continue
+
+                    # 0b. PUSH / POP short-opcode forms (0b0101_0 / 0b0101_1 SRM[rrr])
+                    if mnem == 'push' and (mnem, 'r:reg') in x64_core_meta and '0b0101_0' in toks and 'SRM[rrr]' in toks:
+                        _emit_x64_core('push', 'r:reg', ext, ['emit 1, 0x40|(r>>3), 0x50|(r&7)'], 'push r8', 'push r8')
+                        continue
+                    if mnem == 'pop' and (mnem, 'r:reg') in x64_core_meta and '0b0101_1' in toks and 'SRM[rrr]' in toks:
+                        _emit_x64_core('pop', 'r:reg', ext, ['emit 1, 0x40|(r>>3), 0x58|(r&7)'], 'pop r8', 'pop r8')
+                        continue
+
+                    if not hexes:
+                        continue
+
+                    # 0c. JMP short (0xEB) / near (0xE9)
+                    if ic_low == 'jmp' and hexes == [0xEB] and 'BRDISP8()' in toks and ('jmp.short', 't') in x64_core_meta:
+                        _emit_x64_core('jmp.short', 't', ext, [
+                            'x.require_imm t',
+                            'assert fits(8, t - $ - 2), "short jump displacement must fit signed 8 bits"',
+                            'emit 1, 0xEB, t - $ - 2',
+                        ], 'jmp.short $', '1:\njmp 1b')
+                        continue
+                    if ic_low == 'jmp' and hexes == [0xE9] and 'BRDISP32()' in toks and ('jmp.near', 't') in x64_core_meta:
+                        _emit_x64_core('jmp.near', 't', ext, [
+                            'x.require_imm t',
+                            'assert fits(32, t - $ - 5), "near jump displacement must fit signed 32 bits"',
+                            'emit 1, 0xE9',
+                            'emit 4, t - $ - 5',
+                        ], 'jmp.near $', '1:\njmp 1b')
+                        continue
+
+                    # 1. Zero-operand instructions (nop, ret, syscall, ud2, cdq, cqo, mfence, lfence, sfence)
+                    if (mnem, '') in x64_core_meta:
+                        if mnem == 'nop' and hexes != [0x90]:
+                            continue
+                        if mnem == 'ret' and hexes != [0xC3]:
+                            continue
+                        if mnem == 'cdq' and any(t in toks for t in ('rexw_prefix', 'REXW_PREFIX', 'W1', 'osz_prefix', 'EOSZ=1')):
+                            continue
+                        if mnem == 'cqo' and not any(t in toks for t in ('rexw_prefix', 'REXW_PREFIX', 'W1')):
+                            continue
+                        bs = []
+                        if any(t in toks for t in ('rexw_prefix', 'REXW_PREFIX', 'W1')):
+                            bs.append(0x48)
+                        bs.extend(hexes)
+                        if 'MOD=3' in toks:
+                            rm_m = next((re.match(r'^RM\[0b([01]{3})\]$', t) for t in toks if t.startswith('RM[0b')), None)
+                            rg_m = next((re.match(r'^REG\[0b([01]{3})\]$', t) for t in toks if t.startswith('REG[0b')), None)
+                            if rm_m and rg_m:
+                                bs.append(0xC0 | (int(rg_m.group(1), 2) << 3) | int(rm_m.group(1), 2))
+                            elif rg_m and 'RM[nnn]' in toks:
+                                bs.append(0xC0 | (int(rg_m.group(1), 2) << 3))
+                            else:
+                                continue
+                        b_csv = ', '.join(f'0x{b:02X}' for b in bs)
+                        _emit_x64_core(mnem, '', ext, [f'emit 1, {b_csv}'], mnem, mnem)
+                        continue
+
+                    # 2. Jcc (0x70..0x7F -> x.jcc cc, t)
+                    if (mnem, 't') in x64_core_meta and len(hexes) == 1 and 0x70 <= hexes[0] <= 0x7F:
+                        cc = hexes[0] & 0xF
+                        _emit_x64_core(mnem, 't', ext, ['x.require_imm t', f'x.jcc {cc}, t'], f'{mnem} $', f'{mnem} .')
+                        continue
+
+                    # 3. SETcc (0x0F 0x90..0x9F -> x.setcc cc, d)
+                    if (mnem, 'd:reg8') in x64_core_meta and len(hexes) == 2 and hexes[0] == 0x0F and 0x90 <= hexes[1] <= 0x9F:
+                        cc = hexes[1] & 0xF
+                        _emit_x64_core(mnem, 'd:reg8', ext, [f'x.setcc {cc}, d'], f'{mnem} al', f'{mnem} al')
+                        continue
+
+                    # 4. Unary GPR64 (not, neg -> d:reg; div -> s:reg; 0xF7 /reg)
+                    unary_pat = 'd:reg' if (mnem, 'd:reg') in x64_core_meta else ('s:reg' if (mnem, 's:reg') in x64_core_meta else None)
+                    if unary_pat and 'MOD=3' in toks and 'RM[nnn]' in toks and hexes == [0xF7]:
+                        rg_m = next((re.match(r'^REG\[0b([01]{3})\]$', t) for t in toks if t.startswith('REG[0b')), None)
+                        if rg_m:
+                            reg_ext = int(rg_m.group(1), 2)
+                            var = unary_pat.split(':', 1)[0]
+                            _emit_x64_core(mnem, unary_pat, ext, [f'x.leg 0, 1, 0, 0xF7, {reg_ext}, {var}'], f'{mnem} rax', f'{mnem} rax')
+                        continue
+
+                    # 4b. TEST r64, imm32 (0xF7 /0 SIMMz) and TEST r64, r64 (0x85)
+                    if mnem == 'test' and (mnem, 'd:reg, v') in x64_core_meta and 'MOD=3' in toks and hexes == [0xF7] and 'REG[0b000]' in toks and 'SIMMz()' in toks:
+                        _emit_x64_core('test', 'd:reg, v', ext, [
+                            'x.require_imm v',
+                            'assert fits(32, v), "test immediate must fit 32 signed bits"',
+                            'emit 1, 0x48|(d>>3), 0xF7, 0xC0|(d&7)',
+                            'emit 4, v',
+                        ], 'test rax, 127', 'test rax, 127')
+                        continue
+                    if mnem == 'test' and (mnem, 'd:reg, s:reg') in x64_core_meta and 'MOD=3' in toks and hexes == [0x85]:
+                        _emit_x64_core('test', 'd:reg, s:reg', ext, ['x.rr 0x85, s, d'], 'test rax, rcx', 'test rax, rcx')
+                        continue
+
+                    # 4c. XCHG r64, r64 (0x87 / 0x90+rd)
+                    if mnem == 'xchg' and (mnem, 'd:reg, s:reg') in x64_core_meta and 'MOD=3' in toks and hexes == [0x87]:
+                        _emit_x64_core('xchg', 'd:reg, s:reg', ext, [
+                            '| d == 0 & s != 0',
+                            'emit 1, 0x48|(s>>3), 0x90|(s&7)',
+                            '|',
+                            'x.rr 0x87, s, d',
+                        ], 'xchg rdi, rsi', 'xchg rdi, rsi')
+                        continue
+
+                    # 4d. MOVSXD r64, r32 (0x63)
+                    if ic_low == 'movsxd' and ('movsx', 'd:reg, s:reg32') in x64_core_meta and 'MOD=3' in toks and hexes == [0x63]:
+                        _emit_x64_core('movsx', 'd:reg, s:reg32', ext, ['x.rr 0x63, d, s'], 'movsx rdi, esi', 'movsxd rdi, esi')
+                        continue
+
+                    # 4e. IMUL r64, r64, imm8/imm32 (0x6B / 0x69)
+                    if mnem == 'imul' and (mnem, 'd:reg, s:reg, v') in x64_core_meta and 'MOD=3' in toks and hexes == [0x6B]:
+                        _emit_x64_core('imul', 'd:reg, s:reg, v', ext, [
+                            '| fits(8, v)',
+                            'x.require_imm v',
+                            'emit 1, 0x48|((d>>3)<<2)|(s>>3), 0x6B, 0xC0|((d&7)<<3)|(s&7), v',
+                            '|',
+                            'x.require_imm v',
+                            'assert fits(32, v), "imul immediate must fit signed 32 bits"',
+                            'emit 1, 0x48|((d>>3)<<2)|(s>>3), 0x69, 0xC0|((d&7)<<3)|(s&7)',
+                            'emit 4, v',
+                        ], 'imul rdi, rsi, 7', 'imul rdi, rsi, 7')
+                        continue
+
+                    # 5. Shifts & rotates by imm8 (rol, ror, shl, shr, sar -> 0xC1 /reg imm8) and by CL (0xD3 /reg)
+                    if (mnem, 'd:reg, n') in x64_core_meta and 'MOD=3' in toks and 'RM[nnn]' in toks and hexes == [0xC1] and 'UIMM8()' in toks:
+                        rg_m = next((re.match(r'^REG\[0b([01]{3})\]$', t) for t in toks if t.startswith('REG[0b')), None)
+                        if rg_m:
+                            reg_ext = int(rg_m.group(1), 2)
+                            _emit_x64_core(mnem, 'd:reg, n', ext, [
+                                'x.require_imm n',
+                                f'emit 1, 0x48|(d>>3), 0xC1, 0x{0xC0 | (reg_ext << 3):02X}|(d&7), n',
+                            ], f'{mnem} rax, 3', f'{mnem} rax, 3')
+                        continue
+                    if (mnem, 'd:reg, "cl"') in x64_core_meta and 'MOD=3' in toks and 'RM[nnn]' in toks and hexes == [0xD3] and 'XED_REG_CL' in ops_str:
+                        rg_m = next((re.match(r'^REG\[0b([01]{3})\]$', t) for t in toks if t.startswith('REG[0b')), None)
+                        if rg_m:
+                            reg_ext = int(rg_m.group(1), 2)
+                            _emit_x64_core(mnem, 'd:reg, "cl"', ext, [
+                                f'emit 1, 0x48|(d>>3), 0xD3, 0x{0xC0 | (reg_ext << 3):02X}|(d&7)',
+                            ], f'{mnem} rdi, cl', f'{mnem} rdi, cl')
+                        continue
+
+                    # 6. 2-op MOD=3 reg-reg (0x0F map: cmovcc, bsf, bsr, popcnt, bt/bts/btr/btc, imul, movzx, movsx, movq, movsd/movss, SSE2)
+                    if 'MOD=3' not in toks or 'REG[rrr]' not in toks or 'RM[nnn]' not in toks:
+                        continue
+                    if not (len(hexes) == 2 and hexes[0] == 0x0F):
+                        continue
+                    op = hexes[1]
+                    pp = 0
+                    if 'f3_refining_prefix' in toks or 'refining_f3' in toks:
+                        pp = 2
+                    elif 'f2_refining_prefix' in toks or 'refining_f2' in toks:
+                        pp = 3
+                    elif 'osz_refining_prefix' in toks or 'REFINING66()' in toks:
+                        pp = 1
+
+                    if mnem in ('movzx', 'movsx') and (mnem, 'd:reg, s:reg8') in x64_core_meta and 'GPR8_B()' in ops_str:
+                        _emit_x64_core(mnem, 'd:reg, s:reg8', ext, [f'x.0frr 0x{op:02X}, d, s'], f'{mnem} rdi, sil', f'{mnem} rdi, sil')
+                        continue
+                    if mnem in ('movzx', 'movsx') and (mnem, 'd:reg, s:reg16') in x64_core_meta and 'GPR16_B()' in ops_str:
+                        _emit_x64_core(mnem, 'd:reg, s:reg16', ext, [f'x.0frr 0x{op:02X}, d, s'], f'{mnem} rdi, si', f'{mnem} rdi, si')
+                        continue
+                    if mnem == 'movq' and op == 0x6E and pp == 1 and (mnem, 'd:xmm, s:reg') in x64_core_meta and 'GPR64_B()' in ops_str:
+                        _emit_x64_core('movq', 'd:xmm, s:reg', ext, [
+                            'emit 1, 0x66, 0x48|((d>>3)<<2)|(s>>3), 0x0F, 0x6E, 0xC0|((d&7)<<3)|(s&7)',
+                        ], 'movq xmm0, rax', 'movq xmm0, rax')
+                        continue
+                    if mnem == 'movq' and op == 0x7E and pp == 1 and (mnem, 'd:reg, s:xmm') in x64_core_meta and 'GPR64_B()' in ops_str:
+                        _emit_x64_core('movq', 'd:reg, s:xmm', ext, [
+                            'emit 1, 0x66, 0x48|((s>>3)<<2)|(d>>3), 0x0F, 0x7E, 0xC0|((s&7)<<3)|(d&7)',
+                        ], 'movq rax, xmm0', 'movq rax, xmm0')
+                        continue
+                    if mnem in ('movsd', 'movss') and op == 0x10 and (mnem, 'd:xmm, s:xmm') in x64_core_meta:
+                        pfx = 0xF2 if mnem == 'movsd' else 0xF3
+                        _emit_x64_core(mnem, 'd:xmm, s:xmm', ext, [f'x.sse 0x{pfx:02X}, 0x10, d, s'], f'{mnem} xmm8, xmm1', f'{mnem} xmm8, xmm1')
+                        continue
+                    if mnem == 'imul' and op == 0xAF and (mnem, 'd:reg, s:reg') in x64_core_meta:
+                        _emit_x64_core('imul', 'd:reg, s:reg', ext, [
+                            'emit 1, 0x48|((d>>3)<<2)|(s>>3), 0x0F, 0xAF, 0xC0|((d&7)<<3)|(s&7)',
+                        ], 'imul rdi, rsi', 'imul rdi, rsi')
+                        continue
+                    if (mnem, 'd:reg, s:reg') in x64_core_meta:
+                        if mnem in ('bt', 'bts', 'btr', 'btc'):
+                            _emit_x64_core(mnem, 'd:reg, s:reg', ext, [f'x.leg 1, 1, {pp}, 0x{op:02X}, s, d'], f'{mnem} rax, rcx', f'{mnem} rax, rcx')
+                        else:
+                            _emit_x64_core(mnem, 'd:reg, s:reg', ext, [f'x.leg 1, 1, {pp}, 0x{op:02X}, d, s'], f'{mnem} rax, rcx', f'{mnem} rax, rcx')
+                        continue
+                    if (mnem, 'd:xmm, s:xmm') in x64_core_meta:
+                        _emit_x64_core(mnem, 'd:xmm, s:xmm', ext, [f'x.leg 1, 0, {pp}, 0x{op:02X}, d, s'], f'{mnem} xmm0, xmm1', f'{mnem} xmm0, xmm1')
+                        continue
+                    if (mnem, 'd:xmm, s:reg') in x64_core_meta and any(t in toks for t in ('rexw_prefix', 'REXW_PREFIX', 'W1', 'GPRv_B()')):
+                        _emit_x64_core(mnem, 'd:xmm, s:reg', ext, [f'x.leg 1, 1, {pp}, 0x{op:02X}, d, s'], f'{mnem} xmm0, rax', f'{mnem} xmm0, rax')
+                        continue
+                    if (mnem, 'd:reg, s:xmm') in x64_core_meta and any(t in toks for t in ('rexw_prefix', 'REXW_PREFIX', 'W1', 'GPRv_R()')):
+                        _emit_x64_core(mnem, 'd:reg, s:xmm', ext, [f'x.leg 1, 1, {pp}, 0x{op:02X}, d, s'], f'{mnem} rax, xmm0', f'{mnem} rax, xmm0')
+                        continue
+
+        if core_lines:
+            out.append('; ---- Core 64-bit Base, CMOVcc, SETcc, Jcc & SSE2 (Intel XED) ----')
+            out.append('')
+            out.extend(core_lines)
+            out.append('')
 
     if base_lines:
         out.append('; ---- Usable 64-bit Base, Bitmanip (LZCNT/TZCNT) & CRC32 ----')
@@ -5529,7 +6397,9 @@ def generate_wasm(cache_dir, online=False):
         )
     }
 
+    wasm_core_meta = isa_core_meta.WASM_CORE_META
     buckets = {
+        'control': [],
         'i32-i64': [],
         'f32-f64': [],
         'memory': [],
@@ -5542,13 +6412,58 @@ def generate_wasm(cache_dir, online=False):
     def add_rule(bkey, mnem, from_str, rule_lines):
         if mnem in existing or mnem in mnem_set:
             return
-        buckets[bkey].append(f'@from "{from_str}"')
-        buckets[bkey].extend(wasm_property(rule_lines[0]))
+        sig = rule_lines[0][5:].split('=>')[0].strip()
+        pat = re.sub(r'\s+', ' ', sig[len(mnem):].strip())
+        meta = wasm_core_meta.get((mnem, pat))
+        if meta is not None:
+            buckets[bkey].extend(meta['says'])
+            buckets[bkey].append(f'@from "{from_str}"')
+            buckets[bkey].extend(meta['props'])
+        else:
+            buckets[bkey].append(f'@from "{from_str}"')
+            buckets[bkey].extend(wasm_property(rule_lines[0]))
         if rule_lines[0].startswith(f'rule {mnem} a, o'):
             rule_lines.insert(1, f'    w.memarg a, o, {wasm_alignment(mnem)}')
         buckets[bkey].extend(rule_lines)
         mnem_set.add(mnem)
         test_cases.append((mnem, mnem, bkey))
+
+    # 0. Core control, parametric, variable & memory.size/grow opcodes from encode.ml
+    core_zero_ops = [
+        ('unreachable', r'\|\s*Unreachable\s*->\s*op 0x([0-9a-f]+)', '§5.4.1 Control Instructions'),
+        ('nop', r'\|\s*Nop\s*->\s*op 0x([0-9a-f]+)', '§5.4.1 Control Instructions'),
+        ('drop', r'\|\s*Drop\s*->\s*op 0x([0-9a-f]+)', '§5.4.3 Parametric Instructions'),
+        ('select', r'\|\s*Select None\s*->\s*op 0x([0-9a-f]+)', '§5.4.3 Parametric Instructions'),
+    ]
+    for mnem, rx, sec in core_zero_ops:
+        op = _find_encode_hex(enc, rx)
+        add_rule('control', mnem, f'WebAssembly Core Spec 2.0, {sec} ({mnem}: 0x{op:02X})',
+                 [f'rule {mnem} => emit 1, 0x{op:02X}'])
+    for mnem, rx in (('block', r'\|\s*Block \(bt, es\)\s*->\s*op 0x([0-9a-f]+)'),
+                     ('loop', r'\|\s*Loop \(bt, es\)\s*->\s*op 0x([0-9a-f]+)')):
+        op = _find_encode_hex(enc, rx)
+        add_rule('control', mnem, f'WebAssembly Core Spec 2.0, §5.4.1 Control Instructions ({mnem}: 0x{op:02X})',
+                 [f'rule {mnem} t => emit 1, 0x{op:02X}, t'])
+    for mnem, rx, sec in [
+        ('br', r'\|\s*Br x\s*->\s*op 0x([0-9a-f]+)', '§5.4.1 Control Instructions'),
+        ('br_if', r'\|\s*BrIf x\s*->\s*op 0x([0-9a-f]+)', '§5.4.1 Control Instructions'),
+        ('local.get', r'\|\s*LocalGet x\s*->\s*op 0x([0-9a-f]+)', '§5.4.4 Variable Instructions'),
+        ('local.set', r'\|\s*LocalSet x\s*->\s*op 0x([0-9a-f]+)', '§5.4.4 Variable Instructions'),
+        ('local.tee', r'\|\s*LocalTee x\s*->\s*op 0x([0-9a-f]+)', '§5.4.4 Variable Instructions'),
+        ('global.get', r'\|\s*GlobalGet x\s*->\s*op 0x([0-9a-f]+)', '§5.4.4 Variable Instructions'),
+        ('global.set', r'\|\s*GlobalSet x\s*->\s*op 0x([0-9a-f]+)', '§5.4.4 Variable Instructions'),
+    ]:
+        op = _find_encode_hex(enc, rx)
+        add_rule('control', mnem, f'WebAssembly Core Spec 2.0, {sec} ({mnem}: 0x{op:02X})',
+                 [f'rule {mnem} n', f'    emit 1, 0x{op:02X}', '    uleb n', 'end'])
+    op_ci = _find_encode_hex(enc, r'\|\s*CallIndirect \(x, y\)\s*->\s*op 0x([0-9a-f]+)')
+    add_rule('control', 'call_indirect', f'WebAssembly Core Spec 2.0, §5.4.1 Control Instructions (call_indirect: 0x{op_ci:02X})',
+             ['rule call_indirect ty, tbl', f'    emit 1, 0x{op_ci:02X}', '    uleb ty', '    uleb tbl', 'end'])
+    for mnem, rx in (('memory.size', r'\|\s*MemorySize x\s*->\s*op 0x([0-9a-f]+)'),
+                     ('memory.grow', r'\|\s*MemoryGrow x\s*->\s*op 0x([0-9a-f]+)')):
+        op = _find_encode_hex(enc, rx)
+        add_rule('memory', mnem, f'WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions ({mnem}: 0x{op:02X})',
+                 [f'rule {mnem} => emit 1, 0x{op:02X}, 0x00'])
 
     # 1. All zero-immediate opcodes joined via lexer.mll -> mnemonics.ml -> encode.ml
     for mnem, fn in sorted(mnem_to_fn.items()):
@@ -5590,10 +6505,16 @@ def generate_wasm(cache_dir, online=False):
         byte_list = ', '.join(f'0x{b:02X}' for b in bs)
         add_rule(bkey, mnem, f'WebAssembly Core Spec 2.0, {sec} ({mnem}: {tag})', [f'rule {mnem} => emit 1, {byte_list}'])
 
-    # 2. Floating-point and v128 constants (opcodes verified against encode.ml)
+    # 2. Integer, floating-point, and v128 constants (opcodes verified against encode.ml)
+    op_i32c = _find_encode_hex(enc, r'\|\s*Const \{it = I32 c; _\}\s*->\s*op 0x([0-9a-f]+)')
+    op_i64c = _find_encode_hex(enc, r'\|\s*Const \{it = I64 c; _\}\s*->\s*op 0x([0-9a-f]+)')
     op_f32c = _find_encode_hex(enc, r'\|\s*Const \{it = F32 c; _\}\s*->\s*op 0x([0-9a-f]+)')
     op_f64c = _find_encode_hex(enc, r'\|\s*Const \{it = F64 c; _\}\s*->\s*op 0x([0-9a-f]+)')
     op_v128c = _find_encode_hex(enc, r'\|\s*VecConst \{it = V128 c; _\}\s*->\s*vecop 0x([0-9a-f]+)l')
+    add_rule('i32-i64', 'i32.const', f'WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.const: 0x{op_i32c:02X})',
+             ['rule i32.const n', f'    emit 1, 0x{op_i32c:02X}', '    sleb n', 'end'])
+    add_rule('i32-i64', 'i64.const', f'WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.const: 0x{op_i64c:02X})',
+             ['rule i64.const n', f'    emit 1, 0x{op_i64c:02X}', '    sleb64 n', 'end'])
     add_rule('f32-f64', 'f32.const', f'WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.const: 0x{op_f32c:02X})',
              ['rule f32.const bits', f'    emit 1, 0x{op_f32c:02X}', '    emit 4, bits', 'end'])
     add_rule('f32-f64', 'f64.const', f'WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.const: 0x{op_f64c:02X})',
@@ -5601,18 +6522,31 @@ def generate_wasm(cache_dir, online=False):
     add_rule('simd', 'v128.const', f'WebAssembly Core Spec 2.0, §5.4.8 Vector Instructions (v128.const: 0xFD 0x{op_v128c:02X})',
              ['rule v128.const lo, hi', f'    emit 1, 0xFD, 0x{op_v128c:02X}', '    emit 8, lo, hi', 'end'])
 
-    # 3. Remaining scalar memory loads & stores (align, offset) extracted from encode.ml
+    # 3. Scalar memory loads & stores (align, offset) extracted from encode.ml
     mem_specs = [
+        ('i32.load', r'Load \(x, \(\{ty = I32T; pack = None; _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
+        ('i64.load', r'Load \(x, \(\{ty = I64T; pack = None; _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
         ('f32.load', r'Load \(x, \(\{ty = F32T; pack = None; _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
         ('f64.load', r'Load \(x, \(\{ty = F64T; pack = None; _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
+        ('i32.load8_s', r'Load \(x, \(\{ty = I32T; pack = Some \(Pack8, S\); _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
+        ('i32.load8_u', r'Load \(x, \(\{ty = I32T; pack = Some \(Pack8, U\); _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
+        ('i32.load16_s', r'Load \(x, \(\{ty = I32T; pack = Some \(Pack16, S\); _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
+        ('i32.load16_u', r'Load \(x, \(\{ty = I32T; pack = Some \(Pack16, U\); _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
         ('i64.load8_s', r'Load \(x, \(\{ty = I64T; pack = Some \(Pack8, S\); _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
+        ('i64.load8_u', r'Load \(x, \(\{ty = I64T; pack = Some \(Pack8, U\); _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
         ('i64.load16_s', r'Load \(x, \(\{ty = I64T; pack = Some \(Pack16, S\); _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
         ('i64.load16_u', r'Load \(x, \(\{ty = I64T; pack = Some \(Pack16, U\); _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
         ('i64.load32_s', r'Load \(x, \(\{ty = I64T; pack = Some \(Pack32, S\); _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
+        ('i64.load32_u', r'Load \(x, \(\{ty = I64T; pack = Some \(Pack32, U\); _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
+        ('i32.store', r'Store \(x, \(\{ty = I32T; pack = None; _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
+        ('i64.store', r'Store \(x, \(\{ty = I64T; pack = None; _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
         ('f32.store', r'Store \(x, \(\{ty = F32T; pack = None; _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
         ('f64.store', r'Store \(x, \(\{ty = F64T; pack = None; _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
+        ('i32.store8', r'Store \(x, \(\{ty = I32T; pack = Some Pack8; _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
         ('i32.store16', r'Store \(x, \(\{ty = I32T; pack = Some Pack16; _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
+        ('i64.store8', r'Store \(x, \(\{ty = I64T; pack = Some Pack8; _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
         ('i64.store16', r'Store \(x, \(\{ty = I64T; pack = Some Pack16; _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
+        ('i64.store32', r'Store \(x, \(\{ty = I64T; pack = Some Pack32; _\} as mo\)\)\s*->\s*op 0x([0-9a-f]+)'),
     ]
     for mnem, rx in mem_specs:
         op = _find_encode_hex(enc, rx)
@@ -5764,7 +6698,8 @@ def generate_wasm(cache_dir, online=False):
         '',
     ]
     for key, title in (
-        ('i32-i64', 'Remaining i32 / i64 Sign-Extension, Truncation & Reinterpret'),
+        ('control', 'Control, Parametric & Variable Instructions'),
+        ('i32-i64', 'i32 / i64 Constants, Arithmetic, Comparisons, Sign-Extension & Truncation'),
         ('f32-f64', 'f32 / f64 Floating-Point Constants, Arithmetic, Comparisons & Conversions'),
         ('memory', 'Memory, Bulk Memory & SIMD v128 Load/Store Instructions'),
         ('ref-table', 'Reference & Table Instructions'),
@@ -5855,16 +6790,18 @@ def ebpf_property(rule):
 
 @checked_immediates('bpf')
 def generate_ebpf(cache_dir=None, online=False):
-    """Generate remaining RFC 9669 eBPF instructions (`lib/gen/ebpf-ext.fi`)."""
+    """Generate RFC 9669 eBPF instructions (`lib/gen/ebpf-ext.fi`) from vendored rfc9669.json."""
+    spec = json.loads(read_spec('ebpf/rfc9669.json', '', None, online=False).decode('utf-8'))
     existing = existing_handwritten_heads(os.path.join(LIB_DIR, 'ebpf.fi'))
+    ebpf_core_meta = isa_core_meta.EBPF_CORE_META
     out = [
-        '; gen/ebpf-ext.fi – Auto-generated Linux eBPF (RFC 9669) extension encodings.',
+        '; gen/ebpf-ext.fi – Auto-generated Linux eBPF (RFC 9669) instruction encodings.',
         ';',
         '; GENERATED FILE – DO NOT EDIT BY HAND.',
-        '; Source:    RFC 9669 (BPF Instruction Set Architecture, October 2024)',
+        '; Source:    RFC 9669 (vendored in third_party/isa-specs/ebpf/rfc9669.json)',
         '; Generator: python3 tools/gen_isa_rules.py ebpf',
-        '; Layer:     native eBPF ISA extension rules, included by `lib/ebpf.fi`.',
-        '; Note:      never shadows hand-written rules in `lib/ebpf.fi` (byte identity preserved).',
+        '; Layer:     native eBPF ISA rules, included by `lib/ebpf.fi`.',
+        '; Note:      never shadows hand-written helpers/lddw in `lib/ebpf.fi` (byte identity preserved).',
         '',
     ]
     mnem_set = set()
@@ -5875,112 +6812,130 @@ def generate_ebpf(cache_dir=None, online=False):
         nonlocal rules
         if mnem in existing:
             return
+        sig = rule_lines[0][5:].split('=>')[0].strip()
+        pat = re.sub(r'\s+', ' ', sig[len(mnem):].strip())
+        meta = ebpf_core_meta.get((mnem, pat))
+        if meta is not None:
+            out.extend(meta.get('says', []))
         out.append(f'@from "{from_str}"')
+        if meta is not None:
+            out.extend(meta.get('props', []))
+            if meta.get('cost'):
+                out.append(meta['cost'])
         out.extend(rule_lines)
+        if meta is not None and meta.get('means'):
+            ms = meta['means']
+            if '\n' in ms:
+                out.append('means')
+                out.extend('    ' + l for l in ms.splitlines())
+                out.append('end')
+            else:
+                out.append(f'means {ms}')
         mnem_set.add(mnem)
         rules += 1
         tests.extend(test_pairs)
 
-    # 1. Remaining ALU64 (sdiv, smod, movsx)
-    out.append('; ---- Remaining 64-bit ALU (RFC 9669 §4.1) ----')
+    # 1. 64-bit ALU (RFC 9669 §4.1)
+    out.append('; ---- 64-bit ALU (RFC 9669 §4.1) ----')
     out.append('')
-    for mnem, op_k, op_x, gas_op in (
-        ('sdiv', 0x37, 0x3F, 's/='),
-        ('smod', 0x97, 0x9F, 's%='),
-    ):
-        emit_rule(mnem, f'RFC 9669, §4.1 Arithmetic Instructions ({mnem.upper()}64 imm: 0x{op_k:02X}, off=1)',
-                  [f'rule {mnem} d:reg, v => bpf.insn 0x{op_k:02X}, d, 0, 1, v'],
+    for mnem, op_k_s, op_x_s, gas_op, off in spec['alu64_bin']:
+        op_k, op_x = int(op_k_s, 16), int(op_x_s, 16)
+        sfx = f', off={off}' if off else ''
+        emit_rule(mnem, f'RFC 9669, §4.1 Arithmetic Instructions ({mnem.upper()}64 imm: 0x{op_k:02X}{sfx})',
+                  [f'rule {mnem} d:reg, v => bpf.insn 0x{op_k:02X}, d, 0, {off}, v'],
                   [(f'{mnem} r1, 7', f'r1 {gas_op} 7', 'alu64')])
-        emit_rule(mnem, f'RFC 9669, §4.1 Arithmetic Instructions ({mnem.upper()}64 reg: 0x{op_x:02X}, off=1)',
-                  [f'rule {mnem} d:reg, s:reg => bpf.insn 0x{op_x:02X}, d, s, 1, 0'],
+        emit_rule(mnem, f'RFC 9669, §4.1 Arithmetic Instructions ({mnem.upper()}64 reg: 0x{op_x:02X}{sfx})',
+                  [f'rule {mnem} d:reg, s:reg => bpf.insn 0x{op_x:02X}, d, s, {off}, 0'],
                   [(f'{mnem} r1, r2', f'r1 {gas_op} r2', 'alu64')])
-    emit_rule('movsx', 'RFC 9669, §4.1 Arithmetic Instructions (MOVSX64: 0xBF, off=8/16/32)',
-              ['rule movsx d:reg, s:reg, bits',
-               '    assert (bits == 8) | (bits == 16) | (bits == 32)',
-               '    bpf.insn 0xBF, d, s, bits, 0',
-               'end'],
-              [('movsx r1, r2, 8', 'r1 = (s8) r2', 'alu64')])
+    for mnem, op_s, gas_op in spec['alu64_unary']:
+        op = int(op_s, 16)
+        emit_rule(mnem, f'RFC 9669, §4.1 Arithmetic Instructions ({mnem.upper()}64: 0x{op:02X})',
+                  [f'rule {mnem} d:reg => bpf.insn 0x{op:02X}, d, 0, 0, 0'],
+                  [(f'{mnem} r1', f'r1 = {gas_op}r1', 'alu64')])
+    for mnem, op_s, widths in spec['alu64_movsx']:
+        op = int(op_s, 16)
+        cond = ' | '.join(f'(bits == {w})' for w in widths)
+        emit_rule(mnem, f'RFC 9669, §4.1 Arithmetic Instructions (MOVSX64: 0x{op:02X}, off={"/".join(map(str, widths))})',
+                  [f'rule {mnem} d:reg, s:reg, bits',
+                   f'    assert {cond}',
+                   f'    bpf.insn 0x{op:02X}, d, s, bits, 0',
+                   'end'],
+                  [(f'{mnem} r1, r2, 8', 'r1 = (s8) r2', 'alu64')])
     out.append('')
 
-    # 2. Remaining ALU32 (BPF_ALU = 0x04)
-    out.append('; ---- Remaining 32-bit ALU (RFC 9669 §4.1) ----')
+    # 2. 32-bit ALU (RFC 9669 §4.1)
+    out.append('; ---- 32-bit ALU (RFC 9669 §4.1) ----')
     out.append('')
-    alu32_bin = [
-        ('mul32', 0x24, 0x2C, '*='), ('div32', 0x34, 0x3C, '/='),
-        ('or32', 0x44, 0x4C, '|='), ('and32', 0x54, 0x5C, '&='),
-        ('lsh32', 0x64, 0x6C, '<<='), ('rsh32', 0x74, 0x7C, '>>='),
-        ('mod32', 0x94, 0x9C, '%='), ('xor32', 0xA4, 0xAC, '^='),
-        ('arsh32', 0xC4, 0xCC, 's>>='),
-    ]
-    for mnem, op_k, op_x, gas_op in alu32_bin:
-        emit_rule(mnem, f'RFC 9669, §4.1 Arithmetic Instructions ({mnem.upper()} imm: 0x{op_k:02X})',
-                  [f'rule {mnem} d:reg, v => bpf.insn 0x{op_k:02X}, d, 0, 0, v'],
+    for mnem, op_k_s, op_x_s, gas_op, off in spec['alu32_bin']:
+        op_k, op_x = int(op_k_s, 16), int(op_x_s, 16)
+        sfx = f', off={off}' if off else ''
+        emit_rule(mnem, f'RFC 9669, §4.1 Arithmetic Instructions ({mnem.upper()} imm: 0x{op_k:02X}{sfx})',
+                  [f'rule {mnem} d:reg, v => bpf.insn 0x{op_k:02X}, d, 0, {off}, v'],
                   [(f'{mnem} r1, 7', f'w1 {gas_op} 7', 'alu32')])
-        emit_rule(mnem, f'RFC 9669, §4.1 Arithmetic Instructions ({mnem.upper()} reg: 0x{op_x:02X})',
-                  [f'rule {mnem} d:reg, s:reg => bpf.insn 0x{op_x:02X}, d, s, 0, 0'],
+        emit_rule(mnem, f'RFC 9669, §4.1 Arithmetic Instructions ({mnem.upper()} reg: 0x{op_x:02X}{sfx})',
+                  [f'rule {mnem} d:reg, s:reg => bpf.insn 0x{op_x:02X}, d, s, {off}, 0'],
                   [(f'{mnem} r1, r2', f'w1 {gas_op} w2', 'alu32')])
-    emit_rule('neg32', 'RFC 9669, §4.1 Arithmetic Instructions (NEG32: 0x84)',
-              ['rule neg32 d:reg => bpf.insn 0x84, d, 0, 0, 0'],
-              [('neg32 r1', 'w1 = -w1', 'alu32')])
-    for mnem, op_k, op_x, gas_op in (
-        ('sdiv32', 0x34, 0x3C, 's/='),
-        ('smod32', 0x94, 0x9C, 's%='),
-    ):
-        emit_rule(mnem, f'RFC 9669, §4.1 Arithmetic Instructions ({mnem.upper()} imm: 0x{op_k:02X}, off=1)',
-                  [f'rule {mnem} d:reg, v => bpf.insn 0x{op_k:02X}, d, 0, 1, v'],
-                  [(f'{mnem} r1, 7', f'w1 {gas_op} 7', 'alu32')])
-        emit_rule(mnem, f'RFC 9669, §4.1 Arithmetic Instructions ({mnem.upper()} reg: 0x{op_x:02X}, off=1)',
-                  [f'rule {mnem} d:reg, s:reg => bpf.insn 0x{op_x:02X}, d, s, 1, 0'],
-                  [(f'{mnem} r1, r2', f'w1 {gas_op} w2', 'alu32')])
-    emit_rule('movsx32', 'RFC 9669, §4.1 Arithmetic Instructions (MOVSX32: 0xBC, off=8/16)',
-              ['rule movsx32 d:reg, s:reg, bits',
-               '    assert (bits == 8) | (bits == 16)',
-               '    bpf.insn 0xBC, d, s, bits, 0',
-               'end'],
-              [('movsx32 r1, r2, 8', 'w1 = (s8) w2', 'alu32')])
+    for mnem, op_s, gas_op in spec['alu32_unary']:
+        op = int(op_s, 16)
+        emit_rule(mnem, f'RFC 9669, §4.1 Arithmetic Instructions ({mnem.upper()}: 0x{op:02X})',
+                  [f'rule {mnem} d:reg => bpf.insn 0x{op:02X}, d, 0, 0, 0'],
+                  [(f'{mnem} r1', f'w1 = {gas_op}w1', 'alu32')])
+    for mnem, op_s, widths in spec['alu32_movsx']:
+        op = int(op_s, 16)
+        cond = ' | '.join(f'(bits == {w})' for w in widths)
+        emit_rule(mnem, f'RFC 9669, §4.1 Arithmetic Instructions (MOVSX32: 0x{op:02X}, off={"/".join(map(str, widths))})',
+                  [f'rule {mnem} d:reg, s:reg, bits',
+                   f'    assert {cond}',
+                   f'    bpf.insn 0x{op:02X}, d, s, bits, 0',
+                   'end'],
+                  [(f'{mnem} r1, r2, 8', 'w1 = (s8) w2', 'alu32')])
     out.append('')
 
     # 3. Byte Swap (RFC 9669 §4.2)
     out.append('; ---- Byte Swap Instructions (RFC 9669 §4.2) ----')
     out.append('')
-    for pfx, op in (('le', 0xD4), ('be', 0xDC), ('bswap', 0xD7)):
-        for bits in (16, 32, 64):
+    for pfx, op_s, widths in spec['byteswap']:
+        op = int(op_s, 16)
+        for bits in widths:
             mnem = f'{pfx}{bits}'
             emit_rule(mnem, f'RFC 9669, §4.2 Byte Swap Instructions ({mnem.upper()}: 0x{op:02X}, imm={bits})',
                       [f'rule {mnem} d:reg => bpf.insn 0x{op:02X}, d, 0, 0, {bits}'],
                       [(f'{mnem} r1', f'r1 = {mnem} r1', 'byteswap')])
     out.append('')
 
-    # 4. Remaining JMP64 & all JMP32 (RFC 9669 §4.3)
-    out.append('; ---- Remaining 64-bit & 32-bit Jump Instructions (RFC 9669 §4.3) ----')
+    # 4. Jump, Call & Exit Instructions (RFC 9669 §4.3)
+    out.append('; ---- 64-bit & 32-bit Jump, Call & Exit Instructions (RFC 9669 §4.3) ----')
     out.append('')
-    jmp64_rest = [
-        ('jset', 0x45, 0x4D, '&'), ('jsge', 0x75, 0x7D, 's>='),
-        ('jslt', 0xC5, 0xCD, 's<'), ('jsle', 0xD5, 0xDD, 's<='),
-    ]
-    for mnem, op_k, op_x, gas_op in jmp64_rest:
+    op_ja = int(spec['jmp_special']['ja'], 16)
+    emit_rule('ja', f'RFC 9669, §4.3 Jump Instructions (JA: 0x{op_ja:02X})',
+              [f'rule ja t => bpf.jcc 0x{op_ja:02X}, 0, 0, 0, t'],
+              [('ja $+8', 'goto +0', 'jmp64')])
+    for mnem, op_k_s, op_x_s, gas_op in spec['jmp64_cond']:
+        op_k, op_x = int(op_k_s, 16), int(op_x_s, 16)
         emit_rule(mnem, f'RFC 9669, §4.3 Jump Instructions ({mnem.upper()} imm: 0x{op_k:02X})',
                   [f'rule {mnem} d:reg, v, t => bpf.jcc 0x{op_k:02X}, d, 0, v, t'],
                   [(f'{mnem} r1, 7, $+8', f'if r1 {gas_op} 7 goto +0', 'jmp64')])
         emit_rule(mnem, f'RFC 9669, §4.3 Jump Instructions ({mnem.upper()} reg: 0x{op_x:02X})',
                   [f'rule {mnem} d:reg, s:reg, t => bpf.jcc 0x{op_x:02X}, d, s, 0, t'],
                   [(f'{mnem} r1, r2, $+8', f'if r1 {gas_op} r2 goto +0', 'jmp64')])
-    emit_rule('ja32', 'RFC 9669, §4.3 Jump Instructions (JA32: 0x06, 32-bit imm offset)',
+    op_call = int(spec['jmp_special']['call'], 16)
+    emit_rule('call', f'RFC 9669, §4.3 Helper Call (CALL: 0x{op_call:02X})',
+              [f'rule call id => bpf.insn 0x{op_call:02X}, 0, 0, 0, id'],
+              [('call 1', 'call 1', 'jmp64')])
+    op_exit = int(spec['jmp_special']['exit'], 16)
+    emit_rule('exit', f'RFC 9669, §4.3 Program Exit (EXIT: 0x{op_exit:02X})',
+              [f'rule exit => bpf.insn 0x{op_exit:02X}, 0, 0, 0, 0'],
+              [('exit', 'exit', 'jmp64')])
+    op_ja32 = int(spec['jmp_special']['ja32'], 16)
+    emit_rule('ja32', f'RFC 9669, §4.3 Jump Instructions (JA32: 0x{op_ja32:02X}, 32-bit imm offset)',
               ['rule ja32 t',
                '    let .d = t - ($ + 8)',
                '    assert (.d & 7) == 0',
-               '    bpf.insn 0x06, 0, 0, 0, .d >> 3',
+               f'    bpf.insn 0x{op_ja32:02X}, 0, 0, 0, .d >> 3',
                'end'],
               [('ja32 $+8', 'gotol +0', 'jmp32')])
-    jmp32_all = [
-        ('jeq32', 0x16, 0x1E, '=='), ('jgt32', 0x26, 0x2E, '>'),
-        ('jge32', 0x36, 0x3E, '>='), ('jset32', 0x46, 0x4E, '&'),
-        ('jne32', 0x56, 0x5E, '!='), ('jsgt32', 0x66, 0x6E, 's>'),
-        ('jsge32', 0x76, 0x7E, 's>='), ('jlt32', 0xA6, 0xAE, '<'),
-        ('jle32', 0xB6, 0xBE, '<='), ('jslt32', 0xC6, 0xCE, 's<'),
-        ('jsle32', 0xD6, 0xDE, 's<='),
-    ]
-    for mnem, op_k, op_x, gas_op in jmp32_all:
+    for mnem, op_k_s, op_x_s, gas_op in spec['jmp32_cond']:
+        op_k, op_x = int(op_k_s, 16), int(op_x_s, 16)
         emit_rule(mnem, f'RFC 9669, §4.3 Jump Instructions ({mnem.upper()} imm: 0x{op_k:02X})',
                   [f'rule {mnem} d:reg, v, t => bpf.jcc 0x{op_k:02X}, d, 0, v, t'],
                   [(f'{mnem} r1, 7, $+8', f'if w1 {gas_op} 7 goto +0', 'jmp32')])
@@ -5989,14 +6944,26 @@ def generate_ebpf(cache_dir=None, online=False):
                   [(f'{mnem} r1, r2, $+8', f'if w1 {gas_op} w2 goto +0', 'jmp32')])
     out.append('')
 
-    # 5. Immediate Stores & Sign-Extending Loads (RFC 9669 §5.1–5.2)
-    out.append('; ---- Immediate Stores & Sign-Extending Loads (RFC 9669 §5.1–5.2) ----')
+    # 5. Loads & Stores (RFC 9669 §5.1–5.2)
+    out.append('; ---- Loads & Stores (RFC 9669 §5.1–5.2) ----')
     out.append('')
-    for mnem, op, cty in (('stb', 0x72, 'u8'), ('sth', 0x6A, 'u16'), ('stw', 0x62, 'u32'), ('stdw', 0x7A, 'u64')):
+    for mnem, op_s, cty in spec['ldx']:
+        op = int(op_s, 16)
+        emit_rule(mnem, f'RFC 9669, §5.1 Regular Load and Store Operations ({mnem.upper()}: 0x{op:02X})',
+                  [f'rule {mnem} d:reg, [b:reg + o] => bpf.insn 0x{op:02X}, d, b, o, 0'],
+                  [(f'{mnem} r1, [r2 + 8]', f'r1 = *({cty} *)(r2 + 8)', 'load-store')])
+    for mnem, op_s, cty in spec['stx']:
+        op = int(op_s, 16)
+        emit_rule(mnem, f'RFC 9669, §5.1 Regular Load and Store Operations ({mnem.upper()}: 0x{op:02X})',
+                  [f'rule {mnem} [b:reg + o], s:reg => bpf.insn 0x{op:02X}, b, s, o, 0'],
+                  [(f'{mnem} [r1 + 8], r2', f'*({cty} *)(r1 + 8) = r2', 'load-store')])
+    for mnem, op_s, cty in spec['st']:
+        op = int(op_s, 16)
         emit_rule(mnem, f'RFC 9669, §5.1 Regular Load and Store Operations ({mnem.upper()}: 0x{op:02X})',
                   [f'rule {mnem} [b:reg + o], v => bpf.insn 0x{op:02X}, b, 0, o, v'],
                   [(f'{mnem} [r1 + 8], 7', f'*({cty} *)(r1 + 8) = 7', 'load-store')])
-    for mnem, op, cty in (('ldxsb', 0x91, 's8'), ('ldxsh', 0x89, 's16'), ('ldxsw', 0x81, 's32')):
+    for mnem, op_s, cty in spec['ldxs']:
+        op = int(op_s, 16)
         emit_rule(mnem, f'RFC 9669, §5.2 Sign-Extension Load Operations ({mnem.upper()}: 0x{op:02X})',
                   [f'rule {mnem} d:reg, [b:reg + o] => bpf.insn 0x{op:02X}, d, b, o, 0'],
                   [(f'{mnem} r1, [r2 + 8]', f'r1 = *({cty} *)(r2 + 8)', 'load-store')])
@@ -6005,15 +6972,8 @@ def generate_ebpf(cache_dir=None, online=False):
     # 6. 64-bit Atomic Operations (RFC 9669 §5.3)
     out.append('; ---- 64-bit Atomic Operations (RFC 9669 §5.3, BPF_ATOMIC | BPF_DW | BPF_STX = 0xDB) ----')
     out.append('')
-    atomics = [
-        ('atomic.add', 0x00, 'lock *(u64 *)(r1 + 8) += r2'),
-        ('atomic.or', 0x40, 'lock *(u64 *)(r1 + 8) |= r2'),
-        ('atomic.and', 0x50, 'lock *(u64 *)(r1 + 8) &= r2'),
-        ('atomic.xor', 0xA0, 'lock *(u64 *)(r1 + 8) ^= r2'),
-        ('atomic.xchg', 0xE1, 'r2 = xchg_64(r1 + 8, r2)'),
-        ('atomic.cmpxchg', 0xF1, 'r0 = cmpxchg_64(r1 + 8, r0, r2)'),
-    ]
-    for mnem, imm_op, gas_s in atomics:
+    for mnem, imm_op_s, gas_s in spec['atomic64']:
+        imm_op = int(imm_op_s, 16)
         emit_rule(mnem, f'RFC 9669, §5.3 Atomic Operations ({mnem}: 0xDB, imm=0x{imm_op:02X})',
                   [f'rule {mnem} [b:reg + o], s:reg => bpf.insn 0xDB, b, s, o, 0x{imm_op:02X}'],
                   [(f'{mnem} [r1 + 8], r2', gas_s, 'atomic')])
@@ -6022,7 +6982,11 @@ def generate_ebpf(cache_dir=None, online=False):
     annotated = []
     for line in out:
         if line.startswith('rule '):
-            annotated.extend(ebpf_property(line))
+            sig = line[5:].split('=>')[0].strip()
+            parts = sig.split(None, 1)
+            key = (parts[0], re.sub(r'\s+', ' ', parts[1].strip()) if len(parts) > 1 else '')
+            if key not in ebpf_core_meta:
+                annotated.extend(ebpf_property(line))
         annotated.append(line)
     return gen_runtime_properties.vm_properties('\n'.join(annotated), 'ebpf'), len(mnem_set), rules, tests
 
@@ -6578,6 +7542,41 @@ def generate_tileir(cache_dir=None, online=False):
     return '\n'.join(out), len(set(cases)), len(cases), cases
 
 
+def _preserve_existing_costs(out_path, text):
+    """Carry over existing `@cost ...` lines from `out_path` for rules that don't already have one."""
+    if not os.path.isfile(out_path):
+        return text
+    costs = {}
+    cur = None
+    for line in open(out_path, encoding='utf-8'):
+        s = line.rstrip('\n')
+        if s.startswith('@cost '):
+            cur = s
+        elif s.startswith('rule '):
+            sig = s[5:].split('=>')[0].strip()
+            if cur:
+                costs[sig] = cur
+            cur = None
+        elif not s.startswith('@') and s.strip():
+            cur = None
+    if not costs:
+        return text
+    out = []
+    has_cost = False
+    for line in text.split('\n'):
+        if line.startswith('@cost '):
+            has_cost = True
+        elif line.startswith('rule '):
+            sig = line[5:].split('=>')[0].strip()
+            if not has_cost and sig in costs:
+                out.append(costs[sig])
+            has_cost = False
+        elif not line.startswith('@') and line.strip():
+            has_cost = False
+        out.append(line)
+    return '\n'.join(out)
+
+
 def main():
     ap = argparse.ArgumentParser(description='Generate Fiat ISA extension rules from vendored/official machine-readable specs')
     supported = ['rv64', 'a64', 'x64', 'wasm', 'ebpf', 'spirv', 'air', 'llvm', 'tileir']
@@ -6612,6 +7611,7 @@ def main():
         elif isa == 'x64':
             text, mnems, rules, tests = generate_x64(args.cache_dir, online=args.online)
             out_path = os.path.join(GEN_DIR, f'{isa}-ext.fi')
+            text = _preserve_existing_costs(out_path, text)
             with open(out_path, 'w', encoding='utf-8') as f:
                 f.write(text)
             print(f'wrote {os.path.relpath(out_path, ROOT)}: {mnems} mnemonics, {rules} rules, {len(tests)} oracle tests')
@@ -6652,6 +7652,7 @@ def main():
         else:
             continue
         out_path = os.path.join(GEN_DIR, f'{isa}-ext.fi')
+        text = _preserve_existing_costs(out_path, text)
         with open(out_path, 'w', encoding='utf-8') as f:
             f.write(text)
         print(f'wrote {os.path.relpath(out_path, ROOT)}: {mnems} mnemonics, {rules} rules, {len(tests)} oracle tests')

@@ -4,7 +4,7 @@ from itertools import product
 from pathlib import Path
 
 from prove_branches import PC, TARGET, a64_word, check_answers, queries, relative_domain
-from prove_immediates import Encoder, VALUE, lines, rule_body
+from prove_immediates import Encoder, VALUE, lines, read_library, rule_body
 from prove_sequences import TRANSLATED_REGS, difference
 from prove import ARCH_INFO, DEFAULT_FIAT, LINK, ROOT, assemble_programs, bv64, call_boundary, solve, store_le
 
@@ -90,7 +90,7 @@ def check_stack_flags(arch, library):
 
 
 def prove_call_wrapper(translator, native):
-    native = lines(native.read_text())
+    native = lines(read_library(native))
     if 'let x30 : reg = 30' not in native:
         raise ValueError('translated call proof requires the architectural x30 link register')
     body = rule_body(lines(translator.read_text()), 'call t')

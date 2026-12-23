@@ -170,7 +170,7 @@ def check_operand_mutations(directory):
     tests = list(cases(LIB, 144))
     assert {t.isa for t in tests} == {'x64', 'a64', 'rv64', 'ebpf', 'wasm', 'air', 'spirv', 'tileir'}
     for filename, prefix, old, new in [
-        ('x64.fi', 'shl ', 'rule shl d:reg, n\n    x.require_imm n', 'rule shl d:reg, n'),
+        ('gen/x64-ext.fi', 'shl ', 'rule shl d:reg, n\n    x.require_imm n', 'rule shl d:reg, n'),
         ('gen/wasm-ext.fi', 'v128.load8_lane 0, 0, ', '    assert lane < 16', '    assert lane <= 16'),
     ]:
         test = next(t for t in tests if t.good.startswith(prefix) and '-1' not in t.bad)
@@ -218,7 +218,7 @@ def main():
         for name in ('x64.fi', 'lira-x64.fi', 'lira-means.fi', 'opt-ghost.fi'):
             shutil.copy(LIB / name, directory)
         shutil.copytree(LIB / 'gen', directory / 'gen')
-        for name in ('rv64.fi', 'lira-rv64.fi', 'types.fi', 'a64.fi', 'lira-a64.fi', 'wasm.fi'):
+        for name in ('rv64.fi', 'lira-rv64.fi', 'types.fi', 'a64.fi', 'lira-a64.fi', 'wasm.fi', 'ebpf.fi'):
             shutil.copy(LIB / name, directory)
         check_operand_mutations(directory)
         # Change only Q. The low lanes still match, but the high word can now be nonzero.
@@ -288,36 +288,38 @@ def main():
         plant(directory, 'a64-simd.upper_add_8b',
               '@when add v19.8b, v17.8b, v18.8b\n@when emit',
               '@when add v20.8b, v17.8b, v18.8b\n@when emit', 'plain: x0 == 0')
-        plant(directory, 'x64.control_mfence', 'rule mfence => emit 1, 0x0F, 0xAE, 0xF0',
+        plant(directory, 'x64-ext.control_mfence', 'rule mfence => emit 1, 0x0F, 0xAE, 0xF0',
               'rule mfence => emit 1, 0x0F, 0xAE, 0xE8', 'encoding mismatch')
-        plant(directory, 'x64.control_ud2', 'rule ud2 => emit 1, 0x0F, 0x0B',
+        plant(directory, 'x64-ext.control_ud2', 'rule ud2 => emit 1, 0x0F, 0x0B',
               'rule ud2 => emit 1, 0xCC', 'encoding mismatch')
-        plant(directory, 'x64.control_push', '@when push rax',
+        plant(directory, 'x64-ext.control_push', '@when push rax',
               '@when push rax\n@when pop rax', 'Z3 counterexample', 'plain: rsp ==')
-        plant(directory, 'rv64.control_jal', 'd = pc + 4\n    pc = t',
+        plant(directory, 'rv64-ext.control_jal', 'd = pc + 4\n    pc = t',
               'd = pc + 2\n    pc = t', 'Z3 counterexample', 'means: x10 ==')
         # Machine and meaning agree on addition. A wrong oracle must still fail.
-        plant(directory, 'x64.extra_addsd', 'fp_add(64, 0, old(rax), old(rcx))',
-              'fp_sub(64, 0, old(rax), old(rcx))', 'plain: fp_canon', 'means: fp_canon')
+        plant(directory, 'x64-ext.extra_addsd',
+              '@when addsd xmm1, xmm2\n@when movq rax, xmm1\n@ensure fp_canon(64, rax) == fp_add(64, 0, old(rax), old(rcx))',
+              '@when addsd xmm1, xmm2\n@when movq rax, xmm1\n@ensure fp_canon(64, rax) == fp_sub(64, 0, old(rax), old(rcx))',
+              'plain: fp_canon', 'means: fp_canon')
         # Change only the tested displacement. Report stores use this helper too.
         plant(directory, 'x64.memory_mov_64_store', '@when mov [rcx + 8], rax',
               '@when mov [rcx + 16], rax', 'Z3 counterexample', 'plain: mem2 ==')
         branch = 'x.jcc 4, t'
-        plant(directory, 'x64.branch_je', branch, branch.replace('4, t', '5, t'),
+        plant(directory, 'x64-ext.branch_je', branch, branch.replace('4, t', '5, t'),
               'plain: taken ==', 'means differs from plain')
         plant(directory, 'x64-ext.carry_adc_64_1', 'rule stc => emit 1, 0xF9',
               'rule stc => emit 1, 0xF8', 'plain: rax ==', 'means differs from plain')
-        divide = 'rule div s:reg => emit 1, 0x48|(s>>3), 0xF7, 0xF0|(s&7)'
-        plant(directory, 'x64.zero_trap', divide, 'rule div s:reg => emit 1, 0x90',
+        divide = 'rule div s:reg => x.leg 0, 1, 0, 0xF7, 6, s'
+        plant(directory, 'x64-ext.zero_trap', divide, 'rule div s:reg => emit 1, 0x90',
               'plain: expected divide trap')
         shift_add = 'rule sh1add d:reg, s1:reg, s2:reg => emit 4, 0x20002033'
         plant(directory, 'rv64-ext.sh1add_64', shift_add, shift_add.replace('2033', '4033'),
               'plain: x10 ==', 'means differs from plain')
         scalar = 'rule movss d:xmm, s:xmm => x.sse 0xF3, 0x10, d, s'
-        plant(directory, 'x64.movss_bits', scalar, scalar.replace('0xF3', '0xF2'),
+        plant(directory, 'x64-ext.movss_bits', scalar, scalar.replace('0xF3', '0xF2'),
               'plain: r8 ==', 'means differs from plain')
         shift = 'emit 1, 0x48|(d>>3), 0xC1, 0xF8|(d&7), n'
-        plant(directory, 'x64.sar_fixed', shift, shift.replace('0xF8', '0xE8'),
+        plant(directory, 'x64-ext.sar_fixed', shift, shift.replace('0xF8', '0xE8'),
               'plain: rdi ==', '9223372036854775808')
         add = 'rule add d:reg, s:reg => x.rr 0x01, s, d'
         plant(directory, 'x64.operand_add__r8_r9', add, add.replace('0x01', '0x29'),
@@ -334,9 +336,9 @@ def main():
         plant(directory, 'opt-x64.quotient', '    next div s\n',
               '    next div s\n    set r1, 99\n', 'optimized: r1 == old(r1)')
         # Logical shift in place of signed shift and reversed eBPF subtraction.
-        plant(directory, 'wasm.run_i32_shr_s', 'rule i32.shr_s => emit 1, 0x75',
+        plant(directory, 'wasm-ext.run_i32_shr_s', 'rule i32.shr_s => emit 1, 0x75',
               'rule i32.shr_s => emit 1, 0x76', 'plain: result')
-        plant(directory, 'ebpf.run_sub_reg', 'rule sub d:reg, s:reg => bpf.insn 0x1F, d, s',
+        plant(directory, 'ebpf-ext.run_sub_reg', 'rule sub d:reg, s:reg => bpf.insn 0x1F, d, s',
               'rule sub d:reg, s:reg => bpf.insn 0x1F, s, d', 'plain: result')
         plant(directory, 'wasm.unsigned_leb', '| (n >> 7) == 0  => emit 1, n',
               '| (n >> 7) == 0  => emit 1, 0', 'bytes: uleb ==')
