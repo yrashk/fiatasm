@@ -237,13 +237,12 @@ jobs:
         run: make costcheck
 
   # Base rootfs for fiatasm.org/try/ (ghcr.io/yrashk/fiatasm-playground-base:<tag>).
-  # Rebuilt only when its content-hash tag changes; non-blocking for core CI.
+  # Rebuilt only when its content-hash tag changes.
   playground-base:
     needs: scope
     if: github.event_name == 'push' && needs.scope.outputs.site_only != 'true'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
-    continue-on-error: true
     permissions:
       contents: read
       packages: write
@@ -255,13 +254,12 @@ jobs:
         run: tools/site/playground/image/base build --push
 
   # Full unkernel EROFS image (fiat.erofs + image.json) with native AArch64 Fiat, fiat-repl,
-  # qemu-user-static, spirv-tools, and ~/examples; non-blocking for core CI.
+  # qemu-user-static, spirv-tools, and ~/examples.
   playground-image:
     needs: [playground-base]
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
-    continue-on-error: true
     permissions:
       contents: read
       packages: read
@@ -307,3 +305,4 @@ jobs:
         with:
           name: playground-image
           path: build/playground/image
+          if-no-files-found: error
