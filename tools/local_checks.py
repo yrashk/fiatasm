@@ -29,6 +29,16 @@ TARGETS = {
 }
 
 
+def playground_changed(paths):
+    """Cover stage-fiat, its Make prerequisites and the VM build and smoke tests."""
+    return paths is None or any(
+        p.startswith(('lib/', 'src/', 'examples/', 'ports/c/', 'tools/site/playground/image/'))
+        or p in ('Makefile', '.github/workflows/ci.yml', 'tools/local_checks.py',
+                 'seed/fiat0.c', 'include/fiat.h', 'tools/fiat-qemu.sh', 'tools/fiat-wasm.js',
+                 'tools/site/playground/playground.toml')
+        for p in paths)
+
+
 def select(paths, linux):
     if paths is None:
         return ['check']
@@ -67,4 +77,7 @@ if __name__ == '__main__':
     paths = changed(Path.cwd(), os.getenv('CHECK_BASE'))
     if paths is None:
         print('Cannot determine changed files. Running the full gate.', file=sys.stderr)
+    if sys.argv[1:] == ['--playground']:
+        print('true' if playground_changed(paths) else 'false')
+        sys.exit(0)
     print(*select(paths, platform.system() == 'Linux' and platform.machine() == 'x86_64'))
