@@ -1,0 +1,9 @@
+#!/bin/sh
+# fiat0-compatible command for tests/run.py: ports/lean/fiat-lean [--with RULES.fi]... IN.fi OUT [ARG...]
+d=$(dirname "$0")
+export PATH="$HOME/.elan/bin:$PATH"
+b="$d/.lake/build/bin/fiat-lean"
+if [ ! -x "$b" ] || [ -n "$(find "$d/Fiat" "$d/Fiat.lean" "$d/Main.lean" "$d/lakefile.lean" "$d/lean-toolchain" "$d/c/compile_shim.c" -newer "$b" 2>/dev/null | head -1)" ]; then
+  (cd "$d" && lake build fiat-lean >&2) && touch "$b" || exit 70
+fi
+exec "$b" "$@"

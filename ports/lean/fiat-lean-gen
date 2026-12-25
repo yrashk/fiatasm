@@ -1,0 +1,36 @@
+#!/bin/sh
+# Runner for modules written by `fiat-lean --emit-code` (docs/CODEGEN.md, tests/codegen_check.py):
+#   fiat-lean-gen --ext | GEN.lean --dump-model OUT | GEN.lean OUT [ARG...]
+# Compiles GEN.lean against the port's prebuilt Fiat oleans and libfiat_Fiat.a into
+# .lake/build/gen/KEY/gen, KEY a hash of GEN.lean; reused while libfiat_Fiat.a is older.
+d=$(cd "$(dirname "$0")" && pwd)
+export PATH="$HOME/.elan/bin:$PATH"
+[ "$1" = --ext ] && { echo .lean; exit 0; }
+[ $# -ge 2 ] || { echo "usage: fiat-lean-gen --ext | GEN.lean --dump-model OUT | GEN.lean OUT [ARG...]" >&2; exit 2; }
+lib="$d/.lake/build/lib/libfiat_Fiat.a"
+olean_dir="$d/.lake/build/lib/lean"
+if [ ! -f "$lib" ] || [ -n "$(find "$d/Fiat" "$d/Fiat.lean" "$d/lakefile.lean" "$d/lean-toolchain" "$d/c/compile_shim.c" -newer "$lib" 2>/dev/null | head -1)" ]; then
+  (cd "$d" && lake build Fiat Fiat:static >&2) && touch "$lib" || exit 70
+fi
+gen=$1; shift
+key=$({ sha256sum 2>/dev/null || shasum -a 256; } < "$gen" | cut -c1-16) || exit 70
+c="$d/.lake/build/gen/$key"
+exe="$c/gen"
+if [ ! -x "$exe" ] || [ "$lib" -nt "$exe" ]; then
+  mkdir -p "$c" || exit 70
+  t=$(mktemp -d "$c/build.XXXXXX") || exit 70
+  cp "$gen" "$t/Generated.lean" &&
+  printf '%s\n' \
+    'import Fiat' \
+    'import Generated' \
+    'def main (args : List String) : IO UInt32 :=' \
+    '  Fiat.GenRun.runMain Generated.programData args' > "$t/GenMain.lean" &&
+  LEAN_PATH="$olean_dir:$t" lean -R "$t" -o "$t/Generated.olean" -c "$t/Generated.c" "$t/Generated.lean" >&2 &&
+  LEAN_PATH="$olean_dir:$t" lean -R "$t" -o "$t/GenMain.olean" -c "$t/GenMain.c" "$t/GenMain.lean" >&2 &&
+  leanc -O1 -o "$t/gen" "$t/GenMain.c" "$t/Generated.c" "$d/c/compile_shim.c" "$lib" >&2 &&
+  mv "$t/gen" "$exe"
+  rc=$?
+  rm -rf "$t"
+  [ $rc -eq 0 ] || exit 70
+fi
+exec "$exe" "$@"

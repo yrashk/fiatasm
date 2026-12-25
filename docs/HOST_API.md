@@ -1,4 +1,4 @@
-# Assembling from C, C++, Rust, Python and TypeScript
+# Assembling from C, C++, Rust, Python, TypeScript and Lean
 
 Each [engine port](PORTS.md) exposes three ways to assemble code from a host language:
 
@@ -8,7 +8,7 @@ Each [engine port](PORTS.md) exposes three ways to assemble code from a host lan
 | Generated model | `fiat-<lang> --emit-code LIB.fi OUT` | Port library | You want to ship a pre-parsed `.fi` library (ISA rules, types, macros) and append dynamic blocks and instructions with `append_source`. |
 | Generated encoder | `fiat-<lang> --emit-encoder LIB.db OUT` | None (stdlib only) | You want native register types and zero-dependency instruction functions, and will manage blocks, labels, and higher-level builders in the host language. |
 
-All three produce the same bytes as `build/fiat0`. Complete runnable programs for all five languages live in [tests/host_api](../tests/host_api) and are checked by `make host-api-check`.
+All three produce the same bytes as `build/fiat0`. Complete runnable programs for all six languages live in [tests/host_api](../tests/host_api) and are checked by `make host-api-check`.
 
 ## Shared library and target program
 
@@ -35,11 +35,11 @@ ports/<lang>/fiat-<lang> --emit-encoder isa.db isa_enc.<ext>
 
 `--emit-encoder` derives every symbol deterministically from the rule database (see [Encoders](ENCODERS.md)). Each function name is the rule head followed by one word per operand (its register class, or `n` for a number), joined by `_`. Characters outside `[A-Za-z0-9_]` become `_`, and duplicate names take `_2`, `_3`, and so on in rule order. For `isa.fi`, this gives `mov_gpr_gpr`, `add_gpr_gpr`, `push_gpr`, `ldi_gpr_n`, `jr_n`, `bz_gpr_n`, `ret`, `prolog`, and `epilog`.
 
-Any rule whose linear form reads `$` (`jr_n`, `bz_gpr_n`) takes the statement's 64-bit signed byte address `at` as its first argument. Python and TypeScript list those rule identities in `TAKES_AT`, and every generated function's doc comment records its pattern and parameters.
+Any rule whose linear form reads `$` (`jr_n`, `bz_gpr_n`) takes the statement's 64-bit signed byte address `at` (`at_` in Lean 4, where `at` is a keyword) as its first argument. Python and TypeScript list those rule identities in `TAKES_AT` (Lean provides `takesAt`), and every generated function's doc comment records its pattern and parameters.
 
 Single-arm unconditional rules (`prolog`, `epilog`) are inlined into generated functions. Multi-arm helpers (`add_imm`, which calls two-arm `ldi`) are left to the engine, to `--emit-code`, or to a host builder composed from `ldi_gpr_n` and `add_gpr_gpr`.
 
-When no learned linear form covers the operands (for example `push sp`, an out-of-range immediate, or a non-linear rule such as AArch64 `adrp`), the encoder returns `None`, `null`, `std::nullopt`, or `-1`. Query the reason with `why` (or `_fiat_why_<fn>` in C), or fall back to the engine API or `--query "encode ..."` for that statement.
+When no learned linear form covers the operands (for example `push sp`, an out-of-range immediate, or a non-linear rule such as AArch64 `adrp`), the encoder returns `None`, `none`, `null`, `std::nullopt`, or `-1`. Query the reason with `why` (or `_fiat_why_<fn>` in C), or fall back to the engine API or `--query "encode ..."` for that statement.
 
 Each example below assembles three registered blocks (`entry`, `loop`, `done`) with a forward branch (`bz r0, done`), a backward branch (`jr loop`), and higher-level instructions (`prolog`, `add_imm`, `epilog`), then inspects the refusal reason for `push sp`.
 
@@ -392,12 +392,84 @@ const char *why = NULL;
 int n = _fiat_why_push_gpr(gpr_sp, buf, &why); // n == -1, why == "no form takes the operands"
 ```
 
+## Lean
+
+Build the `Fiat` library and static archive once with Lake, then compile your Lean modules and link with `leanc` (an encoder-only program needs only `isa_enc.lean` and the Lean 4 standard library):
+
+```sh
+(cd ports/lean && lake build Fiat Fiat:static libcompile_shim)
+LEAN_PATH=ports/lean/.lake/build/lib/lean:<gen_dir> \
+  lean -R <gen_dir> -o <gen_dir>/isa_model.olean -c <gen_dir>/isa_model.c <gen_dir>/isa_model.lean
+LEAN_PATH=ports/lean/.lake/build/lib/lean:<gen_dir> \
+  lean -R <gen_dir> -o <gen_dir>/isa_enc.olean -c <gen_dir>/isa_enc.c <gen_dir>/isa_enc.lean
+LEAN_PATH=ports/lean/.lake/build/lib/lean:<gen_dir> \
+  lean -R <gen_dir> -c app.c app.lean
+leanc -O1 -o app app.c <gen_dir>/isa_model.c <gen_dir>/isa_enc.c \
+  ports/lean/.lake/build/lib/libfiat_Fiat.a ports/lean/.lake/build/lib/libcompile_shim.a
+```
+
+[Complete example](../tests/host_api/example.lean).
+
+### Engine API and generated model
+
+Fallible engine entry points return `IO (Except Fiat.Error α)` (`Error.diagnostics` or `Error.fatal`).
+
+```lean
+import Fiat
+import isa_model
+
+-- 1. Normal engine API with an in-memory Reader.
+let apiSrc := s!"include \"tests/host_api/isa.fi\"\n{body}".toUTF8
+let memReader : Fiat.Reader := fun p => do
+  if p == "main.fi".toUTF8 then return some apiSrc
+  else Fiat.readFile p
+let apiBytes ← match ← Fiat.assemble "main.fi".toUTF8 #[] #[] (some memReader) with
+  | .ok bs   => pure bs
+  | .error e => throw (IO.userError (String.fromUTF8! e.report))
+
+-- 2. Generated model (--emit-code) with Fiat.appendSource.
+let loaded ← Generated.program none
+let (top', w1) ← match ← Fiat.appendSource loaded.world loaded.top "main.fi".toUTF8 body.toUTF8 with
+  | .ok r    => pure r
+  | .error e => throw (IO.userError (String.fromUTF8! e.report))
+let (lastover, w2) ← match ← Fiat.linkWorld w1 loaded.over with
+  | .ok r    => pure r
+  | .error e => throw (IO.userError (String.fromUTF8! e.report))
+let modelBytes ← match ← Fiat.runProgram w2 top' lastover with
+  | .ok bs   => pure bs
+  | .error e => throw (IO.userError (String.fromUTF8! e.report))
+```
+
+### Generated encoder, inductive registers, and builders
+
+`--emit-encoder` writes a standalone Lean 4 module (standard library only, compiling cleanly under `-DwarningAsError=true`) with an `inductive` register type per class (`Gpr`, with `fromName`, `fromValue`, `fromArg`, `name`, `value`), functions returning `Option ByteArray`, `byId`, `takesAt`, and `why id at_ args`:
+
+```lean
+import isa_enc
+
+-- Inside assembleTypedBlocks (lowering Inst constructors):
+--   | .addImm d tmp v =>
+--     match ldi_gpr_n tmp v, add_gpr_gpr d tmp with
+--     | some b1, some b2 => some (b1 ++ b2)
+--     | _, _             => none
+--   | .bz s t => bz_gpr_n atPos s (labels.getD t 0)
+--   | .jr t   => jr_n atPos (labels.getD t 0)
+
+let encBytes ← assembleTypedBlocks #[
+  ("entry", #[.prolog, .ldi .r0 10, .ldi .r1 0]),
+  ("loop",  #[.bz .r0 "done", .addImm .r1 .r2 3, .addImm .r0 .r2 (-1), .jr "loop"]),
+  ("done",  #[.mov .r0 .r1, .epilog])
+]
+
+let reason := why pushId 0 #["sp"] -- some "no form takes the operands"
+```
+
 ## Scaling to full ISAs and high-level libraries
 
 The same workflow applies to the built-in target libraries (`lib/x64.fi`, `lib/a64.fi`, `lib/rv64.fi`) and high-level libraries ([lib/types.fi](TYPES.md), [lib/flow.fi](FLOW.md), [lib/ssa.fi](SSA.md)).
 
-For full-ISA generated encoders, print or build the cached rule database with `make port-db ARCH=x64` (or `a64`, `rv64`), then run `ports/<lang>/fiat-<lang> --emit-encoder DB OUT`. When an instruction uses a non-linear form such as AArch64 `adrp` and the generated encoder returns `None`, `null`, `std::nullopt`, or `-1`, fall back to the engine API or `--query "encode ..."` for that statement.
+For full-ISA generated encoders, print or build the cached rule database with `make port-db ARCH=x64` (or `a64`, `rv64`), then run `ports/<lang>/fiat-<lang> --emit-encoder DB OUT`. When an instruction uses a non-linear form such as AArch64 `adrp` and the generated encoder returns `None`, `none`, `null`, `std::nullopt`, or `-1`, fall back to the engine API or `--query "encode ..."` for that statement.
 
 For pre-compiled high-level libraries, write a small `.fi` header that includes your target ISA plus `lib/types.fi` and `lib/flow.fi` (or your own rules and shapes), run `fiat-<lang> --emit-code`, and call `append_source` at run time with your generated `struct` layouts, typed register blocks, and instructions. Pass optimization overlays such as `lib/opt-x64.fi` via `--with` when generating the model or via the `overlays` parameter of `assemble` / `parse_program`.
 
-Run `make host-api-check` (also part of `make portcheck`) to compile and run all five examples and verify that all three modes match `build/fiat0` byte for byte.
+Run `make host-api-check` (also part of `make portcheck`) to compile and run all six examples and verify that all three modes match `build/fiat0` byte for byte.

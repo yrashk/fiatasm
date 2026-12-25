@@ -60,7 +60,7 @@ def select(paths, linux):
             targets.add('ssacheck')
         elif path.startswith('examples/'):
             targets.add('examples-check')
-        elif path.startswith(('ports/cpp/', 'ports/rust/', 'ports/ts/', 'ports/python/')):
+        elif path.startswith(('ports/cpp/', 'ports/rust/', 'ports/ts/', 'ports/python/', 'ports/lean/')):
             targets.add('portcheck')
             if path.startswith('ports/python/'):
                 targets.add('observe')

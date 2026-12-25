@@ -13,7 +13,7 @@ from port_db import database
 web = ['site/assets/verify.css', 'tools/site/sitegen/pages.py', 'tools/site/build', 'tools/site/guides.toml']
 assert playground_changed(None)
 assert not playground_changed([])
-assert not playground_changed([*web, 'docs/SSA.md', 'tests/repl.py', 'ports/python/fiat.py'])
+assert not playground_changed([*web, 'docs/SSA.md', 'tests/repl.py', 'ports/python/fiat.py', 'ports/lean/Main.lean'])
 for path in ('Makefile', '.github/workflows/ci.yml', 'tools/local_checks.py',
              'seed/fiat0.c', 'lib/gen/a64-ext.fi', 'src/repl-linux.fi', 'examples/bf/bf.fi',
              'include/fiat.h', 'ports/c/src/main.c', 'tools/fiat-qemu.sh', 'tools/fiat-wasm.js',
@@ -30,6 +30,7 @@ assert select(['AGENTS.md', 'docs/PORTS.md'], True) == ['check-quick']
 assert select(['tests/ssa/test.fi', 'spikes/ssa_fuzz.py', 'tools/mcheck.py'], True) == [
     'check-quick', 'means', 'ssacheck']
 assert select(['ports/rust/src/main.rs'], True) == ['check-quick', 'portcheck']
+assert select(['ports/lean/Main.lean'], True) == ['check-quick', 'portcheck']
 assert select(['ports/c/src/main.c', 'tests/repl.py'], True) == ['check']
 assert select(['lib/x64.fi'], True) == ['check']
 assert select(['unknown'], True) == ['check']

@@ -59,7 +59,7 @@ summary = 'Write a function with branches and loops, evaluate it in any host por
 slug = 'meaning-api'
 path = 'docs/MEANING_API.md'
 title = 'Building Meaning Programs'
-summary = 'Construct, inspect and compile functions in C, C++, Rust, Python and TypeScript.'
+summary = 'Construct, inspect and compile functions in C, C++, Rust, Python, TypeScript and Lean.'
 
 [[guide]]
 slug = 'meanings'
@@ -130,8 +130,8 @@ summary = 'Recorded design decisions, rationale, and failed approaches.'
 [[guide]]
 slug = 'ports'
 path = 'docs/PORTS.md'
-title = 'Engine Ports: Python, C, C++, Rust and TypeScript'
-summary = 'Five independent ports of the Fiat engine that check each other byte for byte: how to use them and how to build one.'
+title = 'Engine Ports: Python, C, C++, Rust, TypeScript and Lean'
+summary = 'Six independent ports of the Fiat engine that check each other byte for byte: how to use them and how to build one.'
 
 [[guide]]
 slug = 'model'
@@ -166,7 +166,7 @@ summary = 'Plain encoders in each language, with no engine at run time; they car
 [[guide]]
 slug = 'host-api'
 path = 'docs/HOST_API.md'
-title = 'Assembling from C, C++, Rust, Python and TypeScript'
+title = 'Assembling from C, C++, Rust, Python, TypeScript and Lean'
 summary = 'Use each port API, generated models (--emit-code + append_source), and generated encoders (--emit-encoder) to build typed blocks and higher-level instructions.'
 
 [[guide]]

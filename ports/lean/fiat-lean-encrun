@@ -1,0 +1,96 @@
+#!/bin/sh
+# Runner for encoders written by `fiat-lean --emit-encoder DB OUT` (docs/ENCODERS.md, tests/encoder_check.py):
+#   fiat-lean-encrun ENCODER.lean < REQUESTS
+# Each request line is `RULE-ID<TAB>@ADDR<TAB>ARG...` (the statement's address and a number in decimal,
+# a register by name); each answer line is the bytes as lowercase hex, `-` TAB the reason for none
+# (`why`; `\` as `\\`, bytes outside printable ASCII as `\xHH`), or `?` for a rule without a function.
+# Compiles ENCODER.lean standalone with `lean -DwarningAsError=true` (stdlib only, zero warnings),
+# then compiles a small stdin/stdout driver against it and links with `leanc`, cached in
+# `.lake/build/enc/KEY/encrun` (KEY a hash of ENCODER.lean and this script). Needs no lake build.
+export PATH="$HOME/.elan/bin:$PATH"
+d=$(cd "$(dirname "$0")" && pwd)
+[ $# -eq 1 ] || { echo "usage: fiat-lean-encrun ENCODER.lean < REQUESTS" >&2; exit 2; }
+gen=$1
+key=$(cat "$gen" "$0" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-16) || exit 70
+cache_root=${FIAT_LEAN_ENC_CACHE:-"$d/.lake/build/enc"}
+c="$cache_root/$key"
+exe="$c/encrun"
+if [ ! -x "$exe" ]; then
+  mkdir -p "$c" || exit 70
+  t=$(mktemp -d "$c/build.XXXXXX") || exit 70
+  cp "$gen" "$t/FiatEnc.lean" &&
+  cat <<'EOF' > "$t/Main.lean"
+import FiatEnc
+
+private def hexChar (n : Nat) : Char :=
+  if n < 10 then Char.ofNat ('0'.toNat + n)
+  else Char.ofNat ('a'.toNat + (n - 10))
+
+private def bytesToHex (bs : ByteArray) : String := Id.run do
+  let mut out := ""
+  for i in [:bs.size] do
+    let b := (bs.get! i).toNat
+    out := out.push (hexChar (b / 16))
+    out := out.push (hexChar (b % 16))
+  return out
+
+private def escapeReason (s : String) : String := Id.run do
+  let bs := s.toUTF8
+  let mut out := ""
+  for i in [:bs.size] do
+    let b := (bs.get! i).toNat
+    if b == 92 then
+      out := out ++ "\\\\"
+    else if b >= 32 && b <= 126 then
+      out := out.push (Char.ofNat b)
+    else
+      out := out ++ "\\x"
+      out := out.push (hexChar (b / 16))
+      out := out.push (hexChar (b % 16))
+  return out
+
+private def parseAt (s : String) : Int64 :=
+  if s.startsWith "@" then
+    match (s.drop 1).toString.toInt? with
+    | some n =>
+      if n >= -9223372036854775808 && n <= 9223372036854775807 then Int64.ofInt n else 0
+    | none => 0
+  else 0
+
+def main : IO Unit := do
+  let stdin ← IO.getStdin
+  let input ← stdin.readToEnd
+  let rawLines := (input.splitOn "\n").toArray
+  let nLines :=
+    if rawLines.size > 0 && rawLines[rawLines.size - 1]! == "" then rawLines.size - 1
+    else rawLines.size
+  let mut out := ""
+  for i in [:nLines] do
+    let line := rawLines[i]!
+    let line := if line.endsWith "\r" then (line.dropEnd 1).toString else line
+    let w := (line.splitOn "\t").toArray
+    let rid := w.getD 0 ""
+    let at_ := parseAt (w.getD 1 "")
+    let args := if w.size > 2 then w.extract 2 w.size else #[]
+    match byId rid at_ args with
+    | some bs =>
+      out := out ++ bytesToHex bs
+    | none =>
+      match why rid at_ args with
+      | some reason =>
+        out := out ++ "-\t" ++ escapeReason reason
+      | none =>
+        out := out ++ "?"
+    out := out.push '\n'
+  let stdout ← IO.getStdout
+  stdout.putStr out
+EOF
+  lean -DwarningAsError=true -R "$t" -o "$t/FiatEnc.olean" -c "$t/FiatEnc.c" "$t/FiatEnc.lean" >&2 &&
+  LEAN_PATH="$t" lean -DwarningAsError=true -R "$t" -c "$t/Main.c" "$t/Main.lean" >&2 &&
+  leanc -O0 -o "$t/encrun" "$t/FiatEnc.c" "$t/Main.c" >&2 &&
+  mv "$t/encrun" "$exe"
+  rc=$?
+  rm -rf "$t"
+  [ $rc -eq 0 ] || exit 70
+fi
+exec "$exe"

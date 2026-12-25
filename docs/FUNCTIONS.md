@@ -581,7 +581,7 @@ build/fiatm synth --target x64 examples/meaning/move.meaning --trace
 ```
 
 The first command prints `0x3070`. The C and C++ ports share the
-reference parser. Python, Rust and TypeScript interpret the same form
+reference parser. Python, Rust, TypeScript and Lean interpret the same form
 independently.
 
 ### Selecting a map
@@ -780,12 +780,12 @@ runs in the compiler. See [coverage and timings](../benchmarks/meaning/README.md
 
 ## Implementations and checks
 
-[Native builders](MEANING_API.md) in all five ports construct editable
+[Native builders](MEANING_API.md) in all six ports construct editable
 functions, compose helper calls and validate the resulting source in memory.
 They also support [direct compilation](MEANING_API.md#direct-machine-code)
 to machine bytes using the optional native backend.
 
-All five host commands accept `--eval-meaning FILE [ARG ...]`. For example,
+All six host commands accept `--eval-meaning FILE [ARG ...]`. For example,
 
 ```sh
 ports/python/fiat-py --eval-meaning examples/meaning/gcd.meaning 1071 462
@@ -793,16 +793,17 @@ ports/c/fiat-c --eval-meaning examples/meaning/gcd.meaning 1071 462
 ports/cpp/fiat-cpp --eval-meaning examples/meaning/gcd.meaning 1071 462
 ports/rust/fiat-rust --eval-meaning examples/meaning/gcd.meaning 1071 462
 ports/ts/fiat-ts --eval-meaning examples/meaning/gcd.meaning 1071 462
+ports/lean/fiat-lean --eval-meaning examples/meaning/gcd.meaning 1071 462
 ```
 
 They print an unsigned decimal scalar or hexadecimal map result and exit 1 on a rejected
 program, argument list or execution. C and C++ share the reference parser
-and interpreter. Rust, Python and TypeScript implement the contract
+and interpreter. Rust, Python, TypeScript and Lean implement the contract
 independently. Native emission lives in the C99 `fiatm` tool.
 
 - `make synthcheck` checks both synthesis interfaces and deterministic
   hex/raw agreement. `make portcheck` includes the common language suite
-  on the enabled ports. Pass the five paths above to
+  on the enabled ports. Pass the six paths above to
   `python3 tests/function_check.py` to require all ports explicitly.
 - `make functioncheck` on Linux checks regeneration of the selection tables and executes
   native bytes against Python and Clang. It needs Z3, Clang, ld.lld,

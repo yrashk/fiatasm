@@ -4,12 +4,12 @@ A generator turns a rule database (`docs/RULEDB.md`) into plain source in a host
 
     ports/<lang>/fiat-<lang> --emit-encoder DB OUT
 
-**Status:** all five ports: Python (the reference, `ports/python/fiat/encoder.py`), C (C99), C++ (C++20 header), Rust and TS. Each port's `fiat-<lang>-encrun` compiles or loads the generated file under its strictest warnings. See [Assembling from C, C++, Rust, Python and TypeScript](HOST_API.md) for complete examples using generated register types, block builders and higher-level instructions in all five languages.
+**Status:** all six ports: Python (the reference, `ports/python/fiat/encoder.py`), C (C99), C++ (C++20 header), Rust, TS and Lean 4. Each port's `fiat-<lang>-encrun` compiles or loads the generated file under its strictest warnings. See [Assembling from C, C++, Rust, Python, TypeScript and Lean](HOST_API.md) for complete examples using generated register types, block builders and higher-level instructions in all six languages.
 
 ## What is generated
 
 - **Classes.** Each register class of the database, its registers by name and value, in the database's order: a dict in Python, an enum (or constants) where the language has one.
-- **One function per rule** that has a form that is linear and not plain pc. Its parameters are the rule's operands in pattern order: a register (by name, or by value in the class), or a 64-bit number. A rule with a linear relative form (docs/RULEDB.md, "Relative operands") takes first the statement's address, a 64-bit number named `at`; an operand that would be named `at` is then `at_`. Its forms without a relative operand ignore `at`. It returns the bytes, or none when no form covers the operands; the caller then assembles with the engine. Its doc comment is the rule's pattern, identity and place.
+- **One function per rule** that has a form that is linear and not plain pc. Its parameters are the rule's operands in pattern order: a register (by name, or by value in the class), or a 64-bit number. A rule with a linear relative form (docs/RULEDB.md, "Relative operands") takes first the statement's address, a 64-bit number named `at` (`at_` in Lean 4, where `at` is a keyword); an operand that would be named `at` is then `at_`. Its forms without a relative operand ignore `at`. It returns the bytes, or none when no form covers the operands; the caller then assembles with the engine. Its doc comment is the rule's pattern, identity and place.
 - **`BY_ID`**: rule identity to function, for tools that find rules with `--query` or in the model, and the set of rules whose function takes `at` (`TAKES_AT` in Python; the other ports' entries by identity take the address always and drop it where unused).
 
 ### Generated API by language
@@ -21,6 +21,7 @@ A generator turns a rule database (`docs/RULEDB.md`) into plain source in a host
 | Rust | `pub enum <Cls>` (`#[repr(i64)]`) | `Option<Vec<u8>>` | `why(id, at, args)` | `BY_ID` |
 | C++20 | `fiat_encoder::regs::<cls>` (`enum class`) | `std::optional<bytes>` | `fiat_encoder::why(id, at, args)` | `by_id`, `find_rule(id)` |
 | C99 | `enum <cls>` (`<cls>_<reg>`) | byte count or `-1` into `out` (`_fiat_max_bytes`) | `_fiat_why_<fn>(..., out, &why)` | `_fiat_encode`, `_fiat_encode_why` |
+| Lean 4 | `inductive <Cls>` (`fromName`, `fromValue`, `fromArg`, `name`, `value`) | `Option ByteArray` | `why id at_ args` | `byId`, `takesAt` |
 
 **Names.** A function is named by the rule's head and one word per operand (its class, or `n` for a number), joined by `_`, every character outside `[A-Za-z0-9_]` written `_`, a leading digit or a keyword of the language prefixed or suffixed with `_`. A name seen before gets `_2`, `_3`, ... in rule order, the first suffix still free. Each function also disambiguates its parameter names after sanitizing them, in operand order. Names are per language: a keyword, a standard library name the language forbids redefining, or a name the generated code itself uses (`BY_ID`, `CLASSES`, `why` in Python, ...) gets `_`; register aliases get no function of their own. Generated code's own names begin with `_fiat_`.
 
@@ -51,7 +52,7 @@ An empty why counts as no reason, so the next form's reason is used. With no suc
 
 `tests/encoder_check.py PORT...` (in `make portcheck`, on `tests/ruledb/mini.fi`): each PORT generates its encoder and runs it with `PORT-encrun GENERATED` (requests `RULE-ID<TAB>@ADDR<TAB>ARG...` on stdin: the statement’s address in signed 64-bit decimal, then a register by name, a number in decimal; the address is passed to functions that take `at` and dropped for the others; answers lowercase hex, `-` TAB reason for none (the reason's bytes outside printable ASCII and `\` written as `\xHH` and `\\`), `?` for a rule without a function). Requests are samples of every linear form, per number operand its edges (every learned bit flipped, its `neg`), per number operand the constants of its rule's carried conditions and their neighbours (each number literal, and each run of literals and operators without parentheses folded, and ±1 of each; for a relative operand also as offsets from the address), and per form operands just outside it (a register it does not take, a number one bit too wide, one step of its lowest bit below its `neg`). A form with a relative operand is sampled at AT, AT2, AT3 and random word addresses, with its edges at four of them. An answer must be the bytes `fiat0` assembles for the statement alone after the library at the request's address (`org`); `-` is also right outside every form, and is the only right answer when `fiat0` refuses the statement. A reason must be `no form takes the operands`, an evaluation error, start with `condition fails: `, or be one of the rule's assert whys that `fiat0` itself reports (`assert failed: why`), and every port must give the same answer, reason included.
 
-`make encodercheck` runs it on `lib/{x64,a64,rv64}.fi` with databases from the C port: 5777, 4221 and 2222 answers per port, all right in all five ports.
+`make encodercheck` runs it on `lib/{x64,a64,rv64}.fi` with databases from the C port: 5777, 4221 and 2222 answers per port, all right in all six ports.
 
 ## Open
 
