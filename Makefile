@@ -217,12 +217,17 @@ NODE_MAJOR := $(shell node -p "process.versions.node.split('.')[0]" 2>/dev/null)
 ifeq ($(shell test "$(NODE_MAJOR)" -ge 22 2>/dev/null && echo y),y)
 PORTS += ports/ts/fiat-ts
 endif
+LAKE := $(shell command -v lake 2>/dev/null || { [ -x "$$HOME/.elan/bin/lake" ] && echo "$$HOME/.elan/bin/lake"; })
+ifneq ($(LAKE),)
+LEAN_PORT = ports/lean/fiat-lean
+PORTS += $(LEAN_PORT)
+endif
 # Rule databases and generated encoders on the cores' libraries (docs/RULEDB.md, docs/ENCODERS.md): slow, not in check.
 encodercheck: fiat0
 	@set -e; for t in x64 a64 rv64; do \
 	  db=$$(python3 tools/port_db.py $$t); \
 	  python3 tests/ruledb_check.py --lib lib/$$t.fi --db "$$db"; \
-	  python3 tests/encoder_check.py --lib lib/$$t.fi --db "$$db" ports/python/fiat-py ports/c/fiat-c ports/cpp/fiat-cpp ports/rust/fiat-rust ports/ts/fiat-ts; \
+	  python3 tests/encoder_check.py --lib lib/$$t.fi --db "$$db" ports/python/fiat-py ports/c/fiat-c ports/cpp/fiat-cpp ports/rust/fiat-rust ports/ts/fiat-ts $(LEAN_PORT); \
 	done
 # Optional in-process backend. The language interpreters remain standalone.
 MEANING_SRC = tools/fm/function.c tools/fm/compile.c tools/fm/records.c
@@ -243,7 +248,7 @@ meaning-dag-check: build/fiat build/fiatm build/libmeaning.so
 meaning-compile-check: build/fiatm build/libmeaning.so build/meaning.node
 	$(CC) -std=c99 -O2 -Wall -Wextra -Iports/c/include tests/meaning_api/lower.c -Lbuild -lmeaning -o build/meaning-lower
 	LD_LIBRARY_PATH=build:$$LD_LIBRARY_PATH build/meaning-lower
-	FP_COMPILE=1 python3 tests/meaning_api_check.py ports/c/fiat-c ports/cpp/fiat-cpp ports/python/fiat-py ports/rust/fiat-rust ports/ts/fiat-ts
+	FP_COMPILE=1 python3 tests/meaning_api_check.py ports/c/fiat-c ports/cpp/fiat-cpp ports/python/fiat-py ports/rust/fiat-rust ports/ts/fiat-ts $(LEAN_PORT)
 .PHONY: meaning-api-check host-api-check
 meaning-api-check: build/fiatm
 	python3 tests/meaning_api_check.py $(PORTS)
@@ -261,7 +266,7 @@ portcheck: fiat0 build/fiatm meaning-api-check host-api-check
 	  done; \
 	done
 	python3 tests/ruledb_check.py $(PORTS)
-	python3 tests/encoder_check.py ports/python/fiat-py ports/c/fiat-c ports/cpp/fiat-cpp ports/rust/fiat-rust ports/ts/fiat-ts
+	python3 tests/encoder_check.py ports/python/fiat-py ports/c/fiat-c ports/cpp/fiat-cpp ports/rust/fiat-rust ports/ts/fiat-ts $(LEAN_PORT)
 	python3 tests/run.py ports/python/fiat-py-backend
 	python3 tests/model_check.py $(PORTS)
 	python3 tests/codegen_check.py $(PORTS)

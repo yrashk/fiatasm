@@ -4,9 +4,9 @@ A generator turns a `.fi` program into host-language source that builds the
 engine's model directly: no lexing, no parsing, no `use` units built at load.
 Users import the module to instantiate shapes, look up rules by identity,
 append dynamic blocks and instructions with `append_source` (`fp_append_source`
-in C, `appendSource` in TypeScript), or feed the model to their own compiler,
-optimizer, verifier or simulator. See [Assembling from C, C++, Rust, Python and
-TypeScript](HOST_API.md) for runnable examples in all five languages. Issue `#142`.
+in C, `appendSource` in TypeScript and Lean), or feed the model to their own compiler,
+optimizer, verifier or simulator. See [Assembling from C, C++, Rust, Python,
+TypeScript and Lean](HOST_API.md) for runnable examples in all six languages. Issue `#142`.
 
 ## Python (reference)
 
@@ -29,10 +29,10 @@ declarations are carried, so the generated model dumps the same as the source.
 
 `src/fiat-a64.fi` gives a 1.5 MB module: import 0.7 s, build 0.06 s.
 
-## C, C++, Rust and TypeScript
+## C, C++, Rust, TypeScript and Lean
 
-The four compiled or typed ports emit data, not code trees, so large cores
-compile in under a second. All four tables replay the parser's order: symbols
+The five compiled or typed ports emit data, not code trees, so large cores
+compile quickly. All five tables replay the parser's order: symbols
 in id order, children before parents.
 
 | Port | `GEN` | Shape | Entry points | a64 `GEN` |
@@ -41,9 +41,10 @@ in id order, children before parents.
 | C++20 | `.cpp` | `pool[]`, `str[]` offsets, `code[]` int64 words; `fiat::built::Builder` | `fiat::generated::image`; `fiat::built::program` / `run` | 1.08 MB, 0.6 s uncached, 0.13 s cached |
 | Rust | `.rs` | `SYMS`, `GHOSTS`, `UNITS`, `FILES`, `STRS`, one `CODE: &[i64]` | `PROGRAM`, `program(read)`, `run(args, read)` | 1.12 MB, rustc -O1 + dump 0.7 s |
 | TypeScript | `.ts` | imports nothing; shared token constants, bodies in ~64 KB closures, `build(b)` (typed, no `any`; typechecks under strict `tsc`) | `program(gen, read)` / `run(gen, args, read)` in `src/built.ts` | 0.94 MB, import 0.2 s |
+| Lean 4 | `.lean` | pure-ASCII base64 varint blob decoded by `Fiat.Built.decodeProgram` into `syms`, `ghosts`, `units`, `files`, `strs`, and `code` | `Generated.programData`, `Generated.program read`, `Generated.run args read` (`Fiat.Built`) | base64 varint blob, cached by `fiat-lean-gen` |
 
-`PORT-gen` caches compiled runners under the port's ignored `build/` or
-`target/` directory; nothing prunes them.
+`PORT-gen` caches compiled runners under the port's ignored `build/`,
+`target/` or `.lake/build/` directory; nothing prunes them.
 
 TypeScript gains no speed from generated code: Node's type stripping costs
 about as much as the port's own lexer and parser. It is a model-delivery
@@ -58,7 +59,7 @@ Every port `PORT` (as in `make portcheck`) that generates code provides:
 - `PORT-gen GEN --dump-model OUT` – build the model from `GEN` and dump it;
 - `PORT-gen GEN OUT [ARG...]` – build and assemble, as `fiat0 IN.fi OUT ARG...`.
 
-`PORT-gen` may compile `GEN` first (C, C++, Rust); that is its business.
+`PORT-gen` may compile `GEN` first (C, C++, Rust, Lean); that is its business.
 
 ## Oracles
 

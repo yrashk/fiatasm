@@ -8,7 +8,7 @@ own or refer to nested blocks. An expression is a name, a 64-bit literal
 or one binary operation on two atoms. Bind longer expressions to locals.
 
 The helpers below compute `inc(x)` and return its result from `run(x)`.
-The [five complete examples](../tests/meaning_api) add a loop, inspect
+The [six complete examples](../tests/meaning_api) add a loop, inspect
 and change one assignment, and exercise buffer operations.
 
 ## Python
@@ -126,17 +126,44 @@ lifetimes, provide arrays with the required lifetime and initialize
 make read-only copies. To edit statements use a mutable backing array,
 as in the complete C example.
 
+## Lean
+
+Import `Fiat.Meaning` from `ports/lean`. [Complete example](../tests/meaning_api/example.lean).
+
+```lean
+import Fiat.Meaning
+
+open Fiat.Meaning
+
+def exampleMain : IO Unit := do
+  let inc := Meaning.new "inc" ["x"] (Block.new.ret (bin "x" "+" (1 : UInt64)))
+  let run := Meaning.new "run" ["x"] (Block.new.call "y" inc.name ["x"] |>.ret "y")
+  let p := Program.new.add inc |>.add run
+  match p.functions[1]!.body.statements[0]! with
+  | .call "y" "inc" #["x"] => pure ()
+  | _ => throw (IO.userError "unexpected statement")
+  if p.evaluate ["41"] != some "42" then
+    throw (IO.userError "unexpected result")
+  if let some text := p.source then
+    IO.print text
+```
+
+Builders are pure values that return a new `Block` or `Program`. String and
+`UInt64` values coerce to `Atom` and `Expr`. Pattern-match on `Stmt` to inspect
+or rewrite a subtree, and use `Meaning` structure literals for `bytes`
+parameters or a `bytes` result.
+
 ## Operations and validation
 
-| Operation | C suffix after `fp_m_` | C++ and Rust | Python | TypeScript |
-|---|---|---|---|---|
-| Binary expression | bin | bin | Expr | bin |
-| Assignment or return | assign, ret | assign, ret | assign, ret | assign, ret |
-| Branch | if | if_else | if_ | ifElse |
-| Loop | while | while_do | while_ | whileDo |
-| Earlier helper | call | call | call | call |
-| Cursor operations | load, store, advance | load, store, advance | load, store, advance | load, store, advance |
-| Two-buffer operation | map | map | map | map |
+| Operation | C suffix after `fp_m_` | C++ and Rust | Python | TypeScript | Lean |
+|---|---|---|---|---|---|
+| Binary expression | bin | bin | Expr | bin | bin |
+| Assignment or return | assign, ret | assign, ret | assign, ret | assign, ret | assign, ret |
+| Branch | if | if_else | if_ | ifElse | ifElse |
+| Loop | while | while_do | while_ | whileDo | whileDo |
+| Earlier helper | call | call | call | call | call |
+| Cursor operations | load, store, advance | load, store, advance | load, store, advance | load, store, advance | load, store, advance |
+| Two-buffer operation | map | map | map | map | map |
 
 The last function is the entry. A single function renders without a
 module wrapper. Multiple functions form a closed scalar module in
@@ -149,8 +176,8 @@ the optional disjoint promise.
 Rendering validates the generated source with the port's parser.
 Evaluation uses the existing interpreter in memory. Integers use
 decimal or hex argument spelling and buffers use `0x` followed by
-hex bytes. C returns zero on failure, Rust returns `None` and the
-other ports raise exceptions. C source length excludes the terminating
+hex bytes. C returns zero on failure, Rust and Lean return `None` / `none`,
+and the other ports raise exceptions. C source length excludes the terminating
 NUL. The largest map result requires 65,539 bytes including the NUL.
 
 The structured nodes belong to the builder. There is no shared
@@ -186,15 +213,16 @@ still work without either library.
 | Rust | `p.compile(Target::Rv64im, &mut out)` returns an optional slice. With rustc use `-Lbuild -Clink-arg=-lmeaning` |
 | Python | Import `Compiler` from `fiat.meaning`, initialize `cc = Compiler("build/libmeaning.so")` once, then call `p.compile("x64", cc)` |
 | TypeScript | Load the Node adapter once with `createRequire(import.meta.url)("./build/meaning.node")` relative to a root-level module. Pass the returned function to `p.compile("a64", emit)` |
+| Lean 4 | Call `p.compile Target.x64` (or `Target.a64`, `Target.rv64im`), returning `IO (Option ByteArray)`. `ports/lean/c/compile_shim.c` loads `build/libmeaning.so` via `dlopen` (override with `FIAT_MEANING_LIB`) |
 
 Target names are `x64`, `a64` and `rv64im`. C and C++ return the number
 of bytes written, zero for invalid input or insufficient space. C++ can
-also throw for invalid structure. Rust returns `None` on failure. Python
-and TypeScript return byte sequences or raise exceptions. Reserve at least
-`FP_SCALAR_BYTES` (32,800) for one function or `FP_MODULE_BYTES` (524,800)
-for a module. These conservative bounds let the encoder write without
-checking capacity for each instruction. Supply separate, non-overlapping
-storage for inputs, prepared programs and output.
+also throw for invalid structure. Rust and Lean return `None` / `none` on
+failure. Python and TypeScript return byte sequences or raise exceptions.
+Reserve at least `FP_SCALAR_BYTES` (32,800) for one function or
+`FP_MODULE_BYTES` (524,800) for a module. These conservative bounds let the
+encoder write without checking capacity for each instruction. Supply
+separate, non-overlapping storage for inputs, prepared programs and output.
 
 For repeated emission in C use `fp_prepare(p, &m)` once, then
 `fp_emit(&m, FP_X64, out, sizeof out)`. C++ exposes `p.prepare(m)` too.
@@ -217,7 +245,7 @@ auto n = b::Scalar<2>("mix", {"x"})
     .compile(FP_X64, out);
 ```
 
-C and C++ pass tree views directly. Rust, Python and TypeScript pass
+C and C++ pass tree views directly. Rust, Python, TypeScript and Lean pass
 versioned binary records to the same C backend. Records carry typed
 operands and nested statements. The decoder bounds record lengths and
 allocates space for large trees. The compiler validates names, scopes,
@@ -226,7 +254,7 @@ instructions. Structural limits match the IR. Source-specific limits such
 as the 1,024-byte line length apply only to text. Bindings cap the binary
 representation at 1 MiB. The records are private to the bindings.
 
-Run `make meaning-compile-check` on Linux with all five toolchains,
+Run `make meaning-compile-check` on Linux with all six toolchains,
 Node 24 and headers, Clang, LLD and QEMU user emulators. It compares
 the emitted bytes with the CLI, executes the results on three targets
 and includes an eight-byte XXH64 kernel constructed in Python.

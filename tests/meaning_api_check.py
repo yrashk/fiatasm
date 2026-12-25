@@ -44,6 +44,71 @@ def example(port, tmp):
                 exe,
             ]
         )
+    elif lang == "lean":
+        import shutil
+
+        elan_bin = str(Path.home() / ".elan" / "bin")
+        search_path = elan_bin + os.pathsep + os.environ.get("PATH", "")
+        lean = shutil.which("lean", path=search_path)
+        leanc = shutil.which("leanc", path=search_path)
+        if not lean or not leanc:
+            raise SystemExit("lean/leanc not found in PATH or ~/.elan/bin")
+        build_dir = tmp / "lean-build"
+        (build_dir / "Fiat").mkdir(parents=True, exist_ok=True)
+        lean_env = {**os.environ, "PATH": search_path, "LEAN_PATH": str(build_dir)}
+        lean_root = port.parent
+        sp.check_call(
+            [
+                lean,
+                "-R",
+                str(lean_root),
+                "-o",
+                build_dir / "Fiat" / "Function.olean",
+                "-c",
+                build_dir / "Fiat" / "Function.c",
+                lean_root / "Fiat" / "Function.lean",
+            ],
+            env=lean_env,
+        )
+        sp.check_call(
+            [
+                lean,
+                "-R",
+                str(lean_root),
+                "-o",
+                build_dir / "Fiat" / "Meaning.olean",
+                "-c",
+                build_dir / "Fiat" / "Meaning.c",
+                lean_root / "Fiat" / "Meaning.lean",
+            ],
+            env=lean_env,
+        )
+        sp.check_call(
+            [
+                lean,
+                "-R",
+                str(examples),
+                "-o",
+                build_dir / "example.olean",
+                "-c",
+                build_dir / "example.c",
+                examples / "example.lean",
+            ],
+            env=lean_env,
+        )
+        sp.check_call(
+            [
+                leanc,
+                "-O2",
+                build_dir / "Fiat" / "Function.c",
+                build_dir / "Fiat" / "Meaning.c",
+                build_dir / "example.c",
+                lean_root / "c" / "compile_shim.c",
+                "-o",
+                exe,
+            ],
+            env=lean_env,
+        )
     else:
         cc = shlex.split(
             os.environ.get("CXX", "c++") if lang == "cpp" else os.environ.get("CC", "cc")

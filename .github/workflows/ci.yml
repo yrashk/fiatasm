@@ -78,6 +78,26 @@ jobs:
           esac
           sudo apt-get install -y -qq --no-install-recommends "${packages[@]}"
           python3 -m pip install --break-system-packages -q unicorn z3-solver
+      - name: Cache Lean toolchain and build
+        if: matrix.suite == 'ports' || matrix.suite == 'synth'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.elan
+            ports/lean/.lake
+          key: lean-${{ hashFiles('ports/lean/lean-toolchain') }}-${{ hashFiles('ports/lean/lakefile.lean', 'ports/lean/Fiat.lean', 'ports/lean/Fiat/**', 'ports/lean/Main.lean', 'ports/lean/c/**') }}
+          restore-keys: |
+            lean-${{ hashFiles('ports/lean/lean-toolchain') }}-
+      - name: Install Lean 4 toolchain
+        if: matrix.suite == 'ports' || matrix.suite == 'synth'
+        run: |
+          tc=$(tr -d '\r\n' < ports/lean/lean-toolchain)
+          if [ ! -x "$HOME/.elan/bin/elan" ]; then
+            curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --no-modify-path --default-toolchain "$tc"
+          else
+            "$HOME/.elan/bin/elan" default "$tc"
+          fi
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
       - name: Use the tested RISC-V emulator for property checks
         if: matrix.suite == 'proofs' || startsWith(matrix.suite, 'properties-')
         run: |

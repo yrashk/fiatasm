@@ -4,12 +4,12 @@ Fiat's rule database is meant to be used from compilers, optimizers, verifiers a
 
 This guide has two parts: **using a port** and **building or changing a port**.
 
-- [Assembling from C, C++, Rust, Python and TypeScript](HOST_API.md) – complete examples for engine APIs, generated models with `append_source`, and generated encoders with typed block and instruction builders.
+- [Assembling from C, C++, Rust, Python, TypeScript and Lean](HOST_API.md) – complete examples for engine APIs, generated models with `append_source`, and generated encoders with typed block and instruction builders.
 - [Canonical model dump](MODEL.md) and location-free rule identity.
 - [Queries](QUERY.md) – rule chains, single-statement encoding, and lookups.
 - [Generated code from `.fi`](CODEGEN.md) – pre-parsed host models (`--emit-code`).
 - [Rule database](RULEDB.md) and [generated encoders](ENCODERS.md) (`--rule-db`, `--emit-encoder`).
-- [Construct and inspect meaning programs](MEANING_API.md) in all five host languages.
+- [Construct and inspect meaning programs](MEANING_API.md) in all six host languages.
 - [Whole-function meanings](FUNCTIONS.md) and the shared `--eval-meaning` command.
 
 ---
@@ -25,11 +25,12 @@ This guide has two parts: **using a port** and **building or changing a port**.
 | C++20 | `ports/cpp` | `fiat::assemble(path, args, overlays, read)` in `include/fiat/engine.hpp` (header-only) | throws `fiat::Diagnostics` / `fiat::Die` |
 | Rust | `ports/rust` | `fiat::assemble(path, args, overlays, read)` | `Error::{Diagnostics, Fatal}` |
 | TypeScript | `ports/ts` | `assemble(path, args, overlays, read)` in `src/engine.ts` (Node 22.18+, no build step) | throws `FiatErrors` / `FiatDie` |
+| Lean 4 | `ports/lean` | `Fiat.assemble path args overlays read` in `Fiat/Engine.lean` (Lake, Lean 4.37+) | `Except Error ByteArray` (`Error.diagnostics` / `Error.fatal`) |
 
 Each port depends only on its language's standard library.
 
 - Nothing is published to a package registry. Use the ports from the repository.
-- All five produce output byte-identical to `build/fiat0`. Choose by host language, then by speed (see Speed below).
+- All six produce output byte-identical to `build/fiat0`. Choose by host language, then by speed (see Speed below).
 
 ## Command line
 
@@ -53,7 +54,7 @@ import fiat
 image = fiat.assemble("prog.fi", args=[], overlays=["lib/opt-x64.fi"])
 ```
 
-The `read` argument, in every port, is the one function that `include`, `use`, `with` and `file()` read files through. Pass your own to serve virtual files, for example from memory, a database or an editor buffer. For full examples in C, C++, Rust, Python and TypeScript, see [Assembling from C, C++, Rust, Python and TypeScript](HOST_API.md).
+The `read` argument, in every port, is the one function that `include`, `use`, `with` and `file()` read files through. Pass your own to serve virtual files, for example from memory, a database or an editor buffer. For full examples in C, C++, Rust, Python, TypeScript and Lean, see [Assembling from C, C++, Rust, Python, TypeScript and Lean](HOST_API.md).
 
 ## Look at the model
 
@@ -64,6 +65,7 @@ The parsed model is plain host data. Use these entry points:
 - C++: `fiat::parse_program` / `append_source`; `Node` is a `std::variant`, the canonical dump is `fiat/dump.hpp`.
 - Rust: `parse_program` / `append_source` (returns `Result`) and `World::{nodes, rules, shapes, syms}`, arenas indexed by typed ids; `Error` implements `std::error::Error`.
 - TypeScript: `parseProgram` returns an unlinked `Program {world, top, over}`; `appendSource`, `linkProgram` and `runProgram` extend and finish it.
+- Lean 4: `Fiat.loadProgram` / `Fiat.parseProgram` / `Fiat.appendSource` / `Fiat.linkWorld` / `Fiat.runProgram` (`IO (Except Error ...)`); `World` holds arenas indexed by typed ids (`SymId`, `NodeId`, `RuleId`, `ShapeId`, `MeaningId`); the module map is in `Fiat.lean`.
 
 The model holds rules with patterns, arms and guards; shapes with lines, gaps, blocks and exclusions; meanings; `state` and `slice` declarations; ghosts; and `use` units.
 
@@ -96,7 +98,7 @@ The model is ordinary data, so walk it to drive your own tools:
 - read meanings;
 - emit an encoder table.
 
-The C, C++, Rust and TypeScript generators follow the same contract and write data tables in their own language (`docs/CODEGEN.md`, `#142`).
+The C, C++, Rust, TypeScript and Lean generators follow the same contract and write data tables in their own language (`docs/CODEGEN.md`, `#142`).
 
 ## Fast execution from Python and TypeScript
 
@@ -123,9 +125,12 @@ Wall time to build each self-hosted core, one run on the development container (
 | Rust | 0.28 s | 0.11 s | 0.90 s |
 | C++20 | 0.37 s | 0.13 s | 1.28 s |
 | TypeScript | 0.92 s | 0.46 s | 2.4 s |
+| Lean 4* | 2.26 s | 0.64 s | 7.11 s |
 | Python (CPython 3.13) | 3.3 s | 0.94 s | 9.3 s |
 | Python (PyPy 7.3, `PYTHON=pypy3 fiat-py`) | 2.6 s | 1.7 s | 4.2 s |
 | Python, `backend="build/fiat"` | 0.50 s | 0.17 s | 1.6 s |
+
+\* Lean 4 was measured on the development container on 2026-12-25 against `build/fiat0` in the same run (0.84 s / 0.33 s / 4.74 s), giving 2.69x / 1.97x / 1.50x `fiat0`.
 
 For the Python generator, `src/fiat-a64.fi` gives a 1.5 MB module that imports in 0.7 s and builds its model in 0.06 s.
 
@@ -148,13 +153,13 @@ A port climbs in order. A level is done when its gate passes, not when its code 
 | L4 codegen | `.fi` -> host source that builds the model | `tests/codegen_check.py`: generated model dumps the same, assembles the same bytes |
 | L5 meanings | `--meanings LIB`: bind a statement's meaning, simulate it from a state (undefined bits marked), export it to SMT-LIB2 (`docs/SIMULATE.md`) | `tests/means_check.py`: binding and runs equal `fiatm`, Z3 finds no other end state |
 
-All five ports are at L5, with L3 queries (`--query`) between them.
+All six ports are at L5, with L3 queries (`--query`) between them.
 
 ## The contract
 
 - **CLI.** `fiat-<lang>` as in Part 1, with `--dump-model` at L1. At L4 the port also provides `--emit-code` and a runner `fiat-<lang>-gen` (`docs/CODEGEN.md`).
 - **Two steps.**
-  - First, a faithful mirror of `seed/fiat0.c`. Use the same function names (`lex`, `load`, `parse`, `match`, `inst`, `fit`, `apply`, `exec`, `settle`, `load_unit`), so a reader can compare them side by side. Step two may rename and split freely, but each port keeps a map from these names to its modules in its top-level header (all five have done step two).
+  - First, a faithful mirror of `seed/fiat0.c`. Use the same function names (`lex`, `load`, `parse`, `match`, `inst`, `fit`, `apply`, `exec`, `settle`, `load_unit`), so a reader can compare them side by side. Step two may rename and split freely, but each port keeps a map from these names to its modules in its top-level header (all six have done step two).
   - Then, an idiomatic refactor in the language's own style.
   - The same gates keep both steps honest: bytes for execution, the model dump for structure. A deviation from `fiat0.c` in step one needs a comment.
 - **Load, link and run are separate.** Each port provides three steps:
@@ -164,7 +169,7 @@ All five ports are at L5, with L3 queries (`--query`) between them.
 
   The dump renders an already-built world. Generated code feeds the same link and run steps.
 - **64-bit.** Every value is a wrapped two's-complement 64-bit integer.
-  - Python masks, JavaScript uses `BigInt`, and C and Rust use wrapping arithmetic.
+  - Python masks, JavaScript uses `BigInt`, and C, Rust and Lean use wrapping arithmetic.
   - Division truncates toward zero, and `>>` is arithmetic.
   - The lexer wraps literals: `-9223372036854775808` is `-` applied to a wrapped literal.
 - **No order leaks.** Hash-map iteration order never reaches output, diagnostics or the dump (rule 5).
@@ -190,7 +195,7 @@ All five ports are at L5, with L3 queries (`--query`) between them.
 - The inner loop is `python3 tests/run.py ports/<lang>/fiat-<lang>` plus the model check.
 - **Speed is a gate too.** `make portperf` (`tools/port_perf.py`) times every port on the three cores against `tests/port_perf.json`, as a ratio to `fiat0` in the same run, and fails at more than 1.3x the baseline. Run it on an idle machine before committing a refactor. On a busy machine, save the pre-change binary and compare interleaved: `tools/port_perf.py --against OLD PORT`. Re-record (`--record`) only for a deliberate, explained change.
 - The gate is `make portcheck`. It runs every port whose toolchain is present, the Python backend wrapper, the model check and the codegen check. Run `make check` before pushing.
-- A change to shared behaviour lands in all five ports and `fiat0` at once, with a case.
+- A change to shared behaviour lands in all six ports and `fiat0` at once, with a case.
 - When several agents work on ports in parallel, first commit the reference, the fixture and the checker. Then brief each agent once (`docs/LESSONS.md`).
 
 ## Speed: allowed deviations

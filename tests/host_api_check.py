@@ -43,7 +43,7 @@ def run_port(port: Path, db: Path, tmp: Path) -> str:
     lang = port.parent.name
     work = tmp / lang
     work.mkdir()
-    ext = {"python": ".py", "ts": ".ts", "rust": ".rs", "cpp": ".cpp", "c": ".c"}[lang]
+    ext = {"python": ".py", "ts": ".ts", "rust": ".rs", "cpp": ".cpp", "c": ".c", "lean": ".lean"}[lang]
     enc_ext = ".hpp" if lang == "cpp" else ext
     model = work / f"isa_model{ext}"
     enc = work / f"isa_enc{enc_ext}"
@@ -98,17 +98,47 @@ def run_port(port: Path, db: Path, tmp: Path) -> str:
         ])
         return sp.check_output([str(exe), str(ISA)], text=True)
 
+    if lang == "lean":
+        elan_bin = str(Path.home() / ".elan" / "bin")
+        env = {**os.environ, "PATH": f"{elan_bin}:{os.environ.get('PATH', '')}"}
+        lean_dir = ROOT / "ports" / "lean"
+        lib = lean_dir / ".lake" / "build" / "lib" / "libfiat_Fiat.a"
+        shim = lean_dir / ".lake" / "build" / "lib" / "libcompile_shim.a"
+        olean_dir = lean_dir / ".lake" / "build" / "lib" / "lean"
+        sp.check_call(["lake", "build", "Fiat", "Fiat:static", "libcompile_shim"], cwd=lean_dir, env=env)
+        shutil.copyfile(HOST_API / "example.lean", work / "example.lean")
+        env_lean = {**env, "LEAN_PATH": f"{olean_dir}:{work}"}
+        for mod in ("isa_model", "isa_enc", "example"):
+            sp.check_call(
+                ["lean", "-R", str(work), "-o", str(work / f"{mod}.olean"),
+                 "-c", str(work / f"{mod}.c"), str(work / f"{mod}.lean")],
+                env=env_lean,
+            )
+        exe = work / "example"
+        sp.check_call(
+            ["leanc", "-O1", "-o", str(exe),
+             str(work / "example.c"), str(work / "isa_model.c"), str(work / "isa_enc.c"),
+             str(lib), str(shim)],
+            env=env,
+        )
+        return sp.check_output([str(exe), str(ISA)], text=True)
+
     raise SystemExit(f"unknown port language: {lang}")
 
 
 def main() -> None:
-    ports = [Path(p) for p in sys.argv[1:]] or [
+    elan_bin = str(Path.home() / ".elan" / "bin")
+    has_lean = shutil.which("lake", path=f"{elan_bin}:{os.environ.get('PATH', '')}") is not None
+    default_ports = [
         ROOT / "ports/python/fiat-py",
         ROOT / "ports/c/fiat-c",
         ROOT / "ports/cpp/fiat-cpp",
         ROOT / "ports/rust/fiat-rust",
         ROOT / "ports/ts/fiat-ts",
     ]
+    if has_lean:
+        default_ports.append(ROOT / "ports/lean/fiat-lean")
+    ports = [Path(p) for p in sys.argv[1:]] or default_ports
     with tempfile.TemporaryDirectory(prefix="fiat-host-api-") as d:
         tmp = Path(d)
         ref_out = tmp / "ref.bin"
