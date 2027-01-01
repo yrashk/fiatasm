@@ -4359,3 +4359,401 @@ EBPF_CORE_META = {('add', 'd:reg, s:reg'): {'cost': '@cost 1',
                                  '@given a0, b0, mem',
                                  '@when xor r0, -7',
                                  '@ensure result("xor_imm", 64)']}}
+
+
+def _wasm_bin32(expr):
+    return (
+        'b = zext(32, load(8, sp - 8))\n'
+        'a = zext(32, load(8, sp - 16))\n'
+        'sp = sp - 8\n'
+        f'store(8, sp - 8, {expr})'
+    )
+
+
+def _wasm_un32(expr):
+    return (
+        'a = zext(32, load(8, sp - 8))\n'
+        f'store(8, sp - 8, {expr})'
+    )
+
+
+def _wasm_bin64(expr):
+    return (
+        'b = load(8, sp - 8)\n'
+        'a = load(8, sp - 16)\n'
+        'sp = sp - 8\n'
+        f'store(8, sp - 8, {expr})'
+    )
+
+
+def _wasm_un64(expr):
+    return (
+        'a = load(8, sp - 8)\n'
+        f'store(8, sp - 8, {expr})'
+    )
+
+
+def _wasm_load(nb, res_expr):
+    return (
+        'ea = zext(32, load(8, sp - 8)) + zext(32, o)\n'
+        f'if ule(memsize, ea) | ult(memsize - ea, {nb})\n'
+        '    trap "out of bounds memory access"\n'
+        'end\n'
+        f'raw = load({nb}, membase + ea)\n'
+        f'store(8, sp - 8, {res_expr})'
+    )
+
+
+def _wasm_store(nb):
+    return (
+        'val = load(8, sp - 8)\n'
+        'ea = zext(32, load(8, sp - 16)) + zext(32, o)\n'
+        f'if ule(memsize, ea) | ult(memsize - ea, {nb})\n'
+        '    trap "out of bounds memory access"\n'
+        'end\n'
+        'sp = sp - 16\n'
+        f'store({nb}, membase + ea, val)'
+    )
+
+
+def _wasm_fminmax(w, fn, qnan):
+    mask = 'zext(32, a)' if w == 32 else 'a'
+    pop = (
+        f'b = {"zext(32, load(8, sp - 8))" if w == 32 else "load(8, sp - 8)"}\n'
+        f'a = {"zext(32, load(8, sp - 16))" if w == 32 else "load(8, sp - 16)"}\n'
+        'sp = sp - 8\n'
+    )
+    res = f'zext(32, {fn}({w}, a, b))' if w == 32 else f'{fn}({w}, a, b)'
+    return (
+        pop
+        + f'if fisnan({w}, a) | fisnan({w}, b)\n'
+        + f'    store(8, sp - 8, {qnan})\n'
+        + 'else\n'
+        + f'    store(8, sp - 8, {res})\n'
+        + 'end'
+    )
+
+
+def _wasm_trunc_sat(fw, iw, signed):
+    load_a = 'zext(32, load(8, sp - 8))' if fw == 32 else 'load(8, sp - 8)'
+    conv = f'f2i({fw}, a, {iw}, {signed}, 1)'
+    res = f'zext(32, {conv})' if iw == 32 else conv
+    return (
+        f'a = {load_a}\n'
+        f'if fisnan({fw}, a)\n'
+        '    store(8, sp - 8, 0)\n'
+        'else\n'
+        f'    store(8, sp - 8, {res})\n'
+        'end'
+    )
+
+
+def _wasm_trunc_trap(fw, iw, signed):
+    load_a = 'zext(32, load(8, sp - 8))' if fw == 32 else 'load(8, sp - 8)'
+    conv = f'f2i({fw}, a, {iw}, {signed}, 1)'
+    res = f'zext(32, {conv})' if iw == 32 else conv
+    return (
+        f'a = {load_a}\n'
+        f'if (fexc({conv}) & 16) != 0\n'
+        '    trap "invalid conversion to integer"\n'
+        'end\n'
+        f'store(8, sp - 8, {res})'
+    )
+
+
+WASM_MEANS = {
+    # Control, parametric, variable instructions
+    'unreachable': 'trap "unreachable"',
+    'nop': 'pc = pc.next',
+    'drop': 'sp = sp - 8',
+    'select': (
+        'c = zext(32, load(8, sp - 8))\n'
+        'v2 = load(8, sp - 16)\n'
+        'v1 = load(8, sp - 24)\n'
+        'sp = sp - 16\n'
+        'if c != 0\n'
+        '    store(8, sp - 8, v1)\n'
+        'else\n'
+        '    store(8, sp - 8, v2)\n'
+        'end'
+    ),
+    'local.get': (
+        'v = load(8, locbase + zext(32, n) * 8)\n'
+        'store(8, sp, v)\n'
+        'sp = sp + 8'
+    ),
+    'local.set': (
+        'sp = sp - 8\n'
+        'v = load(8, sp)\n'
+        'store(8, locbase + zext(32, n) * 8, v)'
+    ),
+    'local.tee': (
+        'v = load(8, sp - 8)\n'
+        'store(8, locbase + zext(32, n) * 8, v)'
+    ),
+    'global.get': (
+        'v = load(8, globbase + zext(32, n) * 8)\n'
+        'store(8, sp, v)\n'
+        'sp = sp + 8'
+    ),
+    'global.set': (
+        'sp = sp - 8\n'
+        'v = load(8, sp)\n'
+        'store(8, globbase + zext(32, n) * 8, v)'
+    ),
+
+    # Constants
+    'i32.const': 'store(8, sp, zext(32, n))\nsp = sp + 8',
+    'i64.const': 'store(8, sp, n)\nsp = sp + 8',
+    'f32.const': 'store(8, sp, zext(32, bits))\nsp = sp + 8',
+    'f64.const': 'store(8, sp, bits)\nsp = sp + 8',
+
+    # i32 numeric instructions
+    'i32.eqz': _wasm_un32('a == 0'),
+    'i32.eq': _wasm_bin32('a == b'),
+    'i32.ne': _wasm_bin32('a != b'),
+    'i32.lt_s': _wasm_bin32('sext(32, a) < sext(32, b)'),
+    'i32.lt_u': _wasm_bin32('ult(a, b)'),
+    'i32.gt_s': _wasm_bin32('sext(32, a) > sext(32, b)'),
+    'i32.gt_u': _wasm_bin32('ult(b, a)'),
+    'i32.le_s': _wasm_bin32('sext(32, a) <= sext(32, b)'),
+    'i32.le_u': _wasm_bin32('ule(a, b)'),
+    'i32.ge_s': _wasm_bin32('sext(32, a) >= sext(32, b)'),
+    'i32.ge_u': _wasm_bin32('ule(b, a)'),
+    'i32.clz': _wasm_un32('clz(a) - 32'),
+    'i32.ctz': _wasm_un32('ctz(a | (1 << 32))'),
+    'i32.popcnt': _wasm_un32('cpop(a)'),
+    'i32.add': _wasm_bin32('zext(32, a + b)'),
+    'i32.sub': _wasm_bin32('zext(32, a - b)'),
+    'i32.mul': _wasm_bin32('zext(32, a * b)'),
+    'i32.div_s': (
+        'b = zext(32, load(8, sp - 8))\n'
+        'a = zext(32, load(8, sp - 16))\n'
+        'if b == 0\n'
+        '    trap "integer divide by zero"\n'
+        'end\n'
+        'if (a == 0x80000000) & (b == 0xFFFFFFFF)\n'
+        '    trap "integer overflow"\n'
+        'end\n'
+        'sp = sp - 8\n'
+        'store(8, sp - 8, zext(32, sext(32, a) / sext(32, b)))'
+    ),
+    'i32.div_u': (
+        'b = zext(32, load(8, sp - 8))\n'
+        'a = zext(32, load(8, sp - 16))\n'
+        'if b == 0\n'
+        '    trap "integer divide by zero"\n'
+        'end\n'
+        'sp = sp - 8\n'
+        'store(8, sp - 8, zext(32, udiv(a, b)))'
+    ),
+    'i32.rem_s': (
+        'b = zext(32, load(8, sp - 8))\n'
+        'a = zext(32, load(8, sp - 16))\n'
+        'if b == 0\n'
+        '    trap "integer divide by zero"\n'
+        'end\n'
+        'sp = sp - 8\n'
+        'if (a == 0x80000000) & (b == 0xFFFFFFFF)\n'
+        '    store(8, sp - 8, 0)\n'
+        'else\n'
+        '    store(8, sp - 8, zext(32, sext(32, a) % sext(32, b)))\n'
+        'end'
+    ),
+    'i32.rem_u': (
+        'b = zext(32, load(8, sp - 8))\n'
+        'a = zext(32, load(8, sp - 16))\n'
+        'if b == 0\n'
+        '    trap "integer divide by zero"\n'
+        'end\n'
+        'sp = sp - 8\n'
+        'store(8, sp - 8, zext(32, urem(a, b)))'
+    ),
+    'i32.and': _wasm_bin32('a & b'),
+    'i32.or': _wasm_bin32('a | b'),
+    'i32.xor': _wasm_bin32('a ^ b'),
+    'i32.shl': _wasm_bin32('zext(32, a << (b & 31))'),
+    'i32.shr_s': _wasm_bin32('zext(32, sext(32, a) >> (b & 31))'),
+    'i32.shr_u': _wasm_bin32('zext(32, lshr(a, b & 31))'),
+    'i32.rotl': _wasm_bin32('zext(32, (a << (b & 31)) | lshr(a, (32 - (b & 31)) & 31))'),
+    'i32.rotr': _wasm_bin32('zext(32, lshr(a, b & 31) | (a << ((32 - (b & 31)) & 31)))'),
+    'i32.wrap_i64': _wasm_un64('zext(32, a)'),
+    'i32.extend8_s': _wasm_un32('zext(32, sext(8, a))'),
+    'i32.extend16_s': _wasm_un32('zext(32, sext(16, a))'),
+    'i32.reinterpret_f32': _wasm_un32('a'),
+    'i32.trunc_f32_s': _wasm_trunc_trap(32, 32, 1),
+    'i32.trunc_f32_u': _wasm_trunc_trap(32, 32, 0),
+    'i32.trunc_f64_s': _wasm_trunc_trap(64, 32, 1),
+    'i32.trunc_f64_u': _wasm_trunc_trap(64, 32, 0),
+    'i32.trunc_sat_f32_s': _wasm_trunc_sat(32, 32, 1),
+    'i32.trunc_sat_f32_u': _wasm_trunc_sat(32, 32, 0),
+    'i32.trunc_sat_f64_s': _wasm_trunc_sat(64, 32, 1),
+    'i32.trunc_sat_f64_u': _wasm_trunc_sat(64, 32, 0),
+
+    # i64 numeric instructions
+    'i64.eqz': _wasm_un64('a == 0'),
+    'i64.eq': _wasm_bin64('a == b'),
+    'i64.ne': _wasm_bin64('a != b'),
+    'i64.lt_s': _wasm_bin64('a < b'),
+    'i64.lt_u': _wasm_bin64('ult(a, b)'),
+    'i64.gt_s': _wasm_bin64('a > b'),
+    'i64.gt_u': _wasm_bin64('ult(b, a)'),
+    'i64.le_s': _wasm_bin64('a <= b'),
+    'i64.le_u': _wasm_bin64('ule(a, b)'),
+    'i64.ge_s': _wasm_bin64('a >= b'),
+    'i64.ge_u': _wasm_bin64('ule(b, a)'),
+    'i64.clz': _wasm_un64('clz(a)'),
+    'i64.ctz': _wasm_un64('ctz(a)'),
+    'i64.popcnt': _wasm_un64('cpop(a)'),
+    'i64.add': _wasm_bin64('a + b'),
+    'i64.sub': _wasm_bin64('a - b'),
+    'i64.mul': _wasm_bin64('a * b'),
+    'i64.div_s': (
+        'b = load(8, sp - 8)\n'
+        'a = load(8, sp - 16)\n'
+        'if b == 0\n'
+        '    trap "integer divide by zero"\n'
+        'end\n'
+        'if (a == 0x8000000000000000) & (b == 0xFFFFFFFFFFFFFFFF)\n'
+        '    trap "integer overflow"\n'
+        'end\n'
+        'sp = sp - 8\n'
+        'store(8, sp - 8, a / b)'
+    ),
+    'i64.div_u': (
+        'b = load(8, sp - 8)\n'
+        'a = load(8, sp - 16)\n'
+        'if b == 0\n'
+        '    trap "integer divide by zero"\n'
+        'end\n'
+        'sp = sp - 8\n'
+        'store(8, sp - 8, udiv(a, b))'
+    ),
+    'i64.rem_s': (
+        'b = load(8, sp - 8)\n'
+        'a = load(8, sp - 16)\n'
+        'if b == 0\n'
+        '    trap "integer divide by zero"\n'
+        'end\n'
+        'sp = sp - 8\n'
+        'if (a == 0x8000000000000000) & (b == 0xFFFFFFFFFFFFFFFF)\n'
+        '    store(8, sp - 8, 0)\n'
+        'else\n'
+        '    store(8, sp - 8, a % b)\n'
+        'end'
+    ),
+    'i64.rem_u': (
+        'b = load(8, sp - 8)\n'
+        'a = load(8, sp - 16)\n'
+        'if b == 0\n'
+        '    trap "integer divide by zero"\n'
+        'end\n'
+        'sp = sp - 8\n'
+        'store(8, sp - 8, urem(a, b))'
+    ),
+    'i64.and': _wasm_bin64('a & b'),
+    'i64.or': _wasm_bin64('a | b'),
+    'i64.xor': _wasm_bin64('a ^ b'),
+    'i64.shl': _wasm_bin64('a << (b & 63)'),
+    'i64.shr_s': _wasm_bin64('a >> (b & 63)'),
+    'i64.shr_u': _wasm_bin64('lshr(a, b & 63)'),
+    'i64.rotl': _wasm_bin64('(a << (b & 63)) | lshr(a, (64 - (b & 63)) & 63)'),
+    'i64.rotr': _wasm_bin64('lshr(a, b & 63) | (a << ((64 - (b & 63)) & 63))'),
+    'i64.extend_i32_s': _wasm_un32('sext(32, a)'),
+    'i64.extend_i32_u': _wasm_un32('a'),
+    'i64.extend8_s': _wasm_un64('sext(8, a)'),
+    'i64.extend16_s': _wasm_un64('sext(16, a)'),
+    'i64.extend32_s': _wasm_un64('sext(32, a)'),
+    'i64.reinterpret_f64': _wasm_un64('a'),
+    'i64.trunc_f32_s': _wasm_trunc_trap(32, 64, 1),
+    'i64.trunc_f32_u': _wasm_trunc_trap(32, 64, 0),
+    'i64.trunc_f64_s': _wasm_trunc_trap(64, 64, 1),
+    'i64.trunc_f64_u': _wasm_trunc_trap(64, 64, 0),
+    'i64.trunc_sat_f32_s': _wasm_trunc_sat(32, 64, 1),
+    'i64.trunc_sat_f32_u': _wasm_trunc_sat(32, 64, 0),
+    'i64.trunc_sat_f64_s': _wasm_trunc_sat(64, 64, 1),
+    'i64.trunc_sat_f64_u': _wasm_trunc_sat(64, 64, 0),
+
+    # f32 numeric instructions
+    'f32.eq': _wasm_bin32('feq(32, a, b)'),
+    'f32.ne': _wasm_bin32('feq(32, a, b) == 0'),
+    'f32.lt': _wasm_bin32('flt(32, a, b)'),
+    'f32.gt': _wasm_bin32('flt(32, b, a)'),
+    'f32.le': _wasm_bin32('fle(32, a, b)'),
+    'f32.ge': _wasm_bin32('fle(32, b, a)'),
+    'f32.abs': _wasm_un32('a & 0x7FFFFFFF'),
+    'f32.neg': _wasm_un32('a ^ 0x80000000'),
+    'f32.ceil': _wasm_un32('zext(32, frint(32, a, 3))'),
+    'f32.floor': _wasm_un32('zext(32, frint(32, a, 2))'),
+    'f32.trunc': _wasm_un32('zext(32, frint(32, a, 1))'),
+    'f32.nearest': _wasm_un32('zext(32, frint(32, a, 0))'),
+    'f32.sqrt': _wasm_un32('zext(32, fsqrt(32, a, 0))'),
+    'f32.add': _wasm_bin32('zext(32, fadd(32, a, b, 0))'),
+    'f32.sub': _wasm_bin32('zext(32, fsub(32, a, b, 0))'),
+    'f32.mul': _wasm_bin32('zext(32, fmul(32, a, b, 0))'),
+    'f32.div': _wasm_bin32('zext(32, fdiv(32, a, b, 0))'),
+    'f32.min': _wasm_fminmax(32, 'fmin', '0x7FC00000'),
+    'f32.max': _wasm_fminmax(32, 'fmax', '0x7FC00000'),
+    'f32.copysign': _wasm_bin32('(a & 0x7FFFFFFF) | (b & 0x80000000)'),
+    'f32.convert_i32_s': _wasm_un32('zext(32, i2f(32, sext(32, a), 32, 1, 0))'),
+    'f32.convert_i32_u': _wasm_un32('zext(32, i2f(32, a, 32, 0, 0))'),
+    'f32.convert_i64_s': _wasm_un64('zext(32, i2f(32, a, 64, 1, 0))'),
+    'f32.convert_i64_u': _wasm_un64('zext(32, i2f(32, a, 64, 0, 0))'),
+    'f32.demote_f64': _wasm_un64('zext(32, f2f(32, 64, a, 0))'),
+    'f32.reinterpret_i32': _wasm_un32('a'),
+
+    # f64 numeric instructions
+    'f64.eq': _wasm_bin64('feq(64, a, b)'),
+    'f64.ne': _wasm_bin64('feq(64, a, b) == 0'),
+    'f64.lt': _wasm_bin64('flt(64, a, b)'),
+    'f64.gt': _wasm_bin64('flt(64, b, a)'),
+    'f64.le': _wasm_bin64('fle(64, a, b)'),
+    'f64.ge': _wasm_bin64('fle(64, b, a)'),
+    'f64.abs': _wasm_un64('a & 0x7FFFFFFFFFFFFFFF'),
+    'f64.neg': _wasm_un64('a ^ 0x8000000000000000'),
+    'f64.ceil': _wasm_un64('frint(64, a, 3)'),
+    'f64.floor': _wasm_un64('frint(64, a, 2)'),
+    'f64.trunc': _wasm_un64('frint(64, a, 1)'),
+    'f64.nearest': _wasm_un64('frint(64, a, 0)'),
+    'f64.sqrt': _wasm_un64('fsqrt(64, a, 0)'),
+    'f64.add': _wasm_bin64('fadd(64, a, b, 0)'),
+    'f64.sub': _wasm_bin64('fsub(64, a, b, 0)'),
+    'f64.mul': _wasm_bin64('fmul(64, a, b, 0)'),
+    'f64.div': _wasm_bin64('fdiv(64, a, b, 0)'),
+    'f64.min': _wasm_fminmax(64, 'fmin', '0x7FF8000000000000'),
+    'f64.max': _wasm_fminmax(64, 'fmax', '0x7FF8000000000000'),
+    'f64.copysign': _wasm_bin64('(a & 0x7FFFFFFFFFFFFFFF) | (b & 0x8000000000000000)'),
+    'f64.convert_i32_s': _wasm_un32('i2f(64, sext(32, a), 32, 1, 0)'),
+    'f64.convert_i32_u': _wasm_un32('i2f(64, a, 32, 0, 0)'),
+    'f64.convert_i64_s': _wasm_un64('i2f(64, a, 64, 1, 0)'),
+    'f64.convert_i64_u': _wasm_un64('i2f(64, a, 64, 0, 0)'),
+    'f64.promote_f32': _wasm_un32('f2f(64, 32, a, 0)'),
+    'f64.reinterpret_i64': _wasm_un64('a'),
+
+    # Linear memory instructions
+    'memory.size': 'store(8, sp, lshr(memsize, 16))\nsp = sp + 8',
+    'i32.load': _wasm_load(4, 'zext(32, raw)'),
+    'i64.load': _wasm_load(8, 'raw'),
+    'f32.load': _wasm_load(4, 'zext(32, raw)'),
+    'f64.load': _wasm_load(8, 'raw'),
+    'i32.load8_s': _wasm_load(1, 'zext(32, sext(8, raw))'),
+    'i32.load8_u': _wasm_load(1, 'zext(8, raw)'),
+    'i32.load16_s': _wasm_load(2, 'zext(32, sext(16, raw))'),
+    'i32.load16_u': _wasm_load(2, 'zext(16, raw)'),
+    'i64.load8_s': _wasm_load(1, 'sext(8, raw)'),
+    'i64.load8_u': _wasm_load(1, 'zext(8, raw)'),
+    'i64.load16_s': _wasm_load(2, 'sext(16, raw)'),
+    'i64.load16_u': _wasm_load(2, 'zext(16, raw)'),
+    'i64.load32_s': _wasm_load(4, 'sext(32, raw)'),
+    'i64.load32_u': _wasm_load(4, 'zext(32, raw)'),
+    'i32.store': _wasm_store(4),
+    'i64.store': _wasm_store(8),
+    'f32.store': _wasm_store(4),
+    'f64.store': _wasm_store(8),
+    'i32.store8': _wasm_store(1),
+    'i32.store16': _wasm_store(2),
+    'i64.store8': _wasm_store(1),
+    'i64.store16': _wasm_store(2),
+    'i64.store32': _wasm_store(4),
+}
+

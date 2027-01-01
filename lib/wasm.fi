@@ -8,6 +8,17 @@
 ;   Because over-long LEB128 (up to 5 bytes for u32/i32) is valid WebAssembly,
 ;   ratcheting is always sound without needing `if`.
 
+; ---- Abstract machine state (SPEC §15 meanings) ----
+; Operand stack grows upward in 8-byte slots (top is load(8, sp - 8); i32/f32
+; values occupy the low 32 bits, zero-extended). Locals and globals live at
+; 8-byte-strided slots from locbase and globbase. Linear memory 0 spans
+; [membase, membase + memsize).
+state sp : 64
+state locbase : 64
+state globbase : 64
+state membase : 64
+state memsize : 64
+
 ; ---- Variable-length integers (LEB128) ----
 
 @says "unsigned 32-bit LEB128; ratchets to wider form as value grows"

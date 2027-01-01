@@ -1,0 +1,470 @@
+; wasm-mod.fi – WebAssembly 2.0 binary module file format (like lib/elf.fi and lib/macho.fi).
+;
+; Layer: binary format over `lib/wasm.fi`.
+;
+; Purpose:
+;   Provides structured, section-order-checked, auto-sized, auto-counted rules
+;   for emitting valid WebAssembly 2.0 `.wasm` modules without hand-computing
+;   section lengths, vector counts, or raw header bytes.
+;
+; Invariants (enforced by compile-time ghosts, SPEC §5.2):
+;   - `wasm_mod[0]` tracks the last emitted standard section ID (1..11) and
+;     enforces WebAssembly Core Spec 2.0 §5.5.2 strictly ascending order.
+;   - `wasm_cnt[id]` counts entries in section `id`; section headers read the
+;     final count via `last(wasm_cnt[id])` and size via `.end - .start`.
+;   - `wasm_loc_cnt[b]` counts local-declaration groups in code body `b`.
+;   - Indexed ghost memory is used for all `last(...)` reads so both `fiat0`
+;     and the self-hosted assembler converge identically.
+;
+; Usage:
+;   include "wasm-mod.fi"
+;   wasm.module
+;       wasm.types
+;           wasm.sig11 i32, i32
+;       wasm.types_end
+;       wasm.funcs
+;           wasm.func 0
+;       wasm.funcs_end
+;       wasm.exports
+;           wasm.export_func "f", 0
+;       wasm.exports_end
+;       wasm.codes
+;           wasm.body0
+;               local.get 0
+;               i32.const 1
+;               i32.add
+;           wasm.body_end
+;       wasm.codes_end
+;   wasm.endmodule
+
+include "wasm.fi"
+
+; ---- Standard section IDs (WebAssembly Core Spec 2.0, §5.5.2) ----
+
+let WASM_SEC_TYPE   = 1
+let WASM_SEC_IMPORT = 2
+let WASM_SEC_FUNC   = 3
+let WASM_SEC_TABLE  = 4
+let WASM_SEC_MEMORY = 5
+let WASM_SEC_GLOBAL = 6
+let WASM_SEC_EXPORT = 7
+let WASM_SEC_START  = 8
+let WASM_SEC_ELEM   = 9
+let WASM_SEC_CODE   = 10
+let WASM_SEC_DATA   = 11
+
+; ---- Import / Export descriptor kinds (WebAssembly Core Spec 2.0, §5.5.5 / §5.5.10) ----
+
+let WASM_KIND_FUNC   = 0x00
+let WASM_KIND_TABLE  = 0x01
+let WASM_KIND_MEM    = 0x02
+let WASM_KIND_GLOBAL = 0x03
+
+; ---- Module container ----
+
+@says "WebAssembly 2.0 module wrapper: emits magic/version and resets section-order state"
+@from "WebAssembly Core Spec 2.0, §5.5.16 Modules"
+rule
+    wasm.module
+    body...
+    wasm.endmodule
+=>
+    ghost wasm_mod[0] = 0
+    ghost wasm_mod[1] = 0
+    wasm
+    body...
+end
+
+; ---- Internal counted section wrapper ----
+
+@says "counted standard section: enforces strictly ascending section ID, auto-sizes and auto-counts"
+@from "WebAssembly Core Spec 2.0, §5.5.2 Sections"
+rule
+    wasm.sec_begin id
+    body...
+    wasm.sec_end
+=>
+    assert wasm_mod[0] < id, "WebAssembly sections must appear in strictly ascending ID order"
+    ghost wasm_mod[0] = id
+    ghost wasm_cnt[id] = 0
+    section id, .end - .start
+.start:
+    uleb last(wasm_cnt[id])
+    body...
+.end:
+end
+
+; ---- Section 1: Type section ----
+
+@says "Type section (ID 1): vector of function types"
+@from "WebAssembly Core Spec 2.0, §5.5.4 Type Section"
+rule
+    wasm.types
+    body...
+    wasm.types_end
+=>
+    wasm.sec_begin WASM_SEC_TYPE
+        body...
+    wasm.sec_end
+end
+
+@says "function type () -> ()"
+@from "WebAssembly Core Spec 2.0, §5.3.3 Function Types"
+rule wasm.sig00
+    emit 1, 0x60, 0, 0
+    ghost wasm_cnt[WASM_SEC_TYPE] = wasm_cnt[WASM_SEC_TYPE] + 1
+end
+
+@says "function type () -> (r)"
+@from "WebAssembly Core Spec 2.0, §5.3.3 Function Types"
+rule wasm.sig01 r
+    emit 1, 0x60, 0, 1, r
+    ghost wasm_cnt[WASM_SEC_TYPE] = wasm_cnt[WASM_SEC_TYPE] + 1
+end
+
+@says "function type (p0) -> ()"
+@from "WebAssembly Core Spec 2.0, §5.3.3 Function Types"
+rule wasm.sig10 p0
+    emit 1, 0x60, 1, p0, 0
+    ghost wasm_cnt[WASM_SEC_TYPE] = wasm_cnt[WASM_SEC_TYPE] + 1
+end
+
+@says "function type (p0) -> (r)"
+@from "WebAssembly Core Spec 2.0, §5.3.3 Function Types"
+rule wasm.sig11 p0, r
+    emit 1, 0x60, 1, p0, 1, r
+    ghost wasm_cnt[WASM_SEC_TYPE] = wasm_cnt[WASM_SEC_TYPE] + 1
+end
+
+@says "function type (p0, p1) -> ()"
+@from "WebAssembly Core Spec 2.0, §5.3.3 Function Types"
+rule wasm.sig20 p0, p1
+    emit 1, 0x60, 2, p0, p1, 0
+    ghost wasm_cnt[WASM_SEC_TYPE] = wasm_cnt[WASM_SEC_TYPE] + 1
+end
+
+@says "function type (p0, p1) -> (r)"
+@from "WebAssembly Core Spec 2.0, §5.3.3 Function Types"
+rule wasm.sig21 p0, p1, r
+    emit 1, 0x60, 2, p0, p1, 1, r
+    ghost wasm_cnt[WASM_SEC_TYPE] = wasm_cnt[WASM_SEC_TYPE] + 1
+end
+
+@says "function type (p0, p1, p2) -> (r)"
+@from "WebAssembly Core Spec 2.0, §5.3.3 Function Types"
+rule wasm.sig31 p0, p1, p2, r
+    emit 1, 0x60, 3, p0, p1, p2, 1, r
+    ghost wasm_cnt[WASM_SEC_TYPE] = wasm_cnt[WASM_SEC_TYPE] + 1
+end
+
+@says "function type (p0, p1, p2, p3) -> (r)"
+@from "WebAssembly Core Spec 2.0, §5.3.3 Function Types"
+rule wasm.sig41 p0, p1, p2, p3, r
+    emit 1, 0x60, 4, p0, p1, p2, p3, 1, r
+    ghost wasm_cnt[WASM_SEC_TYPE] = wasm_cnt[WASM_SEC_TYPE] + 1
+end
+
+; ---- Section 2: Import section ----
+
+@says "Import section (ID 2): vector of imports"
+@from "WebAssembly Core Spec 2.0, §5.5.5 Import Section"
+rule
+    wasm.imports
+    body...
+    wasm.imports_end
+=>
+    wasm.sec_begin WASM_SEC_IMPORT
+        body...
+    wasm.sec_end
+end
+
+@says "import a function by module name, field name, and type index"
+@from "WebAssembly Core Spec 2.0, §5.5.5 Import Section"
+rule wasm.import_func mod, field, ty_idx
+    name mod
+    name field
+    emit 1, WASM_KIND_FUNC
+    uleb ty_idx
+    ghost wasm_cnt[WASM_SEC_IMPORT] = wasm_cnt[WASM_SEC_IMPORT] + 1
+end
+
+@says "import a linear memory with minimum page count"
+@from "WebAssembly Core Spec 2.0, §5.5.5 Import Section"
+rule wasm.import_mem mod, field, min_pages
+    name mod
+    name field
+    emit 1, WASM_KIND_MEM, 0x00
+    uleb min_pages
+    ghost wasm_cnt[WASM_SEC_IMPORT] = wasm_cnt[WASM_SEC_IMPORT] + 1
+end
+
+; ---- Section 3: Function section ----
+
+@says "Function section (ID 3): vector of type indices for defined functions"
+@from "WebAssembly Core Spec 2.0, §5.5.6 Function Section"
+rule
+    wasm.funcs
+    body...
+    wasm.funcs_end
+=>
+    wasm.sec_begin WASM_SEC_FUNC
+        body...
+    wasm.sec_end
+end
+
+@says "declare a defined function referencing type index ty_idx"
+@from "WebAssembly Core Spec 2.0, §5.5.6 Function Section"
+rule wasm.func ty_idx
+    uleb ty_idx
+    ghost wasm_cnt[WASM_SEC_FUNC] = wasm_cnt[WASM_SEC_FUNC] + 1
+end
+
+; ---- Section 4: Table section ----
+
+@says "Table section (ID 4): vector of table types"
+@from "WebAssembly Core Spec 2.0, §5.5.7 Table Section"
+rule
+    wasm.tables
+    body...
+    wasm.tables_end
+=>
+    wasm.sec_begin WASM_SEC_TABLE
+        body...
+    wasm.sec_end
+end
+
+@says "funcref table with minimum element count"
+@from "WebAssembly Core Spec 2.0, §5.3.4 Limits & §5.3.6 Table Types"
+rule wasm.table_funcref min_elems
+    emit 1, funcref, 0x00
+    uleb min_elems
+    ghost wasm_cnt[WASM_SEC_TABLE] = wasm_cnt[WASM_SEC_TABLE] + 1
+end
+
+; ---- Section 5: Memory section ----
+
+@says "Memory section (ID 5): vector of linear memory limits"
+@from "WebAssembly Core Spec 2.0, §5.5.8 Memory Section"
+rule
+    wasm.memories
+    body...
+    wasm.memories_end
+=>
+    wasm.sec_begin WASM_SEC_MEMORY
+        body...
+    wasm.sec_end
+end
+
+@says "linear memory with minimum page count (64 KiB per page)"
+@from "WebAssembly Core Spec 2.0, §5.3.4 Limits & §5.3.5 Memory Types"
+rule wasm.memory min_pages
+    emit 1, 0x00
+    uleb min_pages
+    ghost wasm_cnt[WASM_SEC_MEMORY] = wasm_cnt[WASM_SEC_MEMORY] + 1
+end
+
+@says "linear memory with minimum and maximum page counts"
+@from "WebAssembly Core Spec 2.0, §5.3.4 Limits & §5.3.5 Memory Types"
+rule wasm.memory_bounded min_pages, max_pages
+    assert min_pages <= max_pages, "memory min_pages must be <= max_pages"
+    emit 1, 0x01
+    uleb min_pages
+    uleb max_pages
+    ghost wasm_cnt[WASM_SEC_MEMORY] = wasm_cnt[WASM_SEC_MEMORY] + 1
+end
+
+; ---- Section 6: Global section ----
+
+@says "Global section (ID 6): vector of global definitions"
+@from "WebAssembly Core Spec 2.0, §5.5.9 Global Section"
+rule
+    wasm.globals
+    body...
+    wasm.globals_end
+=>
+    wasm.sec_begin WASM_SEC_GLOBAL
+        body...
+    wasm.sec_end
+end
+
+@says "i32 global with mutability (0=const, 1=var) and constant initializer"
+@from "WebAssembly Core Spec 2.0, §5.5.9 Global Section"
+rule wasm.global_i32 mut, init_val
+    assert (mut == 0) | (mut == 1), "global mutability must be 0 or 1"
+    emit 1, i32, mut
+    i32.const init_val
+    finish
+    ghost wasm_cnt[WASM_SEC_GLOBAL] = wasm_cnt[WASM_SEC_GLOBAL] + 1
+end
+
+@says "i64 global with mutability (0=const, 1=var) and constant initializer"
+@from "WebAssembly Core Spec 2.0, §5.5.9 Global Section"
+rule wasm.global_i64 mut, init_val
+    assert (mut == 0) | (mut == 1), "global mutability must be 0 or 1"
+    emit 1, i64, mut
+    i64.const init_val
+    finish
+    ghost wasm_cnt[WASM_SEC_GLOBAL] = wasm_cnt[WASM_SEC_GLOBAL] + 1
+end
+
+; ---- Section 7: Export section ----
+
+@says "Export section (ID 7): vector of exports"
+@from "WebAssembly Core Spec 2.0, §5.5.10 Export Section"
+rule
+    wasm.exports
+    body...
+    wasm.exports_end
+=>
+    wasm.sec_begin WASM_SEC_EXPORT
+        body...
+    wasm.sec_end
+end
+
+@says "export a function by name and index"
+@from "WebAssembly Core Spec 2.0, §5.5.10 Export Section"
+rule wasm.export_func exp_name, idx
+    name exp_name
+    emit 1, WASM_KIND_FUNC
+    uleb idx
+    ghost wasm_cnt[WASM_SEC_EXPORT] = wasm_cnt[WASM_SEC_EXPORT] + 1
+end
+
+@says "export a linear memory by name and index"
+@from "WebAssembly Core Spec 2.0, §5.5.10 Export Section"
+rule wasm.export_mem exp_name, idx
+    name exp_name
+    emit 1, WASM_KIND_MEM
+    uleb idx
+    ghost wasm_cnt[WASM_SEC_EXPORT] = wasm_cnt[WASM_SEC_EXPORT] + 1
+end
+
+@says "export a global by name and index"
+@from "WebAssembly Core Spec 2.0, §5.5.10 Export Section"
+rule wasm.export_global exp_name, idx
+    name exp_name
+    emit 1, WASM_KIND_GLOBAL
+    uleb idx
+    ghost wasm_cnt[WASM_SEC_EXPORT] = wasm_cnt[WASM_SEC_EXPORT] + 1
+end
+
+@says "export a table by name and index"
+@from "WebAssembly Core Spec 2.0, §5.5.10 Export Section"
+rule wasm.export_table exp_name, idx
+    name exp_name
+    emit 1, WASM_KIND_TABLE
+    uleb idx
+    ghost wasm_cnt[WASM_SEC_EXPORT] = wasm_cnt[WASM_SEC_EXPORT] + 1
+end
+
+; ---- Section 8: Start section ----
+
+@says "Start section (ID 8): single start function index"
+@from "WebAssembly Core Spec 2.0, §5.5.11 Start Section"
+rule wasm.start func_idx
+    assert wasm_mod[0] < WASM_SEC_START, "WebAssembly sections must appear in strictly ascending ID order"
+    ghost wasm_mod[0] = WASM_SEC_START
+    section WASM_SEC_START, .end - .start
+.start:
+    uleb func_idx
+.end:
+end
+
+; ---- Section 10: Code section ----
+
+@says "Code section (ID 10): vector of function bodies"
+@from "WebAssembly Core Spec 2.0, §5.5.13 Code Section"
+rule
+    wasm.codes
+    body...
+    wasm.codes_end
+=>
+    wasm.sec_begin WASM_SEC_CODE
+        body...
+    wasm.sec_end
+end
+
+@says "function body with zero extra locals; auto-sizes and emits trailing end (0x0B)"
+@from "WebAssembly Core Spec 2.0, §5.5.13 Code Section"
+rule
+    wasm.body0
+    body...
+    wasm.body_end
+=>
+    uleb .end - .start
+.start:
+    emit 1, 0
+    body...
+    finish
+.end:
+    ghost wasm_cnt[WASM_SEC_CODE] = wasm_cnt[WASM_SEC_CODE] + 1
+end
+
+@says "function body with explicit locals block; auto-sizes and emits trailing end (0x0B)"
+@from "WebAssembly Core Spec 2.0, §5.5.13 Code Section"
+rule
+    wasm.body
+    body...
+    wasm.body_end
+=>
+    uleb .end - .start
+.start:
+    body...
+    finish
+.end:
+    ghost wasm_cnt[WASM_SEC_CODE] = wasm_cnt[WASM_SEC_CODE] + 1
+end
+
+@says "local-declaration vector inside wasm.body; auto-counts groups"
+@from "WebAssembly Core Spec 2.0, §5.5.13 Code Section (locals)"
+rule
+    wasm.locals
+    body...
+    wasm.locals_end
+=>
+    let .bid = wasm_mod[1]
+    ghost wasm_mod[1] = .bid + 1
+    ghost wasm_loc_cnt[.bid] = 0
+    uleb last(wasm_loc_cnt[.bid])
+    body...
+end
+
+@says "declare count locals of value type ty inside wasm.locals"
+@from "WebAssembly Core Spec 2.0, §5.5.13 Code Section (locals)"
+rule wasm.local count, ty
+    let .bid = wasm_mod[1] - 1
+    uleb count
+    emit 1, ty
+    ghost wasm_loc_cnt[.bid] = wasm_loc_cnt[.bid] + 1
+end
+
+; ---- Section 11: Data section ----
+
+@says "Data section (ID 11): vector of data segments"
+@from "WebAssembly Core Spec 2.0, §5.5.14 Data Section"
+rule
+    wasm.datas
+    body...
+    wasm.datas_end
+=>
+    wasm.sec_begin WASM_SEC_DATA
+        body...
+    wasm.sec_end
+end
+
+@says "active memory-0 data segment at constant i32 byte offset; auto-sizes payload"
+@from "WebAssembly Core Spec 2.0, §5.5.14 Data Section"
+rule
+    wasm.data_i32 offset
+    body...
+    wasm.data_end
+=>
+    emit 1, 0x00
+    i32.const offset
+    finish
+    uleb .end - .start
+.start:
+    body...
+.end:
+    ghost wasm_cnt[WASM_SEC_DATA] = wasm_cnt[WASM_SEC_DATA] + 1
+end
