@@ -51,6 +51,25 @@ The geometric mean of the five speedups was **1.08×**. Fiat took
 between runs. The host was busy and the raw files show large deviations.
 Do not multiply these results by ratios from other runs.
 
+### Wasm assembler with peepholes disabled and enabled
+
+The [three rotated rounds](selfhost-cc32ca0.json) on CPU 3 used
+`cc32ca0` with the peepholes off and on. The signed-byte rule added
+later produces the same `_start` bytes for this module. The optimized
+image shrank from 9,216 to 8,860 bytes. Every run produced the same
+32,472 bytes as the native assembler.
+
+| Execution CPU seconds | Round 1 | Round 2 | Round 3 | Median |
+|---|---:|---:|---:|---:|
+| Peepholes off | 106.36 | 144.44 | 101.77 | 106.36 |
+| Peepholes on | 91.91 | 101.29 | 92.86 | 92.86 |
+| Wasmtime | 52.08 | 60.12 | 60.52 | 60.12 |
+
+The peepholes reduced median CPU time by 12.7%. Fiat still took 1.54×
+Wasmtime's time. The sample is small and the host ran other checks.
+All three engines took substantially longer than in the earlier
+register-allocation experiment below.
+
 ### Reproducing the profile
 
 Use the dependencies below and GNU objdump. Select the `7186acf`
