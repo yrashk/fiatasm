@@ -1,7 +1,7 @@
 # Compiling WebAssembly with Fiat
 
 Version 1 of the [C API](../tools/fm/wasm.h) accepts binary WebAssembly.
-On Linux x86-64, build the shared library with
+On Linux x86-64, AArch64 or RV64GC, build the shared library with
 
 ```sh
 make build/libfiatwasm.so
@@ -67,8 +67,10 @@ input bytes and calls the same function after divide-by-zero and overflow.
 ## Sharing code across instances
 
 [The instance test](../tests/wasm_state.py) builds two instances from one
-module and runs the same code against both. JIT compilation targets x64.
-The linked runtime also runs on AArch64 and RV64.
+module and runs the same code against both. The JIT and default AOT functions select the host architecture at build
+time. Each native build embeds a matching libfiat assembler. The JIT
+flushes the instruction cache before returning executable code. The
+explicit AOT target functions can emit code for any of the three hosts.
 
 1. Pass the binary to `fw_module_new`. It validates and copies the bytes.
 2. Call `fw_instance_new` for each independent set of globals, data
@@ -223,6 +225,8 @@ python3 tests/wasm_clang.py --cross
 python3 tests/wasm_linked.py --cross
 python3 tests/wasm_workloads.py
 python3 tests/wasm_linked.py --cross --workloads
+python3 tests/wasm_linked.py --cross --jit
+python3 spikes/wasm_simd_fp_check.py --suite build/wasm-suite
 python3 tests/wasm_simd_cross.py build/wasm-suite --arch a64
 python3 tests/wasm_simd_cross.py build/wasm-suite --arch rv64
 ```
@@ -240,10 +244,13 @@ targets. Override the compiler commands with `WASM_CC_A64` and
 The workload commands use [five memory-dependent functions](../tests/wasm_workloads.c)
 compiled with Clang at `-O2`. A seeded argument reconstructs the inputs
 for string search, insertion sort, djb2, Adler-32 and a small interpreter.
-Each export runs on the same 10,000 seeds in Node, the x64 JIT and the
-three linked targets. Each instance handles the whole sequence of calls.
+Each export runs on the same 10,000 seeds in Node and on all three
+targets. The linked test compiles on x64 and embeds the images. The JIT
+test embeds the assembler and compiles each export on the target.
+Each instance handles the whole sequence of calls.
 
-The SIMD runner links a static executable with one copy of the runtime.
+The floating-point rule test compares 52 instructions against Node and
+the pinned direct-operation vectors. The SIMD script runner links a static executable with one copy of the runtime.
 It replays assertions in order and compares the individual NaN masks.
 Pass `--script simd_i16x8_arith` to isolate one script.
 

@@ -113,22 +113,23 @@ static void remember_index(fw_program *p, int64_t target) {
     }
 }
 
+#if defined(__aarch64__)
+static const char native_arch[] = "a64";
+#elif defined(__riscv) && __riscv_xlen == 64
+static const char native_arch[] = "rv64";
+#elif defined(__x86_64__)
+static const char native_arch[] = "x64";
+#else
+#error Unsupported Wasm target
+#endif
+
 static const char *attach(const fw_module *m, const uint8_t *field, size_t field_size,
                           int64_t target, fw_program **out) {
     if (!out) return "missing program output";
     *out = NULL;
     if (!m || (!field && field_size)) return "missing export";
     if (target < 0 && !m->has_start) return "no start function";
-#if defined(__aarch64__)
-    const char *arch = "a64";
-#elif defined(__riscv) && __riscv_xlen == 64
-    const char *arch = "rv64";
-#elif defined(__x86_64__)
-    const char *arch = "x64";
-#else
-#error Unsupported Wasm target
-#endif
-    Lower l = {.module = m, .arch = arch, .field = field, .field_size = field_size};
+    Lower l = {.module = m, .arch = native_arch, .field = field, .field_size = field_size};
     select_target(&l, target);
     const char *error = fw_lower(m->bytes, m->size, &l);
     if (!error) error = describe(&l, out);
@@ -168,6 +169,7 @@ static const char *publish(const Lower *l, fiat_bytes image, int execute, fw_pro
         fw_free(p);
         return "cannot set image permissions";
     }
+    if (execute) __builtin___clear_cache((char *)p->code, (char *)p->code + p->size);
     *out = p;
     return NULL;
 }
@@ -178,8 +180,8 @@ static const char *compile(const fw_module *m, const char *arch, const uint8_t *
     if (!out) return "missing program output";
     *out = NULL;
     if (!field && field_size) return "null export name";
-#if !defined(__x86_64__) || !defined(__linux__)
-    return "requires Linux x86-64";
+#if !defined(__linux__)
+    return "requires Linux";
 #endif
     if (!arch || (strcmp(arch, "x64") && strcmp(arch, "a64") && strcmp(arch, "rv64")))
         return "unsupported target";
@@ -208,12 +210,12 @@ static const char *compile(const fw_module *m, const char *arch, const uint8_t *
 
 const char *fw_compile(const uint8_t *bytes, size_t size, const uint8_t *field,
                        size_t field_size, fw_program **out) {
-    return compile(NULL, "x64", bytes, size, field, field_size, 1, 0, out);
+    return compile(NULL, native_arch, bytes, size, field, field_size, 1, 0, out);
 }
 
 const char *fw_aot(const uint8_t *bytes, size_t size, const uint8_t *field,
                    size_t field_size, fw_program **out) {
-    return compile(NULL, "x64", bytes, size, field, field_size, 0, 0, out);
+    return compile(NULL, native_arch, bytes, size, field, field_size, 0, 0, out);
 }
 
 const char *fw_aot_for(const char *target, const uint8_t *bytes, size_t size,
@@ -224,12 +226,12 @@ const char *fw_aot_for(const char *target, const uint8_t *bytes, size_t size,
 const char *fw_export(const fw_module *m, const uint8_t *field, size_t field_size,
                       fw_program **out) {
     if (!m) return "missing module";
-    return compile(m, "x64", m->bytes, m->size, field, field_size, 1, 0, out);
+    return compile(m, native_arch, m->bytes, m->size, field, field_size, 1, 0, out);
 }
 
 const char *fw_export_aot(const fw_module *m, const uint8_t *field, size_t field_size,
                           fw_program **out) {
-    return fw_export_aot_for(m, "x64", field, field_size, out);
+    return fw_export_aot_for(m, native_arch, field, field_size, out);
 }
 
 const char *fw_export_aot_for(const fw_module *m, const char *target,
@@ -242,12 +244,12 @@ const char *fw_start(const fw_module *m, int executable, fw_program **out) {
     if (!out) return "missing program output";
     *out = NULL;
     if (!m || !m->has_start) return "no start function";
-    return compile(m, "x64", m->bytes, m->size, NULL, 0, !!executable, -1, out);
+    return compile(m, native_arch, m->bytes, m->size, NULL, 0, !!executable, -1, out);
 }
 
 const char *fw_function(const fw_module *m, uint32_t index, int executable, fw_program **out) {
     if (!m) return "missing module";
-    return compile(m, "x64", m->bytes, m->size, NULL, 0, !!executable, (int64_t)index + 1, out);
+    return compile(m, native_arch, m->bytes, m->size, NULL, 0, !!executable, (int64_t)index + 1, out);
 }
 
 const char *fw_start_aot_for(const fw_module *m, const char *arch, fw_program **out) {

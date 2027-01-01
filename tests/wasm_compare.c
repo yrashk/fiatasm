@@ -1,4 +1,4 @@
-/* Run the same seeded inputs as Node against statically linked Wasm code. */
+/* Run the same seeded inputs as Node against linked or JIT-compiled Wasm code. */
 #include "../tools/fm/wasm.h"
 #include <stdio.h>
 #include <string.h>
@@ -29,10 +29,14 @@ int main(void) {
     for (size_t i = 0; i < sizeof tests / sizeof *tests; ++i) {
         const struct test *t = tests + i;
         fw_program *program;
+#ifdef FW_TEST_JIT
+        check(fw_export(m, (const uint8_t *)t->field, strlen(t->field), &program));
+#else
         check(fw_attach(m, (const uint8_t *)t->field, strlen(t->field), &program));
+#endif
         for (size_t j = 0; j < t->count; ++j, ++pos) {
             uint64_t arg = rows[pos][0], got = UINT64_MAX;
-            int status = fw_linked(instance, program, t->entry, &arg, 1, &got);
+            int status = fw_invoke_many(instance, program, t->entry, &arg, 1, &got, 1);
             if (status || got != rows[pos][1]) {
                 fprintf(stderr, "%s(%u) returned %llu (status %d), expected %u\n",
                         t->field, (unsigned)arg, (unsigned long long)got, status, rows[pos][1]);

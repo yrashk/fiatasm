@@ -1,6 +1,6 @@
 /* libfiat.c – Embeddable C library implementing include/fiat.h (SPEC §§8–9, M6).
  *
- * Wraps the position-independent Lira engine blob (`src/libfiat-{x64,a64}.fi`)
+ * Wraps the position-independent Lira engine blob (`src/libfiat-{x64,a64,rv64}.fi`)
  * behind the `include/fiat.h` C ABI:
  *   - Zero shared mutable globals (per-call thread-local `tls_fiat`).
  *   - All I/O, virtual overlays (`fiat_put`/`fiat_drop`), directories (`DEV_DIR`),

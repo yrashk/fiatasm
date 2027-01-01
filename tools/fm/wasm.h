@@ -1,4 +1,4 @@
-/* WebAssembly Core 2.0 binary reader and Linux x86-64 runtime. */
+/* WebAssembly Core 2.0 binary reader and Linux runtime. */
 #ifndef FIAT_WASM_H
 #define FIAT_WASM_H
 #define FW_ABI_VERSION 1
@@ -18,7 +18,7 @@ const char *fw_decode(const uint8_t *bytes, size_t size, size_t *offset);
 /* Also check Core 2.0 static types, control and module index spaces. */
 const char *fw_validate(const uint8_t *bytes, size_t size, size_t *offset);
 
-/* Experimental SysV x86-64 leaf API. Fiat rules are embedded.
+/* Native leaf API. Fiat rules are embedded.
  * The result owns its code and signature. Source bytes may be
  * released after compilation. Use fw_free after all concurrent calls end. */
 typedef struct fw_program fw_program;

@@ -86,6 +86,8 @@ else ifeq ($(HOST),Linux-aarch64)
 LIBFIAT_ARCH = a64
 REPL_SRC = src/fiat-repl-linux-a64.fi
 REPL_ASM = build/fiat-a64
+else ifeq ($(HOST),Linux-riscv64)
+LIBFIAT_ARCH = rv64
 endif
 ifneq ($(REPL_SRC),)
 $(REPL): $(REPL_SRC) src/*.fi lib/*.fi $(REPL_ASM)
@@ -445,13 +447,10 @@ air-gpu: build/fiat0 $(HOST_FIAT)
 	python3 spikes/air_check.py $(HOST_FIAT) --gpu
 elfcheck: build/fiat build/fiat-x64 build/fiat-a64
 	python3 spikes/elf_check.py
-build/libfiat-x64.bin: src/libfiat-x64.fi src/*.fi lib/*.fi build/fiat0
+LIBFIAT_TARGETS = x64 a64 rv64
+$(LIBFIAT_TARGETS:%=build/libfiat-%.bin): build/libfiat-%.bin: src/libfiat-%.fi src/*.fi lib/*.fi build/fiat0
 	$(F) $< $@
-build/libfiat-a64.bin: src/libfiat-a64.fi src/*.fi lib/*.fi build/fiat0
-	$(F) $< $@
-build/libfiat_blob_x64.h: build/libfiat-x64.bin
-	@{ echo 'static const unsigned char fiat_blob_bytes[] = {'; od -An -tx1 -v $< | awk '{for(i=1;i<=NF;i++) printf "0x%s,", $$i; print ""}'; echo '}; static const size_t fiat_blob_size = sizeof fiat_blob_bytes;'; } > $@
-build/libfiat_blob_a64.h: build/libfiat-a64.bin
+$(LIBFIAT_TARGETS:%=build/libfiat_blob_%.h): build/libfiat_blob_%.h: build/libfiat-%.bin
 	@{ echo 'static const unsigned char fiat_blob_bytes[] = {'; od -An -tx1 -v $< | awk '{for(i=1;i<=NF;i++) printf "0x%s,", $$i; print ""}'; echo '}; static const size_t fiat_blob_size = sizeof fiat_blob_bytes;'; } > $@
 FM_SRC = tools/fm/fiatm.c tools/fm/means.c tools/fm/vm.c tools/fm/sim.c tools/fm/serve.c tools/fm/mach.c tools/fm/ieee.c tools/fm/dis.c tools/fm/dis_main.c tools/fm/lift.c tools/fm/smt.c tools/fm/synth.c tools/fm/function.c
 build/fiatm: $(FM_SRC) $(MEANING_DEPS)
