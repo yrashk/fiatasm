@@ -306,7 +306,7 @@ blockdump: build/blockdump-x64 build/blockdump-a64
 embed: build/embed-x64.bin build/embed-a64.bin
 	gcc -O2 -w -o build/embed-x64 spikes/embed.c && build/embed-x64 build/embed-x64.bin
 	aarch64-linux-gnu-gcc -O2 -w -static -o build/embed-a64 spikes/embed.c && $(QA) build/embed-a64 build/embed-a64.bin
-build/libfiatwasm.so: tools/fm/wasm.c tools/fm/wasm.h tools/fm/wasm_ops.h
+build/libfiatwasm.so: tools/fm/wasm.c tools/fm/wasm.h tools/fm/wasm_ops.h tools/fm/wasm_check.h
 	@mkdir -p build
 	$(CC) -std=c99 -O2 -Wall -Wextra -fPIC -shared -o $@ $<
 .PHONY: wasm-binary-check

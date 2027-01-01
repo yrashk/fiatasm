@@ -48,6 +48,12 @@ def binary_fixture(path):
     versions so the format and static validation phases can be tested.
     """
     data = path.read_bytes()
+    # WABT emits identical bytes for select and select (result). Restore
+    # the explicit empty vector in the latter and update both lengths.
+    if path.name == 'select.2.wasm':
+        if data[18:] != bytes.fromhex('0a09010700010141011b0b'):
+            raise ValueError(f'{path}: unexpected select body')
+        return data, data[:18] + bytes.fromhex('0a0a010800010141011c000b')
     if path.name not in ('memory_init.4.wasm', 'memory_init.9.wasm'):
         return data, data
     # Both digest-pinned modules have type, function, export, then code.

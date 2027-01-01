@@ -15,11 +15,15 @@ enum immediate {
 static const struct opcode {
     const char *name;
     enum immediate imm;
+    const char *in, *out;
+    uint8_t alignment, lanes;
 } ops[768] = {
 #include "wasm_ops.h"
 };
 
+typedef struct Validator Validator;
 typedef struct {
+    Validator *v;
     const uint8_t *bytes;
     size_t pos, end;
     uint32_t functions, bodies, segments, data_count;
@@ -34,6 +38,8 @@ static void fail(Reader *r, const char *reason) {
     r->error = reason;
     longjmp(r->stop, 1);
 }
+
+#include "wasm_check.h"
 
 static const uint8_t *take(Reader *r, size_t n) {
     if (n > r->end - r->pos) fail(r, "unexpected end of section or function");
@@ -79,8 +85,9 @@ static void leave(Reader *r, size_t outer) {
     r->end = outer;
 }
 
-static void name(Reader *r) {
+static Types name(Reader *r) {
     size_t outer = enter(r);
+    Types result = {r->bytes + r->pos, r->end - r->pos};
     while (r->pos < r->end) {
         unsigned b = byte(r);
         if (b < 128) continue;
@@ -97,34 +104,57 @@ static void name(Reader *r) {
         }
     }
     leave(r, outer);
+    return result;
 }
 
-static void ref_type(Reader *r) {
+static uint8_t ref_type(Reader *r) {
     unsigned t = byte(r);
     if (t != 0x70 && t != 0x6f) fail(r, "malformed reference type");
+    return t;
 }
 
 static int is_value(unsigned t) {
     return (t >= 0x7b && t <= 0x7f) || t == 0x70 || t == 0x6f;
 }
 
-static void value_type(Reader *r) {
-    if (!is_value(byte(r))) fail(r, "malformed value type");
+static uint8_t value_type(Reader *r) {
+    uint8_t t = byte(r);
+    if (!is_value(t)) fail(r, "malformed value type");
+    return t;
 }
 
-static void types(Reader *r) {
-    for (uint32_t n = u32(r); n; --n) value_type(r);
+static Types types(Reader *r) {
+    uint32_t n = u32(r);
+    Types ts = {r->bytes + r->pos, n};
+    for (; n; --n) value_type(r);
+    return ts;
 }
 
-static void limits(Reader *r) {
+static void limits(Reader *r, int memory) {
     unsigned flags = (unsigned)leb(r, 1, 0);
-    u32(r);
-    if (flags) u32(r);
+    uint32_t min = u32(r);
+    uint32_t max = flags ? u32(r) : min;
+    if (!r->v) return;
+    if (min > max) fail(r, "size minimum must not be greater than maximum");
+    if (memory) {
+        if (max > 65536) fail(r, "memory size must be at most 65536 pages (4GiB)");
+        if (r->v->memory) fail(r, "multiple memories");
+        r->v->memory = 1;
+    }
 }
 
-static void global_type(Reader *r) {
-    value_type(r);
-    if (byte(r) > 1) fail(r, "malformed mutability");
+static void table(Reader *r) {
+    uint8_t t = ref_type(r);
+    limits(r, 0);
+    if (r->v) APPEND(r->v->tables, t);
+}
+
+static Global global_type(Reader *r) {
+    Global g;
+    g.type = value_type(r);
+    g.mut = byte(r);
+    if (g.mut > 1) fail(r, "malformed mutability");
+    return g;
 }
 
 static void zero(Reader *r) {
@@ -142,12 +172,20 @@ static void expression(Reader *r) {
         }
         const struct opcode *op = &ops[code];
         if (!op->name) fail(r, "illegal opcode");
+        uint32_t a = 0, b = 0;
+        unsigned lane = 0;
+        Types vector = {0};
+        Signature block = {0};
         switch (op->imm) {
         case W_BLOCK: {
-            unsigned b = *take(r, 1);
-            if (b != 0x40 && !is_value(b)) {
+            const uint8_t *t = take(r, 1);
+            if (is_value(*t)) {
+                block.out = (Types){t, 1};
+            } else if (*t != 0x40) {
                 r->pos--;
-                if (leb(r, 33, 1) > UINT32_MAX) fail(r, "malformed block type");
+                uint64_t index = leb(r, 33, 1);
+                if (index > UINT32_MAX) fail(r, "malformed block type");
+                if (r->v) block = type_at(r, (uint32_t)index);
             }
             if (depth == r->capacity) {
                 if (depth > SIZE_MAX / 2) fail(r, "control stack too large");
@@ -165,76 +203,146 @@ static void expression(Reader *r) {
             r->can_else[depth - 1] = 0;
             break;
         case W_END:
-            if (!depth) return;
+            if (!depth) {
+                if (r->v) close_frame(r, 0);
+                return;
+            }
             --depth;
             break;
         case W_NONE: break;
-        case W_INDEX: u32(r); break;
-        case W_PAIR: u32(r); u32(r); break;
-        case W_LABELS:
-            for (uint32_t n = u32(r); n; --n) u32(r);
-            u32(r);
+        case W_INDEX: a = u32(r); break;
+        case W_PAIR: a = u32(r); b = u32(r); break;
+        case W_LABELS: {
+            uint32_t n = u32(r);
+            if (r->v) pop(r, I32);
+            size_t arity = 0;
+            for (uint32_t i = 0; ; ++i) {
+                a = u32(r);
+                if (r->v) {
+                    Types target = label(r, a);
+                    if (i && target.n != arity) fail(r, "type mismatch");
+                    arity = target.n;
+                    size_t saved = r->v->values.n;
+                    consume(r, target);
+                    r->v->values.n = saved;
+                }
+                if (i == n) break;
+            }
             break;
-        case W_TYPES: types(r); break;
-        case W_REF: ref_type(r); break;
+        }
+        case W_TYPES: vector = types(r); break;
+        case W_REF: a = ref_type(r); break;
         case W_ZERO: zero(r); break;
         case W_ZEROS: zero(r); zero(r); break;
         case W_INIT: case W_DATA:
             if (!r->has_count) fail(r, "data count section required");
-            u32(r);
+            a = u32(r);
             if (op->imm == W_INIT) zero(r);
             break;
         case W_MEM: case W_MEM_LANE:
-            if (u32(r) >= 32) fail(r, "malformed memop flags");
-            u32(r);
-            if (op->imm == W_MEM_LANE) byte(r);
+            a = u32(r);
+            if (a >= 32) fail(r, "malformed memop flags");
+            b = u32(r);
+            if (op->imm == W_MEM_LANE) lane = byte(r);
             break;
-        case W_LANE: byte(r); break;
+        case W_LANE: lane = byte(r); break;
         case W_I32: leb(r, 32, 1); break;
         case W_I64: leb(r, 64, 1); break;
         case W_B4: take(r, 4); break;
         case W_B8: take(r, 8); break;
-        case W_B16: take(r, 16); break;
+        case W_B16: vector = (Types){take(r, 16), 16}; break;
         }
+        if (r->v) instruction(r, op, a, b, lane, vector, block);
     }
+}
+
+static void constant(Reader *r, uint8_t type) {
+    if (r->v) {
+        r->v->constant = 1;
+        open_frame(r, (Signature){.out = {&type, 1}}, 0, 0);
+    }
+    expression(r);
+    if (r->v) r->v->constant = 0;
 }
 
 static void element(Reader *r) {
     uint32_t mode = u32(r);
     if (mode > 7) fail(r, "malformed element segment");
+    uint32_t table_index = 0;
     if (!(mode & 1)) {
-        if (mode & 2) u32(r);
-        expression(r);
+        if (mode & 2) table_index = u32(r);
+        constant(r, I32);
     }
+    uint8_t type = FUNCREF;
     if (mode & 3) {
-        if (mode & 4) ref_type(r);
+        if (mode & 4) type = ref_type(r);
         else zero(r);
     }
+    if (r->v) {
+        if (!(mode & 1) && table_at(r, table_index) != type) fail(r, "type mismatch");
+        APPEND(r->v->elements, type);
+    }
     for (uint32_t n = u32(r); n; --n) {
-        if (mode & 4) expression(r);
-        else u32(r);
+        if (mode & 4) constant(r, type);
+        else {
+            uint32_t index = u32(r);
+            if (r->v) function_at(r, index)->declared = 1;
+        }
     }
 }
 
 static void data(Reader *r) {
     uint32_t mode = u32(r);
     if (mode > 2) fail(r, "malformed data segment");
-    if (mode == 2) u32(r);
-    if (mode != 1) expression(r);
+    uint32_t memory = mode == 2 ? u32(r) : 0;
+    if (mode != 1) {
+        if (r->v && (!r->v->memory || memory)) fail(r, "unknown memory");
+        constant(r, I32);
+    }
     take(r, u32(r));
 }
 
 static void function_body(Reader *r) {
     size_t outer = enter(r);
+    Validator *v = r->v;
+    if (v) {
+        if (v->next_body >= v->funcs.n) fail(r, "unexpected function body");
+        Signature sig = v->funcs.p[v->next_body++].sig;
+        v->params = sig.in;
+        v->locals.n = 0;
+        open_frame(r, (Signature){.out = sig.out}, 0, 0);
+    }
     uint32_t locals = 0;
     for (uint32_t n = u32(r); n; --n) {
         uint32_t count = u32(r);
         if (count > UINT32_MAX - locals) fail(r, "too many locals");
         locals += count;
-        value_type(r);
+        uint8_t t = value_type(r);
+        if (v) {
+            LocalGroup g = {(uint64_t)locals + v->params.n, t};
+            APPEND(v->locals, g);
+        }
     }
     expression(r);
     leave(r, outer);
+}
+
+static void function(Reader *r, int imported) {
+    uint32_t index = u32(r);
+    if (r->v) {
+        Function fn = {type_at(r, index), 0};
+        APPEND(r->v->funcs, fn);
+        if (imported) r->v->next_body++;
+    }
+}
+
+static void global(Reader *r, int imported) {
+    Global g = global_type(r);
+    if (!imported) constant(r, g.type);
+    if (r->v) {
+        APPEND(r->v->globals, g);
+        if (imported) r->v->imported_globals++;
+    }
 }
 
 static void section(Reader *r, unsigned id) {
@@ -246,7 +354,12 @@ static void section(Reader *r, unsigned id) {
     uint32_t n = u32(r);
     switch (id) {
     case 3: r->functions = n; break;
-    case 8: return; /* start function index */
+    case 8:
+        if (r->v) {
+            Signature sig = function_at(r, n)->sig;
+            if (sig.in.n || sig.out.n) fail(r, "start function");
+        }
+        return;
     case 10: r->bodies = n; break;
     case 11: r->segments = n; break;
     case 12:
@@ -256,31 +369,37 @@ static void section(Reader *r, unsigned id) {
     }
     for (; n; --n) {
         switch (id) {
-        case 1:
+        case 1: {
             if (leb(r, 7, 0) != 0x60) fail(r, "malformed function type");
-            types(r);
-            types(r);
+            Signature sig;
+            sig.in = types(r);
+            sig.out = types(r);
+            if (r->v) APPEND(r->v->types, sig);
             break;
+        }
         case 2:
             name(r);
             name(r);
             switch (byte(r)) {
-            case 0: u32(r); break;
-            case 1: ref_type(r); limits(r); break;
-            case 2: limits(r); break;
-            case 3: global_type(r); break;
+            case 0: function(r, 1); break;
+            case 1: table(r); break;
+            case 2: limits(r, 1); break;
+            case 3: global(r, 1); break;
             default: fail(r, "malformed import kind");
             }
             break;
-        case 3: u32(r); break;
-        case 4: ref_type(r); limits(r); break;
-        case 5: limits(r); break;
-        case 6: global_type(r); expression(r); break;
-        case 7:
-            name(r);
-            if (byte(r) > 3) fail(r, "malformed export kind");
-            u32(r);
+        case 3: function(r, 0); break;
+        case 4: table(r); break;
+        case 5: limits(r, 1); break;
+        case 6: global(r, 0); break;
+        case 7: {
+            Types field = name(r);
+            unsigned kind = byte(r);
+            if (kind > 3) fail(r, "malformed export kind");
+            uint32_t index = u32(r);
+            if (r->v) check_export(r, field, kind, index);
             break;
+        }
         case 9: element(r); break;
         case 10: function_body(r); break;
         case 11: data(r); break;
@@ -305,6 +424,7 @@ static void module(Reader *r) {
         }
         size_t outer = enter(r);
         section(r, id);
+        if (id == 7 && r->v) check_exports(r);
         leave(r, outer);
     }
     if (r->functions != r->bodies)
@@ -313,11 +433,22 @@ static void module(Reader *r) {
         fail(r, "data count and data section have inconsistent lengths");
 }
 
-const char *fw_decode(const uint8_t *bytes, size_t size, size_t *offset) {
-    Reader reader = {.bytes = bytes, .end = size};
+static const char *read_module(const uint8_t *bytes, size_t size, size_t *offset, Validator *v) {
+    Reader reader = {.bytes = bytes, .end = size, .v = v};
     if (!bytes) return "null input";
     module(&reader);
     free(reader.can_else);
     if (offset) *offset = reader.pos;
     return reader.error;
+}
+
+const char *fw_decode(const uint8_t *bytes, size_t size, size_t *offset) {
+    return read_module(bytes, size, offset, NULL);
+}
+
+const char *fw_validate(const uint8_t *bytes, size_t size, size_t *offset) {
+    Validator v = {0};
+    const char *result = read_module(bytes, size, offset, &v);
+    release(&v);
+    return result;
 }
