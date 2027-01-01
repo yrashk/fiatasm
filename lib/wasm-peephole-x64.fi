@@ -241,3 +241,17 @@ rule
     wc.imm32 7, a, v
     wc.flag_branch je, jne, n
 end
+
+; A successful byte load proves that the memory has at least one full
+; 64 KiB page. No instruction between these loads can change the memory.
+; The zero-extended byte times a hardware scale cannot wrap at 32 bits.
+@from "WebAssembly Core 2.0 §4.2.8 Memory Instances, Intel SDM vol 2B MOV 8B /r"
+@says "the maximum exclusive end is offset + 255 * scale + 8"
+rule
+    wc.load1 d:reg, source
+    wc.i32.shl_imm d, shift
+    wc.load8 d, offset
+=> if ((shift & 31) <= 3) & (offset + (255 << (shift & 31)) + 8 <= 65536)
+    wc.load1 d, source
+    x.sib_rm 0x48, 0x8b, d, s3, d, 1 << (shift & 31), offset
+end

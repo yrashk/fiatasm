@@ -46,13 +46,28 @@ end
 
 @from "Intel SDM vol 2B, MOVZX r32,r/m8 (0F B6 /r), REX.XB for r15 and r13"
 @says "use the pinned unsigned index directly after checking the exclusive end"
+rule wc.pinned_byte d:reg, o
+    wc.check ctx, o, 1
+    emit 1, 0x43 | ((d >> 3) << 2), 0x0f, 0xb6
+    x.sib_mod d, s3, ctx, 1, o
+end
+
 rule
     wc.get d:reg, slot, i32
     wc.load1 d, o
 => if (w_blk_id[0] == 0) & (slot == wc_slot) & fits(32, o)
-    wc.check ctx, o, 1
-    emit 1, 0x43 | ((d >> 3) << 2), 0x0f, 0xb6
-    x.sib_mod d, s3, ctx, 1, o
+    wc.pinned_byte d, o
+end
+
+@says "a checked byte from the pinned address also proves a first page exists"
+rule
+    wc.get d:reg, slot, i32
+    wc.load1 d, o
+    wc.i32.shl_imm d, shift
+    wc.load8 d, offset
+=> if (w_blk_id[0] == 0) & (slot == wc_slot) & fits(32, o) & ((shift & 31) <= 3) & (offset + (255 << (shift & 31)) + 8 <= 65536)
+    wc.pinned_byte d, o
+    x.sib_rm 0x48, 0x8b, d, s3, d, 1 << (shift & 31), offset
 end
 
 @from "Intel SDM vol 2B, MOV r32,r/m32 (8B /r)"

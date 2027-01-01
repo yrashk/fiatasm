@@ -14,11 +14,24 @@ rule advance n
     end
 end
 
+@says "an unsigned byte scaled by eight addresses the last eight bytes of a page at offset 63488"
+rule byte_table offset
+    local.get 0
+    i32.load8_u 0, 0
+    i32.const 35
+    i32.shl
+    i64.load 3, offset
+    i32.wrap_i64
+end
+
 wasm.module
     wasm.types
         wasm.sig11 i32, i32
     wasm.types_end
     wasm.funcs
+        wasm.func 0
+        wasm.func 0
+        wasm.func 0
         wasm.func 0
         wasm.func 0
         wasm.func 0
@@ -32,6 +45,9 @@ wasm.module
     wasm.exports
         wasm.export_func "pinned", 0
         wasm.export_func "fallback", 2
+        wasm.export_func "edge", 3
+        wasm.export_func "past", 4
+        wasm.export_func "pinned_edge", 5
     wasm.exports_end
     wasm.codes
         wasm.body0
@@ -53,5 +69,23 @@ wasm.module
             local.set 0
             local.get 0
         wasm.body_end
+        wasm.body0
+            byte_table 63488
+        wasm.body_end
+        wasm.body0
+            byte_table 63489
+        wasm.body_end
+        wasm.body0
+            advance 16
+            byte_table 63488
+        wasm.body_end
     wasm.codes_end
+    wasm.datas
+        wasm.data_i32 1
+            emit 1, 255
+        wasm.data_end
+        wasm.data_i32 65528
+            emit 1, 42
+        wasm.data_end
+    wasm.datas_end
 wasm.endmodule
