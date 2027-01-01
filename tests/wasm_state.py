@@ -4,6 +4,7 @@ import argparse
 from contextlib import ExitStack
 import ctypes as c
 import json
+import platform
 from pathlib import Path
 import subprocess
 import tempfile
@@ -180,6 +181,28 @@ def registers(lib):
             module.check(guest, 'write', [address], mask if valid else None, 0 if valid else 14)
             module.check(guest, 'wide', [address], None, 14)
         print('registers: comparisons, wrapping, unaligned memory, traps and fallback passed')
+
+
+def cached_operands(lib):
+    with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+        path = Path(tmp) / 'cache.wasm'
+        subprocess.run(['build/fiat0', 'tests/wasm_cache.fi', path], check=True)
+        module = Module(lib, stack, path.read_bytes())
+        module.link(['deep', 'table', 'zero', 'remainder'])
+        guest = module.instance()
+        mask = (1 << 32) - 1
+        targets = [42, 13, 42, 13, 13, 42]
+        for x in [*range(128), 65520, 65521, 65522, 1 << 31, mask-3, mask-2, mask-1, mask]:
+            module.check(guest, 'deep', [x], ((2*x + 62) << 3) & mask)
+            module.check(guest, 'table', [x], targets[x] if x < len(targets) else 99)
+            module.check(guest, 'zero', [x], None, 12)
+            rem = ((x % 26 + x % 65521) ^ (x % (mask-2))) + x % 32768
+            module.check(guest, 'remainder', [x], rem & mask)
+        # The old linear chain has six comparisons and no indirect jump.
+        code, _ = image(lib, module.programs['table'])
+        if platform.machine() == "x86_64":
+            assert b'\xff\xe0' in code, "expected indexed dispatch through rax"
+        print('register cache: spills, local snapshots, table bounds and remainders passed')
 
 
 def calls(lib):
@@ -373,6 +396,7 @@ if __name__ == '__main__':
     lib = state_api()
     smoke(lib)
     registers(lib)
+    cached_operands(lib)
     calls(lib)
     vectors(lib)
     if args.suite:
