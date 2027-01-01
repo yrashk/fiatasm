@@ -56,6 +56,13 @@ against `8208a9a` on CPU 3. In each round the pinned build finished
 faster. Baseline/current CPU ratios were 1.07×, 2.26× and 1.17×. The
 large variation makes a ratio of independent medians misleading here.
 
+The [first-page load comparison](selfhost-6733c21.json) used the same
+baseline and three rotated rounds. Median guest CPU seconds were
+76.48 for `8208a9a`, 55.48 for `6733c21` and 45.50 for Wasmtime.
+All nine runs produced the same binary. The three paired speedups
+were 1.85×, 1.38× and 1.47×. Both experiments include the host device
+and exclude compilation and instantiation.
+
 ### Direct branches and forwarding
 
 The [45-sample Clang comparison](clang-x64-branches.json) on CPU 2
@@ -66,6 +73,25 @@ the geometric mean of median paired speedups was 1.04×, while the
 geometric mean of ratios of medians was 0.99×. This run does not
 establish a throughput win. Fiat used 1.46× Wasmtime's time using ratios
 of medians.
+
+The [90-sample repeat](clang-x64-3279d16.json) used the same CPU and
+baseline against `3279d16`. Every batch entry had the same size as in
+the 45-sample run. The following values are median thread CPU ns/call.
+
+| Export | `8208a9a` | `3279d16` | Wasmtime |
+|---|---:|---:|---:|
+| string_search | 772.38 | 765.23 | 541.78 |
+| sort | 1,733.79 | 1,601.15 | 1,020.56 |
+| djb2 | 1,293.40 | 1,252.03 | 774.59 |
+| adler32 | 1,269.82 | 1,199.73 | 844.43 |
+| interpreter | 3,340.54 | 3,183.94 | 2,608.00 |
+
+The geometric mean of speedups was 1.05× using ratios of medians and
+1.06× using median paired ratios. Fiat took 1.44× Wasmtime's time
+using ratios of medians. The new medians improved for all five. The
+two runs together suggest a modest effect with substantial noise.
+The six short scalar functions in the raw files remained slower than
+Wasmtime and three regressed relative to Fiat's baseline in the repeat.
 
 ## Profile-guided rule experiments
 
