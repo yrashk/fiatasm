@@ -25,7 +25,8 @@ struct fw_program {
     const fw_module *module;
     void *code;
     size_t size, slots, nargs;
-    uint8_t executable, result, params[];
+    size_t nresults;
+    uint8_t executable, params[];
 };
 
 void fw_free(fw_program *p) {
@@ -43,12 +44,13 @@ const uint8_t *fw_image(const fw_program *p, size_t *size, size_t *slots) {
 
 static const char *publish(const Lower *l, fiat_bytes image, int execute, fw_program **out) {
     if (image.size <= 0 || !image.data) return "empty native image";
-    fw_program *p = calloc(1, sizeof *p + l->nargs);
+    fw_program *p = calloc(1, sizeof *p + l->nargs + l->nresults);
     if (!p) return "out of memory";
     p->module = l->module;
     p->executable = execute;
     p->nargs = l->nargs;
-    p->result = l->result;
+    p->nresults = l->nresults;
+    if (l->nresults) memcpy(p->params + l->nargs, l->results, l->nresults);
     if (l->nargs) memcpy(p->params, l->params, l->nargs);
     p->slots = l->locals + l->peak;
     if (!p->slots) p->slots = 1;
@@ -183,8 +185,9 @@ const char *fw_instance_new(const fw_module *m, fw_instance **out) {
 }
 
 static int invoke(fw_instance *instance, const fw_program *p, fw_entry linked,
-                  const uint64_t *args, size_t nargs, uint64_t *result) {
-    if (!p || (linked ? p->executable : !p->executable) || (p->result && !result) || (!args && nargs) ||
+                  const uint64_t *args, size_t nargs, uint64_t *result, size_t capacity) {
+    if (!p || (linked ? p->executable : !p->executable) ||
+        p->nresults > capacity || (p->nresults && !result) || (!args && nargs) ||
         nargs != p->nargs || p->module != (instance ? instance->module : NULL))
         return -1;
     uint64_t *slots = calloc(p->slots, sizeof *slots);
@@ -204,20 +207,31 @@ static int invoke(fw_instance *instance, const fw_program *p, fw_entry linked,
         memcpy(&entry, &p->code, sizeof entry);
         status = entry(slots);
     }
-    if (!status && p->result) *result = (p->result == 0x7f || p->result == 0x7d) ? (uint32_t)slots[0] : slots[0];
+    if (!status) {
+        for (size_t i = 0; i < p->nresults; ++i) {
+            uint8_t type = p->params[p->nargs + i];
+            result[i] = (type == 0x7f || type == 0x7d) ? (uint32_t)slots[i] : slots[i];
+        }
+    }
     free(slots);
     return status;
+}
+
+int fw_invoke_many(fw_instance *instance, const fw_program *p, fw_entry linked,
+                   const uint64_t *args, size_t nargs, uint64_t *results, size_t capacity) {
+    if (linked && !instance) return -1;
+    return invoke(instance, p, linked, args, nargs, results, capacity);
 }
 
 int fw_linked(fw_instance *instance, const fw_program *p, fw_entry linked,
               const uint64_t *args, size_t nargs, uint64_t *result) {
     if (!instance || !linked) return -1;
-    return invoke(instance, p, linked, args, nargs, result);
+    return invoke(instance, p, linked, args, nargs, result, 1);
 }
 
 int fw_invoke(fw_instance *instance, const fw_program *p, const uint64_t *args,
               size_t nargs, uint64_t *result) {
-    return invoke(instance, p, NULL, args, nargs, result);
+    return invoke(instance, p, NULL, args, nargs, result, 1);
 }
 
 int fw_call(const fw_program *p, const uint64_t *args, size_t nargs, uint64_t *result) {

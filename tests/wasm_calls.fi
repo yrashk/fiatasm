@@ -2,18 +2,28 @@
 ; A call must preserve operands below its arguments, return traps through
 ; every caller and release the call budget on return to the host.
 include "../lib/wasm-mod.fi"
+@from "WebAssembly Core Spec 2.0, §5.3.3 Function Types"
+@says "The same signature describes the pair export and its parameterized if"
+rule pair_type
+    emit 1, 0x60, 1, i32, 2, i64, i32
+    ghost wasm_cnt[WASM_SEC_TYPE] = wasm_cnt[WASM_SEC_TYPE] + 1
+end
+
 wasm.module
     wasm.types
         wasm.sig11 i32, i32
+        pair_type
     wasm.types_end
     wasm.funcs
         wasm.func 0
         wasm.func 0
         wasm.func 0
+        wasm.func 1
     wasm.funcs_end
     wasm.exports
         wasm.export_func "outer", 0
         wasm.export_func "recur", 2
+        wasm.export_func "pair", 3
     wasm.exports_end
     wasm.codes
         wasm.body0
@@ -38,6 +48,19 @@ wasm.module
                 i32.add
             w.else
                 i32.const 0
+            finish
+        wasm.body_end
+        wasm.body0
+            i32.const 10
+            local.get 0
+            w.if 1
+                ; Branch carries the top two slots, discarding the input.
+                i64.const -2
+                i32.const 33
+                br 0
+            w.else
+                i64.extend_i32_u
+                i32.const -1
             finish
         wasm.body_end
     wasm.codes_end

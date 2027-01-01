@@ -56,6 +56,11 @@ const char *fw_export(const fw_module *, const uint8_t *field, size_t field_size
 typedef int (*fw_entry)(uint64_t *slots, uint64_t *state);
 const char *fw_export_aot(const fw_module *, const uint8_t *field, size_t field_size,
                           fw_program **out);
+/* Pass NULL for a JIT entry or the matching trusted linked symbol for AOT.
+ * Capacity is in 64-bit slots. Insufficient space fails before execution.
+ * On success, results appear in signature order. */
+int fw_invoke_many(fw_instance *, const fw_program *, fw_entry, const uint64_t *,
+                   size_t nargs, uint64_t *results, size_t capacity);
 int fw_linked(fw_instance *, const fw_program *, fw_entry,
               const uint64_t *, size_t, uint64_t *);
 /* Same statuses as fw_call, plus 14 for out-of-bounds memory access

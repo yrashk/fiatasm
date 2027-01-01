@@ -17,6 +17,7 @@ rule wl.entry slots, ty, stateful
     ghost w_blk_kind[0] = 0
     ghost w_blk_sp[0] = 0
     ghost w_blk_res[0] = ty
+    ghost w_arity[0] = ty != void
     push s0
     push s1
     ghost w_stateful[0] = stateful
@@ -41,9 +42,13 @@ rule wl.exit
     assert w_blk_depth[0] == 1, "unclosed Wasm control block"
 .ret:
     ghost w_blk_end[0] = .ret
-    if w_blk_res[0] != void
+    if w_arity[0] == 1
         ld r0, [s0 + -8]
         st [s1 + 0], r0
+    end
+    if w_arity[0] > 1
+        mov r1, s1
+        wl.move_results w_arity[0]
     end
     set r6, 0
     jmp .done

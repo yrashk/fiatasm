@@ -28,12 +28,18 @@ static const char *slot_type(Reader *r, uint8_t t) {
     return NULL;
 }
 
+static void emit_types(Reader *r, Types types) {
+    for (size_t i = 0; i < types.n; ++i)
+        emit_line(r, "wl.push_ty %s\n", slot_type(r, types.p[i]));
+}
+
 static void emit_entry(Reader *r, uint32_t extra) {
     Lower *l = r->lower;
     Validator *v = r->v;
     Types result = frame(r, 0)->sig.out;
-    if (result.n > 1) fail(r, "unsupported multiple results");
-    const char *ty = result.n ? slot_type(r, result.p[0]) : "void";
+    if (result.n > 65536) fail(r, "too many results");
+    for (size_t i = 0; i < result.n; ++i) slot_type(r, result.p[i]);
+    const char *ty = result.n == 1 ? slot_type(r, result.p[0]) : "void";
     if (v->params.n > 65536 || extra > 65536 - v->params.n)
         fail(r, "function exceeds 65536 local slots");
     size_t locals = v->params.n + extra;
@@ -42,7 +48,8 @@ static void emit_entry(Reader *r, uint32_t extra) {
     if (l->nested) {
         emit_line(r, "wl.fn_begin %u, %zu, %u, %s\n", l->target, v->params.n, extra, ty);
     } else {
-        l->result = result.n ? result.p[0] : 0;
+        l->results = result.p;
+        l->nresults = result.n;
         l->nargs = v->params.n;
         l->params = v->params.p;
         l->locals = locals;
@@ -53,6 +60,7 @@ static void emit_entry(Reader *r, uint32_t extra) {
                 emit_line(r, "wl.global %zu, %s\n", i, slot_type(r, v->globals.p[i].type));
         }
     }
+    if (result.n > 1) emit_line(r, "wl.shape 0, %zu\n", result.n);
     for (size_t i = 0; i < locals; ++i)
         emit_line(r, "wl.local %zu, %s\n", i, slot_type(r, local_at(r, (uint32_t)i)));
     l->active = 1;
@@ -76,11 +84,14 @@ static void emit_instruction(Reader *r, const struct opcode *op, uint64_t value,
     if (r->v->values.n > l->body_peak) l->body_peak = r->v->values.n;
     if (!l->nested) l->peak = l->body_peak;
     if (op->imm == W_BLOCK) {
-        if (block.in.n || block.out.n > 1) fail(r, "unsupported block signature");
-        const char *ty = block.out.n ? slot_type(r, block.out.p[0]) : "void";
+        const char *ty = block.out.n == 1 ? slot_type(r, block.out.p[0]) : "void";
         emit_line(r, "%s %s\n", name, ty);
+        if (block.in.n || block.out.n > 1)
+            emit_line(r, "wl.shape %zu, %zu\n", block.in.n, block.out.n);
     } else if (op->imm == W_ELSE || op->imm == W_END) {
         emit_line(r, "%s\n", name);
+        if (op->imm == W_ELSE) emit_types(r, block.in);
+        else if (block.out.n > 1) emit_types(r, block.out);
     } else if (!strcmp(name, "w.return") || !strcmp(name, "unreachable")) {
         emit_line(r, "%s\n", name);
         l->dead_depth = depth;
@@ -106,13 +117,13 @@ static void emit_instruction(Reader *r, const struct opcode *op, uint64_t value,
     } else if (l->module && !strcmp(name, "w.call")) {
         uint32_t index = (uint32_t)value;
         Function *fn = function_at(r, index);
-        if (fn->sig.out.n > 1) fail(r, "unsupported multiple results");
-        const char *ty = fn->sig.out.n ? slot_type(r, fn->sig.out.p[0]) : "void";
+        const char *ty = fn->sig.out.n == 1 ? slot_type(r, fn->sig.out.p[0]) : "void";
         if (!fn->queued) {
             APPEND(r->v->callees, index);
             fn->queued = 1;
         }
         emit_line(r, "wl.invoke %u, %zu, %s\n", index, fn->sig.in.n, ty);
+        if (fn->sig.out.n > 1) emit_types(r, fn->sig.out);
     } else if (!strncmp(name, "local.", 6) || (l->module && !strncmp(name, "global.", 7)))
         emit_line(r, "%s %" PRIu64 "\n", name, value);
     else if (op->imm == W_NONE &&

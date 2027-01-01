@@ -18,12 +18,11 @@ index spaces, control flow, constant expressions and memory limits.
 Both report a diagnostic and byte offset on failure. Use `fw_decode` to
 check structure alone or `fw_validate` for both phases.
 
-The compiler accepts functions with zero or one scalar result, up to
-65,536 parameter and local slots, and parameterless blocks with zero or
-one result. It handles integer operations, branches, loops, globals,
+The compiler accepts functions with up to 65,536 parameter and local
+slots. Blocks and loops can take parameters and return several values. It handles integer operations, branches, loops, globals,
 linear memory and traps. Float constants, loads, stores and reinterpret
 operations preserve the bit pattern. Indirect calls, imports, start functions,
-tables, floating-point arithmetic, references, SIMD and multi-value
+tables, floating-point arithmetic, references and SIMD
 execution still need runtime support. Compile trusted inputs only.
 There is no execution time limit or sandbox.
 
@@ -67,12 +66,16 @@ module and runs the same code against both. The stateful API targets x64.
    program to `fw_linked`. Both paths retain writes made before a trap.
    Status 14 signals a memory bounds violation. Bulk operations check the
    entire range before writing. A failed grow returns 0xffffffff.
-4. Stateful exports can call other defined functions directly. Each
+4. Use `fw_invoke_many` for multiple results. Pass the linked entry or
+   NULL for JIT and an output buffer with one 64-bit slot per result.
+   The buffer stays unchanged on a trap. The single-result calls reject
+   signatures with multiple results before executing guest code.
+5. Stateful exports can call other defined functions directly. Each
    image includes the reachable callees in discovery order. The caller
    reserves 131,072 extra words for locals and operands if the export makes
    calls. Status 15 signals exhaustion of that space or the limit of 512
    nested calls. The next invocation gets a fresh budget.
-5. Serialize access to each instance. Release the programs with `fw_free`
+6. Serialize access to each instance. Release the programs with `fw_free`
    and instances with `fw_instance_free` before `fw_module_free`.
 
 ## Reproduce the checks
@@ -94,7 +97,7 @@ in two invalid modules and emits untyped select for `select (result)`.
 The binary check reads all 4,581 modules. The execution check runs
 `i32`, `i64`, `int_literals` and `int_exprs` through the JIT and a separately
 linked library, comparing bytes and checking results and trap codes.
-The [stateful runner](../tests/wasm_state.py) checks 13 more scripts,
+The [stateful runner](../tests/wasm_state.py) checks 17 more scripts,
 including bulk memory, using separate instances for the two execution
 modes. The [execution summary](../tests/wasm_execution.py) counts assertions
 outside those scripts as unsupported. Run it with `--strict` after the

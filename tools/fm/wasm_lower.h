@@ -30,7 +30,8 @@ typedef struct {
     size_t len, cap;
     const uint8_t *params;
     size_t nargs, locals, peak, dead_depth;
-    uint8_t result;
+    const uint8_t *results;
+    size_t nresults;
 } Lower;
 
 const char *fw_lower(const uint8_t *, size_t, Lower *);

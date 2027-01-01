@@ -125,7 +125,7 @@ inputs:
     {inputs}
 end_inputs:
 state:
-    emit 8, page, {size}, {size}
+    emit 8, page, {size}, {size}, 0, 0
 status:
     emit 8, 0
 page:

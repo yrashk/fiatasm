@@ -267,6 +267,8 @@ static void expression(Reader *r) {
         }
         case W_B16: vector = (Types){take(r, 16), 16}; break;
         }
+        if (r->lower && r->lower->active && (op->imm == W_ELSE || op->imm == W_END))
+            block = frame(r, 0)->sig;
         if (r->v) instruction(r, op, a, b, lane, vector, block);
         if (r->lower && r->v->constant)
             r->initial = op->imm == W_I32 ? (uint32_t)bits : bits;

@@ -13,7 +13,8 @@ from wasm_suite import inventory
 
 STATE = ('memory_size', 'float_memory', 'address', 'store', 'align',
          'memory_init', 'memory_fill', 'memory_copy', 'memory_redundancy',
-         'memory_trap', 'endianness', 'stack', 'skip-stack-guard-page')
+         'memory_trap', 'endianness', 'stack', 'skip-stack-guard-page',
+         'fac', 'const', 'unwind', 'labels')
 
 
 def state_api():
@@ -35,6 +36,8 @@ def state_api():
     lib.fw_export_aot.restype = c.c_char_p
     lib.fw_linked.argtypes = [ptr, ptr, ptr, *lib.fw_call.argtypes[1:]]
     lib.fw_linked.restype = c.c_int
+    lib.fw_invoke_many.argtypes = [*lib.fw_linked.argtypes, size]
+    lib.fw_invoke_many.restype = c.c_int
     return lib
 
 
@@ -137,13 +140,27 @@ def calls(lib):
         subprocess.run(['build/fiat0', 'tests/wasm_calls.fi', path], check=True)
         module = Module(lib, stack, path.read_bytes())
         instance = module.instance()
-        module.link(['outer', 'recur'])
+        module.link(['outer', 'recur', 'pair'])
         module.check(instance, 'outer', [3], 48)
         module.check(instance, 'outer', [0], None, 12)
         module.check(instance, 'recur', [20], 20)
         module.check(instance, 'recur', [10000], None, 15)
         module.check(instance, 'outer', [2], 51)
-        print('calls: nested traps, recursion, exhaustion and recovery passed')
+        jit = own(stack, lib.fw_free, lib.fw_export, module.handle, b'pair', 4)
+        aot, symbol = module.linked['pair']
+        if image(lib, jit) != image(lib, aot):
+            raise AssertionError('pair image mismatch')
+        for state, code, entry in [(instance, jit, None),
+                                   (module.aot, aot, getattr(module.guest, symbol))]:
+            for arg, expected in [(1, (2**64 - 2, 33)), (0, (10, 2**32 - 1))]:
+                inputs = (c.c_uint64 * 1)(arg)
+                outputs = (c.c_uint64 * 2)(42, 43)
+                call = (state, code, entry, inputs, 1, outputs)
+                if lib.fw_invoke_many(*call, 1) != -1 or tuple(outputs) != (42, 43):
+                    raise AssertionError('short result buffer accepted or modified')
+                if lib.fw_invoke_many(*call, 2) or tuple(outputs) != expected:
+                    raise AssertionError(f'pair({arg}) returned {tuple(outputs)}')
+        print('calls: nested traps, recursion, exhaustion, recovery and multi-value passed')
 
 
 def script(lib, path):
@@ -176,6 +193,8 @@ def script(lib, path):
                     expected = None
                 else:
                     trap = 0
+                    if len(cmd['expected']) > 1:
+                        raise ValueError('script needs multiple results')
                     expected = int(cmd['expected'][0]['value']) if cmd['expected'] else None
                 module.check(instance, action['field'], args, expected, trap)
                 count += kind != 'action'
