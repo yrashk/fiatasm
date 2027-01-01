@@ -17,6 +17,7 @@ from wasm_start import starts
 from wasm_registered import registered
 from wasm_resources import resources
 from wasm_imports import imports
+from wasm_linking import linking
 
 
 def main():
@@ -30,6 +31,7 @@ def main():
     runners.update(dict.fromkeys(STATE, script))
     runners['start'] = starts
     runners['imports'] = imports
+    runners['linking'] = linking
     runners.update(dict.fromkeys(('table_copy', 'table_init', 'ref_func'), registered))
     runners.update(dict.fromkeys(('global', 'data', 'memory_grow', 'table_grow', 'elem'), resources))
     for path in inventory(args.suite):
