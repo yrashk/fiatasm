@@ -39,6 +39,7 @@ wasm.module
         wasm.func 0
         wasm.func 0
         wasm.func 0
+        wasm.func 0
     wasm.funcs_end
     wasm.memories
         wasm.memory_bounded 1, 1
@@ -56,6 +57,7 @@ wasm.module
         wasm.export_func "store_past", 7
         wasm.export_func "store_add", 8
         wasm.export_func "store_shift", 9
+        wasm.export_func "nested", 10
     wasm.exports_end
     wasm.codes
         wasm.body0
@@ -125,6 +127,26 @@ wasm.module
             i64.const 7
             i64.store 3, 0
             i32.const 0
+        wasm.body_end
+        ; The entry uses a frame slot. Its recursive copies pin local 0
+        ; and must recover their own value after the next frame returns.
+        wasm.body0
+            advance 4
+            local.get 0
+            i32.const 4
+            i32.sub
+            local.set 0
+            local.get 0
+            w.if i32
+                local.get 0
+                i32.const 1
+                i32.sub
+                w.call 10
+                local.get 0
+                i32.add
+            w.else
+                i32.const 0
+            finish
         wasm.body_end
     wasm.codes_end
     wasm.datas

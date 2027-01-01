@@ -5,6 +5,9 @@
 let i32 = 0x7F
 let void = 0x40
 
+; Register leaves already keep every local in a register.
+rule wc.pin slot => fill 0
+
 rule wl.entry slots, ty, stateful
     assert ty == i32, "register leaf must return i32"
     ghost wr_reg[0] = r0

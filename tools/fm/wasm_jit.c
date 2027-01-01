@@ -205,18 +205,9 @@ static const char *compile(const fw_module *m, const char *arch, const uint8_t *
 #endif
                                      : "include \"wasm-entry.fi\"\n";
 #ifndef FW_NO_WASM_PEEPHOLES
-            /* Amortize the entry save and restore over repeated uses.
-             * The unusual value 255 marks a slot used by a stack rule. */
             char pinned[256];
-            unsigned best = 31, slot = 0;
-            for (unsigned i = 0; i < sizeof l.local_uses; ++i) {
-                if (l.local_uses[i] > best && l.local_uses[i] != 255) {
-                    best = l.local_uses[i];
-                    slot = i;
-                }
-            }
-            if (best >= 32) {
-                snprintf(pinned, sizeof pinned, "%slet wc_slot = %u\ninclude \"wasm-pin-x64.fi\"\n", selection, slot);
+            if (l.pinned) {
+                snprintf(pinned, sizeof pinned, "%sinclude \"wasm-pin-x64.fi\"\n", selection);
                 selection = pinned;
             }
 #endif

@@ -14,6 +14,8 @@ include "wasm-trunc.fi"
 ; Target overlays may reserve an extra preserved register for the entry.
 rule wl.save_extra => fill 0
 rule wl.restore_extra => fill 0
+rule wl.save_caller => fill 0
+rule wl.restore_caller => fill 0
 
 @says "the host zeroes locals after arguments and reserves the operand stack"
 rule wl.entry slots, ty, stateful
@@ -178,7 +180,9 @@ rule wl.invoke n, nargs, ty
     jb r2, r1, wasm.trap_stack
     add r0, 1
     st [s2 + -8], r0
+    wl.save_caller
     call last(w_fn_addr[n])
+    wl.restore_caller
     ld r0, [s2 + -8]
     sub r0, 1
     st [s2 + -8], r0

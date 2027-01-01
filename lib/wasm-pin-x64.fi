@@ -1,5 +1,5 @@
-; Only stateful x64 entries with all accesses to the selected i32 local
-; handled by wc.get and wc.set. Nested functions use their own frames.
+; Each function may pin one i32 local accessed only via wc.get/set.
+; The host entry preserves r15 even if only nested functions pin locals.
 ; No Wasm rule uses the Lira device table. Host calls preserve r15.
 
 @says "save r15 and one padding word to maintain SysV stack alignment"
@@ -7,7 +7,30 @@ rule wl.save_extra
     assert w_stateful[0], "pinned local requires stateful entry"
     push ctx
     push ctx
-    ld4 ctx, [s1 + wc_slot * 8]
+end
+
+@says "select a fresh pin after establishing and zeroing this function's frame"
+rule wc.pin slot
+    ghost w_pin[0] = slot
+    if slot != 255
+        ld4 ctx, [s1 + slot * 8]
+    end
+end
+
+@says "keep the caller's local and SysV alignment across a nested call"
+rule wl.save_caller
+    if w_pin[0] != 255
+        push ctx
+        push ctx
+    end
+end
+
+@says "restore the caller before testing trap status, so both edges unwind identically"
+rule wl.restore_caller
+    if w_pin[0] != 255
+        pop ctx
+        pop ctx
+    end
 end
 
 @says "both return and trap unwind through the host epilogue"
@@ -16,16 +39,16 @@ rule wl.restore_extra
     pop ctx
 end
 
-@says "block zero identifies the entry, even across back edges"
+@says "the selected slot is constant throughout the current function"
 rule wc.get d:reg, slot, ty
-    if (w_blk_id[0] == 0) & (slot == wc_slot)
+    if (w_pin[0] != 255) & (slot == w_pin[0])
         mov d, ctx
     else
         wc.frame_get d, slot, ty
     end
 end
 rule wc.set slot, src:reg
-    if (w_blk_id[0] == 0) & (slot == wc_slot)
+    if (w_pin[0] != 255) & (slot == w_pin[0])
         mov ctx, src
     else
         st [s1 + slot * 8], src
@@ -39,7 +62,7 @@ rule
     wc.i32.add d, t
     wc.set slot, d
     br depth
-=> if (w_blk_id[0] == 0) & (slot == wc_slot) & (d != t)
+=> if (w_pin[0] != 255) & (slot == w_pin[0]) & (d != t)
     wc.imm32 0, ctx, v
     br depth
 end
@@ -55,7 +78,7 @@ end
 rule
     wc.get d:reg, slot, i32
     wc.load1 d, o
-=> if (w_blk_id[0] == 0) & (slot == wc_slot) & fits(32, o)
+=> if (w_pin[0] != 255) & (slot == w_pin[0]) & fits(32, o)
     wc.pinned_byte d, o
 end
 
@@ -65,7 +88,7 @@ rule
     wc.load1 d, o
     wc.i32.shl_imm d, shift
     wc.load8 d, offset
-=> if (w_blk_id[0] == 0) & (slot == wc_slot) & fits(32, o) & ((shift & 31) <= 3) & (offset + (255 << (shift & 31)) + 8 <= 65536)
+=> if (w_pin[0] != 255) & (slot == w_pin[0]) & fits(32, o) & ((shift & 31) <= 3) & (offset + (255 << (shift & 31)) + 8 <= 65536)
     wc.pinned_byte d, o
     x.sib_rm 0x48, 0x8b, d, s3, d, 1 << (shift & 31), offset
 end
@@ -75,7 +98,7 @@ end
 rule
     wc.get d:reg, slot, i32
     wc.load4 d, o
-=> if (w_blk_id[0] == 0) & (slot == wc_slot) & fits(32, o)
+=> if (w_pin[0] != 255) & (slot == w_pin[0]) & fits(32, o)
     wc.check ctx, o, 4
     x.sib_rm 0x40, 0x8b, d, s3, ctx, 1, o
 end
@@ -85,7 +108,7 @@ end
 rule
     wc.get d:reg, slot, i32
     wc.load8 d, o
-=> if (w_blk_id[0] == 0) & (slot == wc_slot) & fits(32, o)
+=> if (w_pin[0] != 255) & (slot == w_pin[0]) & fits(32, o)
     wc.check ctx, o, 8
     x.sib_rm 0x48, 0x8b, d, s3, ctx, 1, o
 end

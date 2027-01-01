@@ -94,6 +94,14 @@ static void emit_entry(Reader *r, uint32_t extra) {
             }
         }
     }
+    memset(l->local_uses, 0, sizeof l->local_uses);
+    l->pin_at = 0;
+    if (l->module && !strcmp(l->arch, "x64")) {
+        /* Reserve two hex digits. Only the full body tells us whether
+         * every use of this local went through the register cache. */
+        emit_line(r, "wc.pin 0xff\n");
+        l->pin_at = l->len - 3;
+    }
     if (words(result) > 1) emit_line(r, "wl.shape 0, %zu\n", words(result));
     for (size_t i = 0; i < count; ++i) {
         uint8_t t = local_at(r, (uint32_t)i);
@@ -101,6 +109,20 @@ static void emit_entry(Reader *r, uint32_t extra) {
         if (t == V128) emit_line(r, "wl.local %zu, i64\n", l->local_slots[i] + 1);
     }
     l->active = 1;
+}
+
+static void select_pin(Lower *l) {
+    if (!l->pin_at) return;
+    /* A nested body shares the outer ABI save/restore cost across
+     * invocations. A count of 255 marks a slot used by a stack rule. */
+    unsigned best = l->nested ? 7 : 31;
+    for (unsigned i = 0; i < sizeof l->local_uses; ++i) {
+        if (l->local_uses[i] <= best || l->local_uses[i] == 255) continue;
+        best = l->local_uses[i];
+        l->text[l->pin_at] = "0123456789abcdef"[i >> 4];
+        l->text[l->pin_at + 1] = "0123456789abcdef"[i & 15];
+        l->pinned = 1;
+    }
 }
 
 static void emit_host(Reader *r, uint32_t index, Signature sig) {
@@ -192,7 +214,7 @@ static void emit_instruction(Reader *r, const struct opcode *op, uint64_t value,
     if (!l->nested) l->peak = l->body_peak;
     if (!l->register_leaf && !strcmp(l->arch, "x64")) {
         int handled = cache_instruction(r, op, value, second);
-        if (!l->nested && l->module && !strncmp(name, "local.", 6) &&
+        if (l->module && !strncmp(name, "local.", 6) &&
             local_at(r, (uint32_t)value) == I32) {
             size_t slot = l->local_slots[value];
             if (slot < sizeof l->local_uses) {

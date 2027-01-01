@@ -214,7 +214,7 @@ def pinned_local(lib):
         path = Path(tmp) / 'pinned.wasm'
         subprocess.run(['build/fiat0', 'tests/wasm_pin.fi', path], check=True)
         module = Module(lib, stack, path.read_bytes())
-        module.link(['pinned', 'fallback', 'edge', 'past', 'pinned_edge',
+        module.link(['pinned', 'nested', 'fallback', 'edge', 'past', 'pinned_edge',
                      'store_edge', 'store_past', 'store_add', 'store_shift'])
         guest = module.instance()
         for x in [0, 65519, 65520, 0xffffffff, 0xfffffff0, 5]:
@@ -224,6 +224,9 @@ def pinned_local(lib):
             else:
                 module.check(guest, 'pinned', [x], 2 * index)
             module.check(guest, 'fallback', [x], 17)
+        module.check(guest, 'nested', [20], 210)
+        module.check(guest, 'nested', [10000], None, 15)
+        module.check(guest, 'nested', [10], 55)
         module.check(guest, 'edge', [1], 42)
         module.check(guest, 'past', [1], None, 14)
         module.check(guest, 'edge', [65536], None, 14)
@@ -240,6 +243,8 @@ def pinned_local(lib):
             def code(name):
                 return image(lib, module.programs[name])[0]
             assert bytes.fromhex('41574157') in code('pinned')
+            # Save the host r15 and the recursive caller's r15.
+            assert code('nested').count(bytes.fromhex('41574157')) == 2
             assert bytes.fromhex('41574157') not in code('fallback')
             for name, checks in [('edge', 1), ('pinned_edge', 1), ('past', 2),
                                  ('store_edge', 2), ('store_past', 2),

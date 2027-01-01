@@ -9,6 +9,7 @@ rule wc.spill src:reg, slot, ty
     wl.push_ty ty
 end
 
+rule wc.pin slot => fill 0
 rule wc.const d:reg, v => set d, v
 rule wc.get d:reg, slot, ty => wc.frame_get d, slot, ty
 rule wc.frame_get d:reg, slot, ty

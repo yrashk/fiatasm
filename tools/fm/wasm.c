@@ -429,6 +429,7 @@ static void function_body(Reader *r) {
     expression(r);
     if (l && l->active) {
         cache_flush(r);
+        select_pin(l);
         /* Portable SIMD uses two temporary words above the operand stack
          * while applying a scalar operation to an individual lane. */
         size_t scratch = l->simd && strcmp(l->arch, "x64") ? 2 : 0;
