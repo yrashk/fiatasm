@@ -20,7 +20,7 @@ from statistics import mean, median, stdev, variance
 import subprocess
 import sys
 import tempfile
-from time import perf_counter_ns as clock
+from time import perf_counter_ns, thread_time_ns
 
 import wasmtime as wt
 from wasmtime import _ffi as ffi
@@ -67,6 +67,14 @@ def wasmtime_size(module):
             'serialized_module_bytes': len(data)}
 
 
+def clock():
+    return perf_counter_ns(), thread_time_ns()
+
+
+def elapsed(start, end):
+    return tuple(last - first for first, last in zip(start, end))
+
+
 def fiat(stack, lib, wasm, n):
     arg, out = c.c_uint64(n), c.c_uint64()
     start = clock()
@@ -82,7 +90,7 @@ def fiat(stack, lib, wasm, n):
             raise RuntimeError(f'fw_invoke status {status}')
         return out.value
 
-    return compiled - start, ready - compiled, call, lambda: {'entry_bytes': len(image(lib, program)[0])}
+    return elapsed(start, compiled), elapsed(compiled, ready), call, lambda: {'entry_bytes': len(image(lib, program)[0])}
 
 
 def wasmtime(stack, engine, wasm, n):
@@ -108,7 +116,7 @@ def wasmtime(stack, engine, wasm, n):
             raise wt.Trap._from_ptr(trap)
         return out.of.i32 & 0xffffffff
 
-    return compiled - start, ready - compiled, call, lambda: wasmtime_size(module)
+    return elapsed(start, compiled), elapsed(compiled, ready), call, lambda: wasmtime_size(module)
 
 
 def sample(runtime, api, wasm, n, measure_size):
@@ -119,18 +127,25 @@ def sample(runtime, api, wasm, n, measure_size):
         def checked():
             start = clock()
             result = call()
-            elapsed = clock() - start
+            duration = elapsed(start, clock())
             if result != expected:
                 raise AssertionError(f'{runtime.__name__}({n}) returned {result}, expected {expected}')
-            return elapsed
+            return duration
 
         first = checked()
         checked()  # extra warmup
         warm = checked()
-        times = {'compile_ns': compile_ns, 'instantiate_ns': instantiate_ns,
-                 'first_call_ns': first, 'cold_total_ns': compile_ns + instantiate_ns + first,
-                 'warm_call_ns': warm, 'warm_ns_per_iteration': warm / n,
-                 'warm_iterations_per_second': n * 1e9 / warm}
+        times = {}
+        for index, prefix in enumerate(('', 'cpu_')):
+            compile_time = compile_ns[index]
+            instantiate = instantiate_ns[index]
+            times.update({prefix + 'compile_ns': compile_time,
+                          prefix + 'instantiate_ns': instantiate,
+                          prefix + 'first_call_ns': first[index],
+                          prefix + 'cold_total_ns': compile_time + instantiate + first[index],
+                          prefix + 'warm_call_ns': warm[index],
+                          prefix + 'warm_ns_per_iteration': warm[index] / n})
+        times['warm_iterations_per_second'] = n * 1e9 / warm[0]
         return times, size() if measure_size else None
 
 
@@ -194,7 +209,8 @@ def main():
                   fiat_revision=revision,
                   fiat_library_sha256=sha256(Path(lib._name).read_bytes()).hexdigest(),
                   iterations=args.iterations, samples=args.samples, workloads={},
-                  method=['Alternating runtime order, Fiat first on even zero-based samples.',
+                  method=['Wall time plus calling thread CPU time (cpu_ prefix).',
+                          'Alternating runtime order, Fiat first on even zero-based samples.',
                           'Compile includes validation and code generation for the sole export.',
                           'Instantiation includes Wasmtime Store creation and export lookup.',
                           'Cold total sums compilation, instantiation and first call on a fresh module.',
