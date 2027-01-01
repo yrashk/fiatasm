@@ -1,15 +1,15 @@
-; wasm-entry-x64.fi – SysV AMD64 adapter for checked integer leaves.
+; wasm-entry.fi – SysV AMD64, AAPCS64 and RV64 adapter for checked integer leaves.
 ; Input r0 points to zeroed 8-byte slots with arguments at the start.
 ; s1 holds locals, s0 the next free operand. The host sizes both areas
-; from validation. Preserve all SysV nonvolatile registers. Return status
-; in r6 (rax) and write slot 0 only for a successful single result.
+; from validation. Preserve all nonvolatile registers. Return status
+; in r6 (rax) and r0 (x0 or a0). Only successful calls write a result.
 include "std.fi"
-include "lira-x64.fi"
 include "wasm-on-lira.fi"
 
 @says "the host zeroes locals after arguments and reserves the operand stack"
 rule wl.entry slots, ty
     wl.init
+    begin
     ghost w_blk_depth[0] = 1
     ghost w_blk_id[0] = 0
     ghost w_blk_kind[0] = 0
@@ -42,6 +42,7 @@ wasm.trap_div0:
 wasm.trap_overflow:
     set r6, 13
 .done:
+    mov r0, r6
     pop s1
     pop s0
     return

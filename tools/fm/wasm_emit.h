@@ -40,7 +40,8 @@ static void emit_entry(Reader *r, uint32_t extra) {
     if (l->nargs > 65536 || extra > 65536 - l->nargs)
         fail(r, "integer leaf exceeds 65536 local slots");
     l->locals = l->nargs + extra;
-    emit_line(r, "include \"lib/wasm-entry-x64.fi\"\nwl.entry %zu, %s\n", l->locals, ty);
+    emit_line(r, "include \"lib/lira-%s.fi\"\ninclude \"lib/wasm-entry.fi\"\n", l->arch);
+    emit_line(r, "wl.entry %zu, %s\n", l->locals, ty);
     for (size_t i = 0; i < l->locals; ++i)
         emit_line(r, "wl.local %zu, %s\n", i, integer_type(r, local_at(r, (uint32_t)i)));
     l->active = 1;

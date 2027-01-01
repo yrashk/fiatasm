@@ -4,6 +4,7 @@
 #include "wasm.h"
 
 typedef struct {
+    const char *arch;
     const uint8_t *field;
     size_t field_size;
     uint32_t target;

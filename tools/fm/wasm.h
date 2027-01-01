@@ -23,6 +23,9 @@ const char *fw_compile(const uint8_t *bytes, size_t size, const uint8_t *field,
 /* AOT variant. The returned program owns a non-executable image. */
 const char *fw_aot(const uint8_t *bytes, size_t size, const uint8_t *field,
                    size_t field_size, fw_program **out);
+/* Cross-compile a leaf for "x64", "a64" or "rv64" (RV64IM). */
+const char *fw_aot_for(const char *target, const uint8_t *bytes, size_t size,
+                       const uint8_t *field, size_t field_size, fw_program **out);
 /* Borrow position-independent entry bytes until fw_free. Both modes use
  * int entry(uint64_t *slots). Supply *slots zero-initialized words with
  * the arguments in the first words (zero-extend i32). Successful calls

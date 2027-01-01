@@ -81,7 +81,7 @@ CORE_CHECKS = isa elfcheck libfiat search withcheck optcheck m7 m8 wave3 wave4 w
 ifeq ($(HOST),Linux-x86_64)
 REPL_SRC = src/fiat-repl-linux-x64.fi
 REPL_ASM = build/fiat-x64
-CORE_CHECKS += replcheck build/fiat-repl-linux-a64
+CORE_CHECKS += replcheck build/fiat-repl-linux-a64 wasm-integer-check
 else ifeq ($(HOST),Linux-aarch64)
 LIBFIAT_ARCH = a64
 REPL_SRC = src/fiat-repl-linux-a64.fi
@@ -308,7 +308,8 @@ embed: build/embed-x64.bin build/embed-a64.bin
 	aarch64-linux-gnu-gcc -O2 -w -static -o build/embed-a64 spikes/embed.c && $(QA) build/embed-a64 build/embed-a64.bin
 LIBFIAT_ARCH ?= x64
 WASM_SRC = tools/fm/wasm.c tools/fm/wasm_jit.c
-WASM_RULES = lib/wasm-entry-x64.fi lib/std.fi lib/lira-x64.fi lib/x64.fi lib/gen/x64-ext.fi lib/wasm-on-lira.fi
+WASM_RULES = lib/wasm-entry.fi lib/std.fi lib/types.fi lib/wasm-on-lira.fi \
+             $(foreach arch,x64 a64 rv64,lib/lira-$(arch).fi lib/$(arch).fi lib/gen/$(arch)-ext.fi)
 build/wasm_rules.h: $(WASM_RULES)
 	@mkdir -p build
 	@{ for f in $^; do \

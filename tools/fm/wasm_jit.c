@@ -60,7 +60,8 @@ static const char *publish(const Lower *l, fiat_bytes image, int execute, fw_pro
     return NULL;
 }
 
-static const char *compile(const uint8_t *bytes, size_t size, const uint8_t *field,
+static const char *compile(const char *arch, const uint8_t *bytes, size_t size,
+                           const uint8_t *field,
                            size_t field_size, int execute, fw_program **out) {
     if (!out) return "missing program output";
     *out = NULL;
@@ -68,7 +69,9 @@ static const char *compile(const uint8_t *bytes, size_t size, const uint8_t *fie
 #if !defined(__x86_64__) || !defined(__linux__)
     return "requires Linux x86-64";
 #endif
-    Lower l = {.field = field, .field_size = field_size};
+    if (!arch || (strcmp(arch, "x64") && strcmp(arch, "a64") && strcmp(arch, "rv64")))
+        return "unsupported target";
+    Lower l = {.arch = arch, .field = field, .field_size = field_size};
     const char *error = fw_lower(bytes, size, &l);
     if (!error) {
         fiat *f = fiat_new(NULL);
@@ -91,12 +94,17 @@ static const char *compile(const uint8_t *bytes, size_t size, const uint8_t *fie
 
 const char *fw_compile(const uint8_t *bytes, size_t size, const uint8_t *field,
                        size_t field_size, fw_program **out) {
-    return compile(bytes, size, field, field_size, 1, out);
+    return compile("x64", bytes, size, field, field_size, 1, out);
 }
 
 const char *fw_aot(const uint8_t *bytes, size_t size, const uint8_t *field,
                    size_t field_size, fw_program **out) {
-    return compile(bytes, size, field, field_size, 0, out);
+    return compile("x64", bytes, size, field, field_size, 0, out);
+}
+
+const char *fw_aot_for(const char *target, const uint8_t *bytes, size_t size,
+                       const uint8_t *field, size_t field_size, fw_program **out) {
+    return compile(target, bytes, size, field, field_size, 0, out);
 }
 
 int fw_call(const fw_program *p, const uint64_t *args, size_t nargs, uint64_t *result) {
