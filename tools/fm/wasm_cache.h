@@ -99,7 +99,7 @@ static int cache_instruction(Reader *r, const struct opcode *op, uint64_t value,
     }
     if (op->imm != W_NONE) return 0;
     if (!strcmp(name, "i64.extend_i32_u") || !strcmp(name, "i32.wrap_i64") ||
-        !strcmp(suffix, "eqz")) {
+        !strcmp(name, "i32.extend8_s") || !strcmp(suffix, "eqz")) {
         emit_line(r, "wc.%s r%u\n", name, words[n-1].reg);
         words[n-1].type = *op->out == 'i' ? I32 : I64;
         words[n-1].local = 0;

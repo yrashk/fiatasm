@@ -12,6 +12,7 @@ wasm.module
         wasm.func 0
         wasm.func 0
         wasm.func 0
+        wasm.func 0
     wasm.funcs_end
     wasm.exports
         wasm.export_func "deep", 0
@@ -19,6 +20,7 @@ wasm.module
         wasm.export_func "zero", 2
         wasm.export_func "remainder", 3
         wasm.export_func "fold", 4
+        wasm.export_func "signed_byte", 5
     wasm.exports_end
     wasm.codes
         wasm.body
@@ -115,6 +117,18 @@ wasm.module
             i32.and
             i32.const -2147483648
             i32.or
+        wasm.body_end
+        wasm.body0
+            local.get 0
+            i32.extend8_s
+            local.get 0
+            i32.extend8_s
+            i32.const 3
+            local.get 0
+            i32.extend8_s
+            i32.add
+            i32.add
+            i32.add
         wasm.body_end
     wasm.codes_end
 wasm.endmodule

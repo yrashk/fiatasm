@@ -90,6 +90,11 @@ rule wc.i64.mul d:reg, s:reg => mul d, s
 rule wc.i64.and d:reg, s:reg => and d, s
 rule wc.i64.or d:reg, s:reg => or d, s
 rule wc.i64.xor d:reg, s:reg => xor d, s
+@from "Intel SDM vol 2B, MOVSX r32, r/m8 (0F BE /r)"
+@says "REX selects sil and dil, and writing a dword keeps the upper half zero"
+rule wc.i32.extend8_s d:reg
+    emit 1, 0x40 | ((d >> 3) << 2) | (d >> 3), 0x0f, 0xbe, 0xc0 | ((d & 7) << 3) | (d & 7)
+end
 rule wc.i32.wrap_i64 d:reg => wc.op32 mov, d, d
 rule wc.i64.extend_i32_u d:reg => fill 0
 

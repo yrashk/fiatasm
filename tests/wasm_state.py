@@ -188,11 +188,13 @@ def cached_operands(lib):
         path = Path(tmp) / 'cache.wasm'
         subprocess.run(['build/fiat0', 'tests/wasm_cache.fi', path], check=True)
         module = Module(lib, stack, path.read_bytes())
-        module.link(['deep', 'table', 'zero', 'remainder', 'fold'])
+        module.link(['deep', 'table', 'zero', 'remainder', 'fold', 'signed_byte'])
         guest = module.instance()
         mask = (1 << 32) - 1
         targets = [42, 13, 42, 13, 13, 42]
         for x in [*range(130), 65520, 65521, 65522, 1 << 31, mask-3, mask-2, mask-1, mask]:
+            signed = ((x & 255) ^ 128) - 128
+            module.check(guest, 'signed_byte', [x], (3 * signed + 3) & mask)
             folded = ((x - 256) ^ -129) if x <= 127 else ((x & 127) | (1 << 31))
             module.check(guest, 'fold', [x], folded & mask)
             module.check(guest, 'deep', [x], ((2*x + 62) << 3) & mask)
