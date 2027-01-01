@@ -1,0 +1,138 @@
+; Local x64 rewrites for the Wasm register stack. The allocator guarantees
+; distinct operands. Only the immediately consumed word can be discarded.
+
+@from "Intel SDM vol 2A, ADD r64, r/m64 (REX.W 03 /r)"
+@says "add the selected relative displacement directly to its table base"
+rule wc.lookup index:reg => x.sib_rm 0x48, 0x03, r6, r6, index, 8, 0
+
+@says "cached i32 selectors are zero extended, and r6 must hold the table base"
+rule
+    wc.selector index:reg
+    wc.table count
+=> if index != r6
+    wc.dispatch index, count
+end
+
+@from "Intel SDM vol 2A, group 1 integer instructions, 83 /digit ib and 81 /digit id"
+@says "sign extend the byte only if it reproduces the entire i32 constant"
+rule wc.imm32 subop, d:reg, v
+    if d >= 8
+        emit 1, 0x41
+    end
+    if (v <= 127) | (v >= 0xffffff80)
+        emit 1, 0x83, 0xc0 | (subop << 3) | (d & 7), v & 255
+    else
+        emit 1, 0x81, 0xc0 | (subop << 3) | (d & 7)
+        emit 4, v
+    end
+end
+
+@says "the i32.add consumes the temporary constant"
+rule
+    wc.const t:reg, v
+    wc.i32.add d:reg, t
+=> if (d != t) & (v >= 0) & (v <= 0xffffffff)
+    wc.imm32 0, d, v
+end
+
+@says "the i32.sub consumes the temporary constant"
+rule
+    wc.const t:reg, v
+    wc.i32.sub d:reg, t
+=> if (d != t) & (v >= 0) & (v <= 0xffffffff)
+    wc.imm32 5, d, v
+end
+
+@says "the i32.and consumes the temporary constant"
+rule
+    wc.const t:reg, v
+    wc.i32.and d:reg, t
+=> if (d != t) & (v >= 0) & (v <= 0xffffffff)
+    wc.imm32 4, d, v
+end
+
+@says "the i32.or consumes the temporary constant"
+rule
+    wc.const t:reg, v
+    wc.i32.or d:reg, t
+=> if (d != t) & (v >= 0) & (v <= 0xffffffff)
+    wc.imm32 1, d, v
+end
+
+@says "the i32.xor consumes the temporary constant"
+rule
+    wc.const t:reg, v
+    wc.i32.xor d:reg, t
+=> if (d != t) & (v >= 0) & (v <= 0xffffffff)
+    wc.imm32 6, d, v
+end
+
+@says "br_if consumes i32.eq on both paths"
+rule
+    wc.i32.eq a:reg, b:reg
+    wc.br_if a, n
+=>
+    jne a, b, .skip
+    br n
+.skip:
+end
+
+@says "br_if consumes i32.ne on both paths"
+rule
+    wc.i32.ne a:reg, b:reg
+    wc.br_if a, n
+=>
+    jeq a, b, .skip
+    br n
+.skip:
+end
+
+@says "br_if consumes i32.eqz on both paths"
+rule
+    wc.i32.eqz a:reg
+    wc.br_if a, n
+=>
+    jne a, 0, .skip
+    br n
+.skip:
+end
+
+@says "br_if consumes i32.ge_u on both paths"
+rule
+    wc.i32.ge_u a:reg, b:reg
+    wc.br_if a, n
+=>
+    jb a, b, .skip
+    br n
+.skip:
+end
+
+@says "br_if consumes i32.lt_u on both paths"
+rule
+    wc.i32.lt_u a:reg, b:reg
+    wc.br_if a, n
+=>
+    jae a, b, .skip
+    br n
+.skip:
+end
+
+@says "br_if consumes i32.gt_u on both paths"
+rule
+    wc.i32.gt_u a:reg, b:reg
+    wc.br_if a, n
+=>
+    jae b, a, .skip
+    br n
+.skip:
+end
+
+@says "br_if consumes i32.le_u on both paths"
+rule
+    wc.i32.le_u a:reg, b:reg
+    wc.br_if a, n
+=>
+    jb b, a, .skip
+    br n
+.skip:
+end

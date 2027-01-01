@@ -9,6 +9,7 @@ rule wc.spill src:reg, slot, ty
     wl.push_ty ty
 end
 
+rule wc.const d:reg, v => set d, v
 rule wc.get d:reg, slot, ty
     if ty == i32
         ld4 d, [s1 + slot * 8]
@@ -142,14 +143,26 @@ rule wc.i64.shr_u_imm d:reg, n => shr d, n & 63
 @says "r6 holds an address selected from a read-only relative jump table"
 rule wc.jump_rax => emit 1, 0xff, 0xe0
 
+rule wc.selector index:reg
+    if index != r5
+        mov r5, index
+    end
+end
+rule wc.lookup index:reg
+    lea r0, [r6 + index * 8 + 0]
+    ld r0, [r0 + 0]
+    add r6, r0
+end
+
 @says "bound the unsigned index before loading a relative offset"
 rule wc.table count
     wc.i32.wrap_i64 r5
-    jae r5, count, .default
+    wc.dispatch r5, count
+end
+rule wc.dispatch index:reg, count
+    jae index, count, .default
     lea r6, .base
-    lea r0, [r6 + r5 * 8 + 0]
-    ld r0, [r0 + 0]
-    add r6, r0
+    wc.lookup index
     wc.jump_rax
 .base:
     ghost wc_base[0] = .base

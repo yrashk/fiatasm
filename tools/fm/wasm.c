@@ -241,7 +241,7 @@ static void expression(Reader *r) {
                 if (l->cached) {
                     unsigned reg = l->cache[--l->cached].reg;
                     cache_flush(r);
-                    if (reg != 5) emit_line(r, "mov r5, r%u\n", reg);
+                    emit_line(r, "wc.selector r%u\n", reg);
                 } else {
                     cache_flush(r);
                     emit_line(r, "wl.switch\n");

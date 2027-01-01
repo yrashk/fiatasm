@@ -70,7 +70,7 @@ static int cache_instruction(Reader *r, const struct opcode *op, uint64_t value,
         if (op->imm == W_I32) value = (uint32_t)value;
         l->constant_at = l->len;
         l->constant_value = value;
-        emit_line(r, "set r%u, 0x%" PRIx64 "\n", words[n].reg, value);
+        emit_line(r, "wc.const r%u, 0x%" PRIx64 "\n", words[n].reg, value);
         ++l->cached;
         return 1;
     }

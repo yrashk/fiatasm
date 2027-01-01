@@ -199,6 +199,9 @@ static const char *compile(const fw_module *m, const char *arch, const uint8_t *
             const char *selection = l.register_leaf && l.has_loop
                 ? "include \"wasm-reg32.fi\"\n" :
                 !strcmp(arch, "x64") ? "include \"wasm-entry.fi\"\ninclude \"wasm-cache-x64.fi\"\n"
+#ifndef FW_NO_WASM_PEEPHOLES
+                                       "include \"wasm-peephole-x64.fi\"\n"
+#endif
                                      : "include \"wasm-entry.fi\"\n";
             if (fiat_put(f, "lib/wasm-selected.fi", selection, strlen(selection)))
                 error = "cannot select Wasm rules";
