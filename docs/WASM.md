@@ -203,7 +203,8 @@ python3 spikes/wasm_runtime_bench.py --output build/wasm-runtime.json
 ```
 
 This compares identical validated sum and memory workloads on x64.
-The report records compilation, instantiation, first call, warmed loop
+The [first paired run](../benchmarks/wasm/README.md) records compilation,
+instantiation, first call, warmed loop
 throughput, code sizes and all paired timing samples. Each call covers
 a guest loop. The engine and libraries stay loaded between samples.
 

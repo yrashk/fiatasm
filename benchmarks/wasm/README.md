@@ -1,0 +1,63 @@
+# Wasm x86-64 measurements
+
+These are exploratory results from a shared Intel Xeon Platinum 8573C
+running Linux. Other repository checks were active. Scheduling and CPU
+frequency varied, so use the [raw timings](x64-runtime.json) to judge
+dispersion. The runtime run used revision `05c088b`, the default C99
+`-O2` library and Wasmtime 36.0.0 with Cranelift's speed setting.
+
+## Two JITs
+
+Both runtimes compiled the same validated Wasm bytes for each workload.
+Each sample used a fresh module and instance. A checked call ran a million
+iterations of a sum or a sum through a 16,384-word ring. The order
+alternated over 16 paired samples. Cold time includes compilation,
+instantiation and the first call. Warm time follows one more untimed call.
+The engine and shared library were already loaded.
+
+| Loop | Engine | Compile ms | Instantiate µs | First call ms | Cold ms | Warm ns/iteration | Warm million iterations/s |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Sum | Fiat | 110.15 | 30.6 | 10.79 | 121.10 | 11.35 | 88.1 |
+| Sum | Wasmtime | 2.56 | 178.3 | 2.01 | 4.95 | 0.78 | 1,286.5 |
+| Memory | Fiat | 174.07 | 42.4 | 30.46 | 209.33 | 29.85 | 33.5 |
+| Memory | Wasmtime | 3.58 | 239.9 | 7.84 | 11.91 | 6.80 | 147.0 |
+
+Each column reports its own wall-time median. The raw report also gives
+thread CPU time, means, sample variances and standard deviations. For
+example, warm sum standard deviations were 2.66 ns for Fiat and 1.07 ns
+for Wasmtime. Wasmtime compiled and ran both loops faster. Its
+instantiation measurement includes creating the Store and looking up the
+export. Fiat compiles one named export and times instance creation alone.
+
+Fiat emitted 408 and 848 bytes including the entry adapter. Wasmtime's
+function symbols occupy 35 and 85 bytes respectively, with 177 bytes of
+trampolines in each artifact. Serialized module size also includes
+metadata and padding. These sizes measure different packaging choices.
+
+## Direct x64 experiment
+
+[Raw samples and synthesized expressions](x64-direct.txt) from `5691f38`
+compare the same slot ABI on 10,081 Node-checked input pairs per function.
+Each sample made 2,580,736 native calls. Times below are medians of 15
+thread CPU measurements. The direct sizes include a 29-byte adapter.
+
+| Function | Lira bytes | Direct bytes | Lira ns/call | Direct ns/call |
+|---|---:|---:|---:|---:|
+| mul_add64 | 151 | 41 | 13.02 | 8.59 |
+| mix | 212 | 55 | 15.59 | 7.90 |
+
+Both direct functions were smaller and faster. Neither exercises memory,
+traps or control flow. Keep this selector separate until the proofs and
+measurements cover those cases and account for synthesis cost.
+
+## Reproduce
+
+From the repository root, install Python package `wasmtime==36.0.0` and
+use an available CPU in place of 2 if necessary.
+
+```sh
+make build/libfiatwasm.so build/fiat build/fiat0 build/fiatm
+taskset -c 2 python3 spikes/wasm_runtime_bench.py --output build/runtime.json
+python3 spikes/wasm_direct_proof.py
+taskset -c 2 python3 spikes/wasm_direct_check.py --bench
+```

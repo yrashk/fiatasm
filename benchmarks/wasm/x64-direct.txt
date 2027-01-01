@@ -1,0 +1,18 @@
+mul_add64 Lira: 13.024 thread CPU ns/call, 2580736 calls/sample, raw ns [29515138, 30180952, 40591971, 35458171, 28392518, 38397690, 36852775, 30768516, 41641390, 24969503, 22540078, 40224359, 33611917, 31663931, 38337324]
+mul_add64 direct: 8.588 thread CPU ns/call, 2580736 calls/sample, raw ns [33874964, 26627636, 13753471, 20575803, 20840952, 17124450, 22162766, 18766376, 18963877, 23285366, 22540666, 26130935, 19627451, 24493590, 28359432]
+meaning leaf(a: u64, b: u64) -> u64
+    t2 = a * b
+    t4 = t2 + 1
+    return t4
+end
+mul_add64: 10081 pairs match Node on both paths. Lira 151 bytes, direct 41 bytes including 29 adapter bytes.
+mix Lira: 15.588 thread CPU ns/call, 2580736 calls/sample, raw ns [45114221, 37433893, 40642200, 42119377, 39895093, 39310002, 37184068, 48435710, 32424547, 40228621, 48559637, 40560755, 36143666, 33079641, 40750182]
+mix direct: 7.904 thread CPU ns/call, 2580736 calls/sample, raw ns [18809091, 23401625, 20399139, 18323710, 17920615, 20625252, 18313141, 23186305, 21253060, 21275898, 19240334, 23539641, 18142274, 21231366, 19172891]
+meaning leaf(a: u64, b: u64) -> u64
+    t2 = a - b
+    t4 = t2 & 18446744073709551599
+    t6 = t4 ^ a
+    t8 = t6 | b
+    return t8
+end
+mix: 10081 pairs match Node on both paths. Lira 212 bytes, direct 55 bytes including 29 adapter bytes.
