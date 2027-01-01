@@ -151,13 +151,19 @@ static void limits(Reader *r, int memory) {
         }
     } else if (r->lower && r->lower->init) {
         fw_module *m = r->lower->init;
-        m->tables[m->ntables++] = (struct table_plan){min, flags ? max : UINT32_MAX};
+        m->tables[m->ntables++] = (struct table_plan){
+            .minimum = min, .maximum = flags ? max : UINT32_MAX, .bounded = flags
+        };
     }
 }
 
 static void table(Reader *r) {
     uint8_t t = ref_type(r);
     limits(r, 0);
+    if (r->lower && r->lower->init) {
+        fw_module *m = r->lower->init;
+        m->tables[m->ntables - 1].type = t;
+    }
     if (r->v) APPEND(r->v->tables, t);
 }
 
@@ -338,9 +344,9 @@ static void element(Reader *r) {
             if (r->v) function_at(r, index)->declared = 1;
             r->initial = (uint64_t)index + 1;
         }
-        if (plan && (mode & 4) && r->initial_global)
-            fail(r, "unsupported imported reference in element expression");
-        if (plan) plan->refs[i] = r->initial;
+        /* The high bit marks a global initializer until instantiation. */
+        if (plan) plan->refs[i] = (mode & 4) && r->initial_global ?
+            (UINT64_C(1) << 63) | (r->initial_global - 1) : r->initial;
     }
 }
 
@@ -451,13 +457,18 @@ static void section(Reader *r, unsigned id) {
         fw_module *m = r->lower->init;
         if (n > r->end - r->pos) fail(r, "length out of bounds");
         if (id == 2) {
+            m->tables = calloc(n, sizeof *m->tables);
+            if (!m->tables) fail(r, "out of memory");
             m->globals = calloc(n, sizeof *m->globals);
             if (!m->globals) fail(r, "out of memory");
             m->imports = calloc(n, sizeof *m->imports);
             if (!m->imports) fail(r, "out of memory");
         } else if (id == 4) {
-            m->tables = calloc(n, sizeof *m->tables);
-            if (!m->tables) fail(r, "out of memory");
+            struct table_plan *plans = calloc(m->ntables + n, sizeof *plans);
+            if (!plans) fail(r, "out of memory");
+            if (m->ntables) memcpy(plans, m->tables, m->ntables * sizeof *plans);
+            free(m->tables);
+            m->tables = plans;
         } else if (id == 7) {
             m->exports = calloc(n, sizeof *m->exports);
             if (!m->exports) fail(r, "out of memory");
@@ -510,7 +521,6 @@ static void section(Reader *r, unsigned id) {
             unsigned kind = byte(r);
             fw_module *m = r->lower ? r->lower->init : NULL;
             struct resource_name source = {module.p, field.p, module.n, field.n};
-            if (r->lower && kind == 1) fail(r, "unsupported table import");
             switch (kind) {
             case 0:
                 function(r, 1);
@@ -525,7 +535,10 @@ static void section(Reader *r, unsigned id) {
                     };
                 }
                 break;
-            case 1: table(r); break;
+            case 1:
+                table(r);
+                if (m) m->tables[m->imported_tables++].source = source;
+                break;
             case 2:
                 limits(r, 1);
                 if (m) m->memory_import = source;
@@ -553,7 +566,7 @@ static void section(Reader *r, unsigned id) {
                 fw_module *m = l->init;
                 m->exports[m->nexports++] = (struct export_plan){field.p, field.n, index, kind};
             }
-            if (l && !l->init && !l->start && !kind && field.n == l->field_size &&
+            if (l && !l->init && !l->found && !kind && field.n == l->field_size &&
                 (!field.n || !memcmp(field.p, l->field, field.n))) {
                 l->found = 1;
                 l->target = index;
@@ -655,6 +668,7 @@ void fw_module_free(fw_module *m) {
     if (!m) return;
     for (size_t i = 0; i < m->nelements; ++i) free(m->elements[i].refs);
     free(m->elements);
+    free(m->types);
     free(m->exports);
     free(m->tables);
     free(m->imports);
@@ -680,6 +694,16 @@ const char *fw_module_new(const uint8_t *bytes, size_t size, fw_module **out) {
     Validator v = {0};
     Lower lower = {.init = m};
     const char *error = read_module(m->bytes, size, NULL, &v, &lower);
+    if (!error && v.types.n) {
+        m->types = calloc(v.types.n, sizeof *m->types);
+        if (!m->types) error = "out of memory";
+        else for (size_t i = 0; i < v.types.n; ++i) {
+            Signature sig = v.types.p[i];
+            m->types[m->ntypes++] = (struct signature_plan){
+                sig.in.p, sig.out.p, sig.in.n, sig.out.n
+            };
+        }
+    }
     release(&v);
     if (error) fw_module_free(m);
     else *out = m;

@@ -51,7 +51,7 @@ const char *fw_instance_new(const fw_module *, fw_instance **);
 void fw_instance_free(fw_instance *);
 /* Import callbacks see the argument slots and replace them with result
  * bits. Return zero on success, a positive status to unwind to the host.
- * Never reenter this instance. Keep call and context alive until release.
+ * Nested entries are limited to 32 per thread. Keep call and context alive until release.
  * Module and field are NUL-terminated UTF-8. Types use Core binary tags. */
 typedef int (*fw_host)(void *context, uint64_t *slots, uint8_t *memory, size_t size);
 typedef struct {
@@ -91,6 +91,22 @@ const char *fw_start(const fw_module *, int executable, fw_program **);
 const char *fw_instance_start(const fw_module *, const fw_binding *, size_t count,
                               const fw_program *start, fw_entry linked,
                               int *trap, fw_instance **out);
+/* Combine host functions, shared resources and optional start code. */
+const char *fw_instance_bind(const fw_module *, const fw_binding *, size_t,
+                             const fw_provider *, size_t, const fw_program *,
+                             fw_entry, int *trap, fw_instance **out);
+/* Like fw_instance_bind, but also return the instance on segment or start
+ * traps. Keep it alive if a shared table can still refer to its functions.
+ * Always free a non-null output, even when this function reports an error. */
+const char *fw_instance_bind_keep(const fw_module *, const fw_binding *, size_t,
+                             const fw_provider *, size_t, const fw_program *,
+                             fw_entry, int *trap, fw_instance **out);
+/* Compile a function by index, including a non-exported table target.
+ * Register its trusted code in a caller that can receive its reference.
+ * The provider, program and linked entry must remain live during use. */
+const char *fw_function(const fw_module *, uint32_t index, int executable, fw_program **);
+const char *fw_register(fw_instance *caller, fw_instance *provider,
+                        const fw_program *, fw_entry);
 /* Pass NULL for a JIT entry or the matching trusted linked symbol for AOT.
  * Capacity is in 64-bit slots. Insufficient space fails before execution.
  * On success, results appear in signature order. */
@@ -102,7 +118,7 @@ int fw_linked(fw_instance *, const fw_program *, fw_entry,
  * and 15 for call stack exhaustion. Table traps are 16 out of bounds,
  * 17 undefined element, 18 uninitialized element, 19 indirect call type
  * mismatch. References are opaque words, zero for null. Function references
- * encode the function index plus one and are local to the instance.
+ * retain their defining instance when transferred through tables or globals.
  * Trap effects on instance state are retained. Void results leave the
  * result pointer untouched. */
 int fw_invoke(fw_instance *, const fw_program *, const uint64_t *, size_t, uint64_t *);

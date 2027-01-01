@@ -28,8 +28,7 @@ floats requires SSE4.1. The C invocation functions set MXCSR to 0x1f80
 for floating-point arithmetic and restore it on return. Callers entering
 a raw image must provide the same environment.
 
-Table imports, sharing function references across instances and SIMD
-execution remain open. Compile trusted inputs only. There is no execution
+SIMD execution remains open. Compile trusted inputs only. There is no execution
 time limit or sandbox.
 
 ## Calling an export
@@ -85,21 +84,29 @@ module and runs the same code against both. The stateful API targets x64.
    and instances with `fw_instance_free` before `fw_module_free`.
 
 Tables use zero for null and opaque 64-bit words for external references.
-Function references are one-based indices local to the instance.
-Indirect calls compare those indices against candidates with matching
-signatures. The code can grow with the number of candidates. Each table
+Function references pair an instance tag with a one-based index.
+Indirect calls check local candidates first. For a reference from another
+instance, compile its target with `fw_function` and add it to the caller
+with `fw_register`. This works for private table entries too. Keep the
+provider and its code alive for every call. The dispatcher checks the
+complete parameter and result types before invoking registered code.
+Missing registrations trap with status 19. The code can grow with the number of candidates. Each table
 has a host limit of 2²⁴ entries. The C header lists separate trap codes
 for bad indices, null entries and signature mismatches.
 
 ## Host functions and initialization
 
-Use `fw_instance_import` to bind memory and globals from named provider
+Use `fw_instance_import` to bind tables, memory and globals from named provider
 instances. Keep providers alive until all consumers are freed. Import
 matching checks current memory size, the declared maximum, global value
 types and mutability. Consumers share the memory length and mutable global
 storage with their providers. [The resource tests](../tests/wasm_resources.py)
 exercise re-export, growth and offsets taken from imported globals.
-Combining these imports with host callbacks or a start function remains open.
+Use `fw_instance_bind` to combine these imports with callbacks and start
+code. A trap during initialization leaves earlier writes to shared tables
+and memory intact. If those writes can expose a function, use
+`fw_instance_bind_keep` to retain its defining instance on failure.
+Free every non-null instance returned by that function.
 
 Use `fw_instance_link` for function imports. Each `fw_binding` names the
 module and field, gives the exact parameter and result type bytes, and
@@ -108,7 +115,7 @@ overwrites them with results on success. Return a nonzero status to unwind.
 The callback receives the memory base and current byte count. Check bounds
 before accessing guest data. `fw_instance_grow` takes a page count. Growth
 is visible when execution resumes. Keep callback storage alive for the
-instance lifetime and avoid reentering the same instance.
+instance lifetime. The runtime limits nested entries to 32 per thread.
 
 For modules with a start function, compile it with `fw_start`. Pass it to
 `fw_instance_start` along with the bindings and, for AOT, the linked entry.

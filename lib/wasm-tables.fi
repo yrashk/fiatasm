@@ -1,6 +1,6 @@
 ; wasm-tables.fi – Core 2.0 table operations over portable Wasm-on-Lira.
 ; Include after wasm-on-lira.fi. s0 is the operand stack top. At s2 + 8*slot
-; the host supplies a base pointer, length and reserved maximum, in words.
+; the host supplies a base pointer, length pointer and reserved maximum, in words.
 ; Lengths count references. Element segments omit the maximum. References
 ; occupy opaque 64-bit slots, zero for null. Preserve s1..s4, clobber r0..r6.
 ; All invalid accesses jump to wasm.trap_table before changing a table.
@@ -15,6 +15,7 @@ end
 @says "The index is an unsigned i32, including on targets with 64-bit addresses"
 rule wl.table_index slot
     ld r3, [s2 + slot * 8 + 8]
+    ld r3, [r3 + 0]
     jae r0, r3, wasm.trap_table
     wl.table_ptr slot, r0
 end
@@ -39,6 +40,7 @@ end
 
 rule table.size slot
     ld r0, [s2 + slot * 8 + 8]
+    ld r0, [r0 + 0]
     st [s0 + 0], r0
     add s0, 8
     wl.push_ty i32
@@ -63,11 +65,13 @@ rule table.grow slot, ty
     ld4 r2, [s0 + -8]
     sub s0, 8
     ld r4, [s2 + slot * 8 + 8]
+    ld r4, [r4 + 0]
     ld r3, [s2 + slot * 8 + 16]
     mov r0, r4
     add r0, r2
     jb r3, r0, .failed
-    st [s2 + slot * 8 + 8], r0
+    ld r3, [s2 + slot * 8 + 8]
+    st [r3 + 0], r0
     mov r0, r4
     wl.table_ptr slot, r0
     wl.table_repeat
@@ -82,6 +86,7 @@ end
 @says "The sum of the unsigned i32 start and count fits in 64 bits. Empty ranges may start at the end."
 rule wl.table_range slot, idx:reg
     ld r3, [s2 + slot * 8 + 8]
+    ld r3, [r3 + 0]
     mov r4, idx
     add r4, r2
     jb r3, r4, wasm.trap_table
@@ -138,5 +143,6 @@ rule table.init elem, tbl => table.copy tbl, elem
 @says "Dropping a segment sets its per-instance length to zero, even after a previous drop"
 rule elem.drop slot
     set r0, 0
-    st [s2 + slot * 8 + 8], r0
+    ld r3, [s2 + slot * 8 + 8]
+    st [r3 + 0], r0
 end

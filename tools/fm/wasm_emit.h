@@ -94,7 +94,8 @@ static void emit_call(Reader *r, uint32_t index) {
 
 /* Only validated function IDs are compared. Guest words never become
  * native pointers. Structurally identical types can have different indices. */
-static void emit_indirect(Reader *r, Signature sig, uint32_t table) {
+static void emit_indirect(Reader *r, uint32_t type, uint32_t table) {
+    Signature sig = type_at(r, type);
     emit_line(r, "wl.dispatch %zu\n", fw_table_slot(r->lower->module, table));
     for (size_t i = 0; i < r->v->funcs.n; ++i) {
         Function fn = r->v->funcs.p[i];
@@ -104,6 +105,7 @@ static void emit_indirect(Reader *r, Signature sig, uint32_t table) {
         emit_call(r, (uint32_t)i);
         emit_line(r, "wl.next_target\n");
     }
+    emit_line(r, "wl.foreign %u, %zu, %zu\n", type, sig.in.n, sig.out.n);
     emit_line(r, "wl.dispatch_end %zu\n", sig.in.n);
     emit_types(r, sig.out);
 }
@@ -159,7 +161,7 @@ static void emit_instruction(Reader *r, const struct opcode *op, uint64_t value,
     } else if (l->module && !strcmp(name, "w.call")) {
         emit_call(r, (uint32_t)value);
     } else if (l->module && !strcmp(name, "call_indirect")) {
-        emit_indirect(r, type_at(r, (uint32_t)value), second);
+        emit_indirect(r, (uint32_t)value, second);
     } else if (!strcmp(name, "ref.func")) {
         emit_line(r, "ref.func %" PRIu64 "\n", value);
     } else if (!strcmp(name, "ref.null")) {

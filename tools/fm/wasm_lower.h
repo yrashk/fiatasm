@@ -32,8 +32,10 @@ struct fw_module {
     size_t nimports;
     struct table_plan {
         uint32_t minimum, maximum;
+        uint8_t type, bounded;
+        struct resource_name source;
     } *tables;
-    size_t ntables;
+    size_t ntables, imported_tables;
     struct element_plan {
         uint64_t *refs;
         uint32_t table, offset, size, mode, from_global;
@@ -46,12 +48,17 @@ struct fw_module {
         unsigned kind;
     } *exports;
     size_t nexports;
+    struct signature_plan {
+        const uint8_t *params, *results;
+        size_t nargs, nresults;
+    } *types;
+    size_t ntypes;
     int has_start;
     uint32_t start;
 };
 
 /* Word offsets relative to the first global, shared by code and instance.
- * Segment and import pairs precede [base, length, maximum] table triples. */
+ * Segment and import pairs precede [base, &length, maximum] table triples. */
 static inline size_t fw_table_slot(const fw_module *m, size_t index) {
     return m->nglobals + 2 * (m->nsegments + m->nimports) + 3 * index;
 }

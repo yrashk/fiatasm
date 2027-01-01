@@ -1,18 +1,46 @@
-; Core script host resources for data, global and memory_grow.
-; A Wasm module without code. Each instance owns a distinct bounded memory
-; and exports both integer constants as immutable globals.
+; Core script host memory, table and globals for named imports.
+; Each instance owns a distinct bounded memory and funcref table
+; and exports immutable integer and floating-point globals.
 include "../lib/wasm-mod.fi"
+@says "The Core spectest table starts with ten null references and can grow to twenty"
+@from "WebAssembly Core Spec 2.0, §5.3.4 Limits & §5.3.6 Table Types"
+rule spectest.table
+    emit 1, funcref, 0x01
+    uleb 10
+    uleb 20
+    ghost wasm_cnt[WASM_SEC_TABLE] = wasm_cnt[WASM_SEC_TABLE] + 1
+end
+
+@says "The two immutable spectest floats are 666.6 rounded to the target precision"
+@from "WebAssembly Core Spec 2.0, §5.5.9 Global Section"
+rule spectest.floats
+    emit 1, f32, 0
+    f32.const 0x4426a666
+    finish
+    emit 1, f64, 0
+    f64.const 0x4084d4cccccccccd
+    finish
+    ghost wasm_cnt[WASM_SEC_GLOBAL] = wasm_cnt[WASM_SEC_GLOBAL] + 2
+end
+
 wasm.module
+    wasm.tables
+        spectest.table
+    wasm.tables_end
     wasm.memories
         wasm.memory_bounded 1, 2
     wasm.memories_end
     wasm.globals
         wasm.global_i32 0, 666
         wasm.global_i64 0, 666
+        spectest.floats
     wasm.globals_end
     wasm.exports
+        wasm.export_table "table", 0
         wasm.export_mem "memory", 0
         wasm.export_global "global_i32", 0
         wasm.export_global "global_i64", 1
+        wasm.export_global "global_f32", 2
+        wasm.export_global "global_f64", 3
     wasm.exports_end
 wasm.endmodule

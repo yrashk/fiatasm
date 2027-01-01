@@ -19,10 +19,21 @@ static const struct {
 #include "wasm_rules.h"
 };
 
+struct registration {
+    struct registration *next;
+    fw_instance *provider;
+    const fw_program *program;
+    fw_entry linked;
+};
+
 struct fw_instance {
     const fw_module *module;
     uint64_t length;
     int bounded;
+    struct registration *references;
+    fw_instance *self;
+    int (*dispatch)(fw_instance *, uint64_t *, uint64_t, uint32_t);
+    uint64_t tag; /* Immediately before state[0], read by ref.func and wl.target. */
     uint64_t state[];
 };
 
@@ -31,7 +42,8 @@ struct fw_program {
     void *code;
     size_t size, slots, nargs;
     size_t nresults;
-    uint8_t executable, start, fp, params[];
+    uint32_t index;
+    uint8_t executable, start, fp, indexed, params[];
 };
 
 void fw_free(fw_program *p) {
@@ -79,7 +91,7 @@ static const char *publish(const Lower *l, fiat_bytes image, int execute, fw_pro
 
 static const char *compile(const fw_module *m, const char *arch, const uint8_t *bytes, size_t size,
                            const uint8_t *field,
-                           size_t field_size, int execute, int start, fw_program **out) {
+                           size_t field_size, int execute, int64_t target, fw_program **out) {
     if (!out) return "missing program output";
     *out = NULL;
     if (!field && field_size) return "null export name";
@@ -89,9 +101,10 @@ static const char *compile(const fw_module *m, const char *arch, const uint8_t *
     if (!arch || (strcmp(arch, "x64") && strcmp(arch, "a64") && strcmp(arch, "rv64")))
         return "unsupported target";
     Lower l = {.module = m, .arch = arch, .field = field, .field_size = field_size};
-    if (start) {
-        l.start = l.found = 1;
-        l.target = m->start;
+    if (target) {
+        l.start = target < 0;
+        l.found = 1;
+        l.target = l.start ? m->start : (uint32_t)(target - 1);
     }
     const char *error = fw_lower(bytes, size, &l);
     if (!error) {
@@ -108,6 +121,10 @@ static const char *compile(const fw_module *m, const char *arch, const uint8_t *
                 error = publish(&l, fiat_out(f), execute, out);
             fiat_free(f);
         }
+    }
+    if (!error && target > 0) {
+        (*out)->indexed = 1;
+        (*out)->index = (uint32_t)(target - 1);
     }
     free(l.text);
     return error;
@@ -144,16 +161,54 @@ const char *fw_start(const fw_module *m, int executable, fw_program **out) {
     if (!out) return "missing program output";
     *out = NULL;
     if (!m || !m->has_start) return "no start function";
-    return compile(m, "x64", m->bytes, m->size, NULL, 0, !!executable, 1, out);
+    return compile(m, "x64", m->bytes, m->size, NULL, 0, !!executable, -1, out);
+}
+
+const char *fw_function(const fw_module *m, uint32_t index, int executable, fw_program **out) {
+    if (!m) return "missing module";
+    return compile(m, "x64", m->bytes, m->size, NULL, 0, !!executable, (int64_t)index + 1, out);
+}
+
+const char *fw_register(fw_instance *caller, fw_instance *provider,
+                        const fw_program *p, fw_entry linked) {
+    if (!caller || !provider || !p || !p->indexed || provider->module != p->module ||
+        p->executable == !!linked) return "invalid function registration";
+    struct registration *r = malloc(sizeof *r);
+    if (!r) return "out of memory";
+    *r = (struct registration){caller->references, provider, p, linked};
+    caller->references = r;
+    return NULL;
+}
+
+static int dispatch(fw_instance *caller, uint64_t *slots, uint64_t ref, uint32_t type) {
+    if (type >= caller->module->ntypes) return 19;
+    const struct signature_plan *sig = caller->module->types + type;
+    for (struct registration *r = caller->references; r; r = r->next) {
+        const fw_program *p = r->program;
+        if (ref != (r->provider->tag | ((uint64_t)p->index + 1))) continue;
+        if (sig->nargs != p->nargs || sig->nresults != p->nresults ||
+            (p->nargs && memcmp(sig->params, p->params, p->nargs)) ||
+            (p->nresults && memcmp(sig->results, p->params + p->nargs, p->nresults)))
+            return 19;
+        return fw_invoke_many(r->provider, p, r->linked, slots, p->nargs, slots, p->nresults);
+    }
+    return 19;
 }
 
 void fw_instance_free(fw_instance *instance) {
     if (!instance) return;
+    while (instance->references) {
+        struct registration *r = instance->references;
+        instance->references = r->next;
+        free(r);
+    }
     const fw_module *m = instance->module;
-    for (size_t i = 0; i < m->ntables; ++i) {
+    for (size_t i = m->imported_tables; i < m->ntables; ++i) {
         uint64_t *table = instance->state + 5 + fw_table_slot(m, i);
         if (table[0]) munmap((void *)(uintptr_t)table[0], table[2] * 8);
     }
+    for (size_t i = 0; i < m->nelements; ++i)
+        free((void *)(uintptr_t)instance->state[5 + fw_element_slot(m, i)]);
     if (instance->state[0] && !m->memory_import.module)
         munmap((void *)(uintptr_t)instance->state[0], instance->state[2]);
     free(instance);
@@ -228,7 +283,12 @@ const char *fw_instance_link(const fw_module *m, const fw_binding *bindings,
 }
 
 static const char *resolve(const struct resource_name *source, const fw_provider *providers,
-                           size_t count, unsigned kind, fw_instance **owner, uint32_t *index) {
+                           size_t count, unsigned kind, fw_instance **owner, uint32_t *index,
+                           const fw_binding *bindings, size_t nbindings) {
+    for (size_t i = 0; i < nbindings; ++i)
+        if (matches(source->module, source->module_size, bindings[i].module) &&
+            matches(source->field, source->field_size, bindings[i].field))
+            return "incompatible import type";
     for (size_t i = 0; i < count; ++i) {
         if (!matches(source->module, source->module_size, providers[i].name)) continue;
         *owner = providers[i].instance;
@@ -242,12 +302,13 @@ static const char *resolve(const struct resource_name *source, const fw_provider
     return "unknown import";
 }
 
-static const char *resources(fw_instance *instance, const fw_provider *providers, size_t count) {
+static const char *resources(fw_instance *instance, const fw_provider *providers, size_t count,
+                             const fw_binding *bindings, size_t nbindings) {
     const fw_module *m = instance->module;
     fw_instance *owner = NULL;
     uint32_t index = 0;
     if (m->memory_import.module) {
-        const char *err = resolve(&m->memory_import, providers, count, 2, &owner, &index);
+        const char *err = resolve(&m->memory_import, providers, count, 2, &owner, &index, bindings, nbindings);
         if (err) return err;
         uint64_t current = *(uint64_t *)(uintptr_t)owner->state[1];
         if (current < m->minimum || (m->memory_bounded &&
@@ -263,17 +324,42 @@ static const char *resources(fw_instance *instance, const fw_provider *providers
     for (size_t i = 0; i < m->nglobals; ++i) {
         const struct global_plan *g = m->globals + i;
         if (i < m->imported_globals) {
-            const char *err = resolve(&g->source, providers, count, 3, &owner, &index);
+            const char *err = resolve(&g->source, providers, count, 3, &owner, &index, bindings, nbindings);
             if (err) return err;
             const struct global_plan *actual = owner->module->globals + index;
             if (actual->type != g->type || actual->mut != g->mut) return "incompatible import type";
-            if (g->type == 0x70) return "unsupported cross-instance function reference";
             instance->state[5 + i] = (uintptr_t)global_slot(owner, index);
         } else {
             instance->state[5 + i] = g->from_global ?
                 *global_slot(instance, g->from_global - 1) : g->bits;
+            if (!g->from_global && g->type == 0x70 && g->bits)
+                instance->state[5 + i] |= instance->tag;
         }
     }
+    /* Length cells survive re-export. The following word points at the
+     * original definition, whose declared limits govern every import. */
+    uint64_t *cells = instance->state + 5 + fw_element_slot(m, m->nelements);
+    for (size_t i = 0; i < m->ntables; ++i) {
+        const struct table_plan *plan = m->tables + i;
+        uint64_t *table = instance->state + 5 + fw_table_slot(m, i);
+        if (i < m->imported_tables) {
+            const char *err = resolve(&plan->source, providers, count, 1, &owner, &index, bindings, nbindings);
+            if (err) return err;
+            uint64_t *src = owner->state + 5 + fw_table_slot(owner->module, index);
+            uint64_t *cell = (uint64_t *)(uintptr_t)src[1];
+            const struct table_plan *def = (const struct table_plan *)(uintptr_t)cell[1];
+            if (def->type != plan->type || cell[0] < plan->minimum ||
+                (plan->bounded && (!def->bounded || def->maximum > plan->maximum)))
+                return "incompatible import type";
+            memcpy(table, src, 3 * sizeof *table);
+        } else {
+            cells[2*i] = plan->minimum;
+            cells[2*i + 1] = (uintptr_t)plan;
+            table[1] = (uintptr_t)(cells + 2*i);
+        }
+    }
+    for (size_t i = 0; i < m->nelements; ++i)
+        instance->state[5 + fw_element_slot(m, i) + 1] = (uintptr_t)(cells + 2*m->ntables + i);
     return NULL;
 }
 
@@ -281,7 +367,19 @@ static uint32_t initial_offset(const fw_instance *instance, uint32_t source, uin
     return source ? (uint32_t)*global_slot(instance, source - 1) : literal;
 }
 
-static const char *instantiate(const fw_module *m, const fw_binding *bindings, size_t count,
+const char *fw_instance_bind(const fw_module *m, const fw_binding *bindings, size_t count,
+                               const fw_provider *providers, size_t nproviders,
+                               const fw_program *start, fw_entry linked, int *trap, fw_instance **out) {
+    const char *error = fw_instance_bind_keep(m, bindings, count, providers, nproviders,
+                                               start, linked, trap, out);
+    if (error && out && *out) {
+        fw_instance_free(*out);
+        *out = NULL;
+    }
+    return error;
+}
+
+const char *fw_instance_bind_keep(const fw_module *m, const fw_binding *bindings, size_t count,
                                const fw_provider *providers, size_t nproviders,
                                const fw_program *start, fw_entry linked, int *trap, fw_instance **out) {
     if (trap) *trap = 0;
@@ -295,33 +393,24 @@ static const char *instantiate(const fw_module *m, const fw_binding *bindings, s
     if (count && !bindings) return "missing bindings";
     if (nproviders && !providers) return "missing providers";
     /* Section counts are u32, so all sums fit in the 64-bit host size. */
-    size_t words = 5 + fw_element_slot(m, m->nelements);
+    size_t words = 5 + fw_element_slot(m, m->nelements) + 2*m->ntables + m->nelements;
     if (words > INT32_MAX / 8) return "instance too large";
     fw_instance *instance = calloc(1, sizeof *instance + words * 8);
     if (!instance) return "out of memory";
+    static uint64_t next_tag;
+    uint64_t id = __atomic_add_fetch(&next_tag, 1, __ATOMIC_RELAXED);
+    if (id > UINT32_MAX) {
+        free(instance);
+        return "function reference namespace exhausted";
+    }
+    instance->self = instance;
+    instance->dispatch = dispatch;
+    instance->tag = id << 32;
     instance->module = m;
-    const char *error = resources(instance, providers, nproviders);
+    const char *error = resources(instance, providers, nproviders, bindings, count);
     if (error) {
         free(instance);
         return error;
-    }
-    for (size_t i = 0; i < m->nelements; ++i) {
-        const struct element_plan *e = &m->elements[i];
-        if (!(e->mode & 1) &&
-            (uint64_t)initial_offset(instance, e->from_global, e->offset) + e->size >
-                m->tables[e->table].minimum) {
-            free(instance);
-            return "out of bounds table access";
-        }
-    }
-    uint64_t length = *(uint64_t *)(uintptr_t)instance->state[1];
-    for (size_t i = 0; i < m->nsegments; ++i) {
-        const struct segment *seg = &m->segments[i];
-        if (!seg->passive &&
-            (uint64_t)initial_offset(instance, seg->from_global, seg->offset) + seg->size > length) {
-            free(instance);
-            return "out of bounds memory access";
-        }
     }
     /* Active segments are dropped at instantiation. Passive bytes belong
      * to the module, but each instance can drop its own view. */
@@ -337,11 +426,19 @@ static const char *instantiate(const fw_module *m, const fw_binding *bindings, s
         const char *error = bind_import(m->imports + i, bindings, count,
                                         data + 2 * (m->nsegments + i));
         if (error) {
+            const struct host_import *imp = m->imports + i;
+            for (size_t j = 0; j < nproviders; ++j) {
+                if (!providers[j].instance ||
+                    !matches(imp->module, imp->module_size, providers[j].name)) continue;
+                const struct export_plan *e = lookup(providers[j].instance->module,
+                                                     imp->field, imp->field_size);
+                if (e && e->kind) error = "incompatible import type";
+            }
             free(instance);
             return error;
         }
     }
-    for (size_t i = 0; i < m->ntables; ++i) {
+    for (size_t i = m->imported_tables; i < m->ntables; ++i) {
         uint64_t *table = instance->state + 5 + fw_table_slot(m, i);
         const struct table_plan *plan = &m->tables[i];
         if (!plan->maximum) continue;
@@ -359,20 +456,7 @@ static const char *instantiate(const fw_module *m, const fw_binding *bindings, s
             return "cannot reserve table";
         }
         table[0] = (uintptr_t)base;
-        table[1] = plan->minimum;
         table[2] = maximum;
-    }
-    for (size_t i = 0; i < m->nelements; ++i) {
-        const struct element_plan *e = &m->elements[i];
-        if (e->mode == 1) {
-            uint64_t *view = instance->state + 5 + fw_element_slot(m, i);
-            view[0] = (uintptr_t)e->refs;
-            view[1] = e->size;
-        } else if (!(e->mode & 1) && e->size) {
-            uint64_t base = instance->state[5 + fw_table_slot(m, e->table)];
-            uint32_t offset = initial_offset(instance, e->from_global, e->offset);
-            memcpy((uint64_t *)(uintptr_t)base + offset, e->refs, (size_t)e->size * 8);
-        }
     }
     if (!m->memory_import.module && m->maximum) {
         /* Reserve all possible pages. Linux supplies zero pages on demand.
@@ -385,18 +469,57 @@ static const char *instantiate(const fw_module *m, const fw_binding *bindings, s
         }
         instance->state[0] = (uintptr_t)base;
     }
+    /* Core 2.0 initializes elements before data. Check one whole segment
+     * at a time. A later trap leaves earlier writes visible to importers. */
+    for (size_t i = 0; i < m->nelements; ++i) {
+        const struct element_plan *e = &m->elements[i];
+        if (!(e->mode & 1)) {
+            uint64_t *table = instance->state + 5 + fw_table_slot(m, e->table);
+            uint64_t end = (uint64_t)initial_offset(instance, e->from_global, e->offset) + e->size;
+            if (end > *(uint64_t *)(uintptr_t)table[1]) {
+                if (trap) *trap = 16;
+                *out = instance;
+                return "out of bounds table access";
+            }
+        }
+        if (!e->size || e->mode == 3) continue;
+        uint64_t *dest;
+        if (e->mode == 1) {
+            uint64_t *view = instance->state + 5 + fw_element_slot(m, i);
+            dest = calloc(e->size, sizeof *dest);
+            if (!dest) {
+                fw_instance_free(instance);
+                return "out of memory";
+            }
+            view[0] = (uintptr_t)dest;
+            *(uint64_t *)(uintptr_t)view[1] = e->size;
+        } else {
+            uint64_t base = instance->state[5 + fw_table_slot(m, e->table)];
+            dest = (uint64_t *)(uintptr_t)base + initial_offset(instance, e->from_global, e->offset);
+        }
+        for (uint32_t j = 0; j < e->size; ++j) {
+            uint64_t ref = e->refs[j];
+            dest[j] = ref >> 63 ? *global_slot(instance, (uint32_t)ref) :
+                      ref ? instance->tag | ref : 0;
+        }
+    }
     for (size_t i = 0; i < m->nsegments; ++i) {
         const struct segment *seg = &m->segments[i];
-        if (!seg->passive && seg->size) {
+        if (!seg->passive) {
             uint32_t offset = initial_offset(instance, seg->from_global, seg->offset);
-            memcpy((uint8_t *)(uintptr_t)instance->state[0] + offset, seg->bytes, seg->size);
+            if ((uint64_t)offset + seg->size > *(uint64_t *)(uintptr_t)instance->state[1]) {
+                if (trap) *trap = 14;
+                *out = instance;
+                return "out of bounds memory access";
+            }
+            if (seg->size) memcpy((uint8_t *)(uintptr_t)instance->state[0] + offset, seg->bytes, seg->size);
         }
     }
     if (start) {
         int status = fw_invoke_many(instance, start, linked, NULL, 0, NULL, 0);
         if (status) {
             if (trap) *trap = status;
-            fw_instance_free(instance);
+            *out = instance;
             return "start function failed";
         }
     }
@@ -407,12 +530,12 @@ static const char *instantiate(const fw_module *m, const fw_binding *bindings, s
 const char *fw_instance_start(const fw_module *m, const fw_binding *bindings,
                               size_t count, const fw_program *start, fw_entry linked,
                               int *trap, fw_instance **out) {
-    return instantiate(m, bindings, count, NULL, 0, start, linked, trap, out);
+    return fw_instance_bind(m, bindings, count, NULL, 0, start, linked, trap, out);
 }
 
 const char *fw_instance_import(const fw_module *m, const fw_provider *providers,
                                size_t count, fw_instance **out) {
-    return instantiate(m, NULL, 0, providers, count, NULL, NULL, NULL, out);
+    return fw_instance_bind(m, NULL, 0, providers, count, NULL, NULL, NULL, out);
 }
 
 static int invoke(fw_instance *instance, const fw_program *p, fw_entry linked,
@@ -421,6 +544,10 @@ static int invoke(fw_instance *instance, const fw_program *p, fw_entry linked,
         p->nresults > capacity || (p->nresults && !result) || (!args && nargs) ||
         nargs != p->nargs || p->module != (instance ? instance->module : NULL))
         return -1;
+    /* Calls through registered tables and host imports can return to the
+     * same instance. Bound nested native entries across the whole thread. */
+    static __thread unsigned entries;
+    if (entries >= 32) return 15;
     uint64_t *slots = calloc(p->slots, sizeof *slots);
     if (!slots) return -2;
     for (size_t i = 0; i < nargs; ++i)
@@ -440,12 +567,16 @@ static int invoke(fw_instance *instance, const fw_program *p, fw_entry linked,
     }
 #endif
     if (instance) {
+        uint64_t limit = instance->state[3], depth = instance->state[4];
+        ++entries;
         instance->state[3] = (uintptr_t)(slots + p->slots);
         instance->state[4] = 0;
         fw_entry entry = linked;
         if (!entry) memcpy(&entry, &p->code, sizeof entry);
         status = entry(slots, instance->state);
-        instance->state[3] = 0;
+        instance->state[3] = limit;
+        instance->state[4] = depth;
+        --entries;
     } else {
         int (*entry)(uint64_t *);
         memcpy(&entry, &p->code, sizeof entry);

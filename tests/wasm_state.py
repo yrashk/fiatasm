@@ -41,6 +41,10 @@ def state_api():
     lib.fw_global_get.restype = c.c_char_p
     lib.fw_invoke.argtypes = [ptr, *lib.fw_call.argtypes]
     lib.fw_invoke.restype = c.c_int
+    lib.fw_function.argtypes = [ptr, c.c_uint32, c.c_int, out]
+    lib.fw_function.restype = c.c_char_p
+    lib.fw_register.argtypes = [ptr, ptr, ptr, ptr]
+    lib.fw_register.restype = c.c_char_p
     lib.fw_export_aot.argtypes = lib.fw_export.argtypes
     lib.fw_export_aot.restype = c.c_char_p
     lib.fw_linked.argtypes = [ptr, ptr, ptr, *lib.fw_call.argtypes[1:]]
@@ -75,9 +79,13 @@ class Module:
                 (root / 'init.bin').write_bytes(image(self.lib, start)[0])
                 assembly += ['.globl init_guest', 'init_guest:', '.incbin "init.bin"']
             for i, name in enumerate(names):
-                field = name.encode()
-                program = own(self.stack, self.lib.fw_free, self.lib.fw_export_aot,
-                              self.handle, field, len(field))
+                if isinstance(name, int):
+                    program = own(self.stack, self.lib.fw_free, self.lib.fw_function,
+                                  self.handle, name, 0)
+                else:
+                    field = name.encode()
+                    program = own(self.stack, self.lib.fw_free, self.lib.fw_export_aot,
+                                  self.handle, field, len(field))
                 self.linked[name] = program, f'entry{i}'
                 code, _ = image(self.lib, program)
                 (root / f'{i}.bin').write_bytes(code)

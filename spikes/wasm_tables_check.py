@@ -112,15 +112,16 @@ def native(arch):
             lines.append('set r1, 0')
         lines += ['assert w_sp[0] == 0, "wrong table stack effect"', 'set r0, 0', 'jmp save']
     lines += ['wasm.trap_table:', 'set r0, 1', 'set r1, 0', 'save:', 'lea r2, record',
-              'st [r2 + 0], r0', 'st [r2 + 8], r1', 'ld r0, [s2 + 8]', 'st [r2 + 16], r0',
-              'ld r0, [s2 + 32]', 'st [r2 + 24], r0', 'mov r1, r2', 'set r2, 128',
+              'st [r2 + 0], r0', 'st [r2 + 8], r1', 'ld r0, [s2 + 8]', 'ld r0, [r0 + 0]', 'st [r2 + 16], r0',
+              'ld r0, [s2 + 32]', 'ld r0, [r0 + 0]', 'st [r2 + 24], r0', 'mov r1, r2', 'set r2, 128',
               'set r0, 1', 'call write', 'add s1, 24', 'lea r0, inputs_end',
               'jne s1, r0, again', 'set r0, 0', 'sys.exit', 'write:', 'sys.write',
               'align 8', 'inputs:']
     for name, a, b, count in CASES:
         value = REFS[b] if name in REF_INPUT else b
         lines.append(f'emit 8, {list(OPS).index(name)}, {a}, {value}, {count}')
-    lines += ['inputs_end:', 'state:', 'emit 8, tab_a, 4, 8, tab_b, 0, 4, elems, 4',
+    lines += ['inputs_end:', 'state:', 'emit 8, tab_a, na, 8, tab_b, nb, 4, elems, ne',
+              'na:', 'emit 8, 4', 'nb:', 'emit 8, 0', 'ne:', 'emit 8, 4',
               'elems:', 'emit 8, ' + ', '.join(map(str, REFS[1:])), 'image_end:',
               'record:', 'fill 32', 'tab_a:', 'fill 64', 'tab_b:', 'fill 32',
               'stack:', 'fill 24', 'bss_end:']

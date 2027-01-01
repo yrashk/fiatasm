@@ -1,4 +1,4 @@
-"""Core data, global and memory_grow scripts with named Wasm resource imports."""
+"""Core data, elem, global, memory_grow and table_grow with named resource imports."""
 
 from contextlib import ExitStack
 import ctypes as c
@@ -7,10 +7,11 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from wasm_state import Module, scalar
+from wasm_state import Module, own, scalar
 
 
-TRAPS = {'out of bounds memory access': 14, 'undefined element': 17}
+TRAPS = {'out of bounds memory access': 14, 'out of bounds table access': 16,
+         'undefined element': 17, 'uninitialized element': 18}
 
 
 class Provider(c.Structure):
@@ -44,6 +45,20 @@ def spectest(lib, stack):
     return {'spectest': provider.instance()}, {'spectest': provider.instance()}
 
 
+def register_targets(caller, provider, indices):
+    consumer, jit = caller
+    module, owner = provider
+    lib = module.lib
+    for index in indices:
+        program = own(module.stack, lib.fw_free, lib.fw_function, module.handle, index, 1)
+        aot, symbol = module.linked[index]
+        for args in ((jit, owner, program, None),
+                     (consumer.aot, module.aot, aot, getattr(module.guest, symbol))):
+            error = lib.fw_register(*args)
+            if error:
+                raise ValueError(error.decode())
+
+
 def resources(lib, path):
     lib.fw_instance_import.argtypes = [c.c_void_p, c.POINTER(Provider), c.c_size_t,
                                        c.POINTER(c.c_void_p)]
@@ -51,8 +66,8 @@ def resources(lib, path):
     commands = json.loads(path.read_bytes())['commands']
     count = 0
     named = {}
-    # Keep providers alive until every consumer has gone away, including
-    # memory_grow's second registration of the same, now larger memory.
+    # Keep providers alive through re-export. An anonymous element initializer
+    # can also leave its own function references in a shared table.
     with ExitStack() as keep, ExitStack() as scratch:
         providers = spectest(lib, keep)
         for pos, cmd in enumerate(commands):
@@ -64,7 +79,8 @@ def resources(lib, path):
                 if kind == 'module':
                     scratch.close()
                 data = (path.parent / cmd['filename']).read_bytes()
-                module = Consumer(lib, keep if key else scratch, data)
+                lifetime = keep if key or path.stem == 'elem' else scratch
+                module = Consumer(lib, lifetime, data)
                 module.providers = providers
                 if kind == 'assert_uninstantiable':
                     for linked in (False, True):
@@ -84,10 +100,19 @@ def resources(lib, path):
                     action = item.get('action')
                     if action and action.get('module', key if local else None) == key:
                         fields[action['field']] = None
+                # elem installs private functions into another module's table
+                # and exports one through a global. Link both representations.
+                targets = {'$module2': (0, 1), '$module3': (0, 1), '$module4': (0,)}
+                if path.stem == 'elem':
+                    fields.update(dict.fromkeys(targets.get(key, ())))
                 if fields:
                     module.link(fields)
                 else:
                     module.aot = module.instance(linked=True)
+                if path.stem == 'elem' and key in ('$module2', '$module3'):
+                    register_targets(named['$module1'], current, targets[key])
+                if 'call_imported_elem' in fields:
+                    register_targets(current, named['$module4'], targets['$module4'])
             elif kind == 'register':
                 module, jit = named[cmd['name']]
                 providers[0][cmd['as']] = jit

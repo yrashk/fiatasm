@@ -215,7 +215,7 @@ rule wl.host slot, nargs, nresults
     end
 end
 
-; A reference is an opaque word. Zero is null and function i is i+1.
+; A reference is an opaque word. Zero is null and function i is i+1 plus the instance tag.
 @says "Push the null reference of the declared type"
 rule ref.null ty
     set r0, 0
@@ -227,6 +227,10 @@ end
 @says "Use one-based IDs so that function zero is distinct from null"
 rule ref.func idx
     set r0, idx + 1
+    if w_stateful[0]
+        ld r1, [s2 + -48]
+        add r0, r1
+    end
     st [s0 + 0], r0
     add s0, 8
     wl.push_ty funcref
@@ -251,6 +255,7 @@ rule wl.dispatch slot
     sub s0, 8
     ld4 r0, [s0 + 0]
     ld r1, [s2 + slot * 8 + 8]
+    ld r1, [r1 + 0]
     jae r0, r1, wasm.trap_undefined
     ld r1, [s2 + slot * 8]
     shl r0, 3
@@ -267,6 +272,10 @@ rule wl.target idx
     ghost w_arm[0] = w_seq[0]
     ghost w_seq[0] = w_seq[0] + 1
     set r0, idx + 1
+    if w_stateful[0]
+        ld r1, [s2 + -48]
+        add r0, r1
+    end
     jne r5, r0, last(w_next[w_arm[0]])
 end
 
@@ -278,9 +287,29 @@ rule wl.next_target
     ghost w_sp[0] = w_dispatch_sp[0]
 end
 
-@says "A non-null ID without a matching callee has the wrong signature"
+@says "Ask the host to resolve a registered reference and compare its structural signature"
+rule wl.foreign typeidx, nargs, nresults
+    if nargs > 0
+        sub s0, nargs * 8
+    end
+    ld r0, [s2 + -64]
+    mov r1, s0
+    mov r2, r5
+    set r3, typeidx
+    ld r4, [s2 + -56]
+    ld r5, [s2 + -32]
+    st [r5 + 0], s4
+    callr r4
+    ld r5, [s2 + -32]
+    ld s4, [r5 + 0]
+    jne r6, 0, wasm.propagate
+    if nresults > 0
+        add s0, nresults * 8
+    end
+end
+
+@says "Join successful local and foreign calls at the same stack height"
 rule wl.dispatch_end nargs
-    jmp wasm.trap_indirect
 .done:
     ghost w_join[w_dispatch_id[0]] = .done
     ghost w_sp[0] = w_dispatch_sp[0] - nargs
