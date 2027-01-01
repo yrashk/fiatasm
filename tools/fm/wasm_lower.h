@@ -7,11 +7,21 @@ struct fw_module {
     size_t size;
     uint8_t *bytes;
     uint64_t minimum, maximum;
-    uint64_t *globals;
-    size_t nglobals;
+    int memory_bounded;
+    struct resource_name {
+        const uint8_t *module, *field;
+        size_t module_size, field_size;
+    } memory_import;
+    struct global_plan {
+        struct resource_name source;
+        uint64_t bits;
+        uint32_t from_global;
+        uint8_t type, mut;
+    } *globals;
+    size_t nglobals, imported_globals;
     struct segment {
         const uint8_t *bytes;
-        uint32_t offset, size;
+        uint32_t offset, size, from_global;
         int passive;
     } *segments;
     size_t nsegments;
@@ -26,7 +36,7 @@ struct fw_module {
     size_t ntables;
     struct element_plan {
         uint64_t *refs;
-        uint32_t table, offset, size, mode;
+        uint32_t table, offset, size, mode, from_global;
     } *elements;
     size_t nelements;
     struct export_plan {

@@ -1,0 +1,111 @@
+"""Core data, global and memory_grow scripts with named Wasm resource imports."""
+
+from contextlib import ExitStack
+import ctypes as c
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+
+from wasm_state import Module, scalar
+
+
+TRAPS = {'out of bounds memory access': 14, 'undefined element': 17}
+
+
+class Provider(c.Structure):
+    _fields_ = [('name', c.c_char_p), ('instance', c.c_void_p)]
+
+
+class Consumer(Module):
+    def instance(self, linked=False, failure=None):
+        # Module.link loads its entry points before asking for the AOT instance.
+        jit_providers, aot_providers = self.providers
+        registry = aot_providers if linked or hasattr(self, 'guest') else jit_providers
+        entries = (Provider * len(registry))(
+            *(Provider(name.encode(), state) for name, state in registry.items()))
+        instance = c.c_void_p()
+        error = self.lib.fw_instance_import(self.handle, entries, len(entries), c.byref(instance))
+        if instance:
+            self.stack.callback(self.lib.fw_instance_free, instance)
+        if failure is not None:
+            if error != failure.encode() or instance:
+                raise AssertionError(f'expected instantiation failure {failure!r}, got {error!r}')
+        elif error or not instance:
+            raise ValueError(f'cannot instantiate module: {error!r}')
+        return instance
+
+
+def spectest(lib, stack):
+    with tempfile.TemporaryDirectory() as tmp:
+        wasm = Path(tmp) / 'spectest.wasm'
+        subprocess.run(['build/fiat0', 'tests/wasm_spectest.fi', wasm], check=True)
+        provider = Module(lib, stack, wasm.read_bytes())
+    return {'spectest': provider.instance()}, {'spectest': provider.instance()}
+
+
+def resources(lib, path):
+    lib.fw_instance_import.argtypes = [c.c_void_p, c.POINTER(Provider), c.c_size_t,
+                                       c.POINTER(c.c_void_p)]
+    lib.fw_instance_import.restype = c.c_char_p
+    commands = json.loads(path.read_bytes())['commands']
+    count = 0
+    named = {}
+    # Keep providers alive until every consumer has gone away, including
+    # memory_grow's second registration of the same, now larger memory.
+    with ExitStack() as keep, ExitStack() as scratch:
+        providers = spectest(lib, keep)
+        for pos, cmd in enumerate(commands):
+            kind = cmd['type']
+            if kind in ('assert_invalid', 'assert_malformed'):
+                continue  # binary gate
+            if kind in ('module', 'assert_uninstantiable'):
+                key = cmd.get('name')
+                if kind == 'module':
+                    scratch.close()
+                data = (path.parent / cmd['filename']).read_bytes()
+                module = Consumer(lib, keep if key else scratch, data)
+                module.providers = providers
+                if kind == 'assert_uninstantiable':
+                    for linked in (False, True):
+                        module.instance(linked=linked, failure=cmd['text'])
+                    count += 1
+                    continue
+                current = module, module.instance()
+                if key:
+                    named[key] = current
+                fields = {}
+                local = True
+                for item in commands[pos+1:]:
+                    if item['type'] == 'module':
+                        if key is None:
+                            break
+                        local = False
+                    action = item.get('action')
+                    if action and action.get('module', key if local else None) == key:
+                        fields[action['field']] = None
+                if fields:
+                    module.link(fields)
+                else:
+                    module.aot = module.instance(linked=True)
+            elif kind == 'register':
+                module, jit = named[cmd['name']]
+                providers[0][cmd['as']] = jit
+                providers[1][cmd['as']] = module.aot
+            elif kind in ('assert_return', 'assert_trap', 'action'):
+                action = cmd['action']
+                if action['type'] != 'invoke':
+                    raise ValueError(action)
+                module, jit = named[action['module']] if 'module' in action else current
+                args = [scalar(arg) for arg in action['args']]
+                trap = TRAPS[cmd['text']] if kind == 'assert_trap' else 0
+                expected = None if trap else tuple(scalar(arg) for arg in cmd['expected']) or None
+                try:
+                    module.check(jit, action['field'], args, expected, trap)
+                except AssertionError as error:
+                    raise AssertionError(f"line {cmd['line']}: {error}") from error
+                count += kind != 'action'
+            else:
+                raise ValueError(kind)
+    print(f'{path.stem}: {count} assertions passed with independent JIT and AOT instances')
+    return count

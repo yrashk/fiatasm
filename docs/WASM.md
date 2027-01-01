@@ -28,7 +28,7 @@ floats requires SSE4.1. The C invocation functions set MXCSR to 0x1f80
 for floating-point arithmetic and restore it on return. Callers entering
 a raw image must provide the same environment.
 
-Non-function imports, sharing references across instances and SIMD
+Table imports, sharing function references across instances and SIMD
 execution remain open. Compile trusted inputs only. There is no execution
 time limit or sandbox.
 
@@ -92,6 +92,14 @@ has a host limit of 2²⁴ entries. The C header lists separate trap codes
 for bad indices, null entries and signature mismatches.
 
 ## Host functions and initialization
+
+Use `fw_instance_import` to bind memory and globals from named provider
+instances. Keep providers alive until all consumers are freed. Import
+matching checks current memory size, the declared maximum, global value
+types and mutability. Consumers share the memory length and mutable global
+storage with their providers. [The resource tests](../tests/wasm_resources.py)
+exercise re-export, growth and offsets taken from imported globals.
+Combining these imports with host callbacks or a start function remains open.
 
 Use `fw_instance_link` for function imports. Each `fw_binding` names the
 module and field, gives the exact parameter and result type bytes, and

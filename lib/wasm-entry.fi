@@ -1,6 +1,6 @@
 ; wasm-entry.fi – SysV AMD64, AAPCS64 and RV64 adapter for checked integer leaves.
 ; Input r0 points to zeroed 8-byte slots with arguments at the start.
-; Stateful calls pass r1 = [memory base, size, maximum, stack end, depth, globals...], all
+; Stateful calls pass r1 = [memory base, size pointer, maximum, stack end, depth, globals...], all
 ; 8-byte words. s2 points to globals, s3 to memory, s4 holds the byte size.
 ; s1 holds locals, s0 the next free operand. The host sizes both areas
 ; from validation. Preserve all nonvolatile registers. Return status
@@ -30,7 +30,8 @@ rule wl.entry slots, ty, stateful
         push s4
         mov s2, r1
         ld s3, [s2 + 0]
-        ld s4, [s2 + 8]
+        ld r2, [s2 + 8]
+        ld s4, [r2 + 0]
         add s2, 40
     end
     mov s1, r0
@@ -94,7 +95,8 @@ wasm.propagate:
         pop s1
         return
 .host:
-        st [s2 + -32], s4
+        ld r2, [s2 + -32]
+        st [r2 + 0], s4
         pop s4
         pop s3
         pop s2
@@ -202,9 +204,11 @@ rule wl.host slot, nargs, nresults
     mov r1, s0
     mov r2, s3
     mov r3, s4
-    st [s2 + -32], s4
+    ld r5, [s2 + -32]
+    st [r5 + 0], s4
     callr r4
-    ld s4, [s2 + -32]
+    ld r5, [s2 + -32]
+    ld s4, [r5 + 0]
     jne r6, 0, wasm.propagate
     if nresults > 0
         add s0, nresults * 8
@@ -280,4 +284,22 @@ rule wl.dispatch_end nargs
 .done:
     ghost w_join[w_dispatch_id[0]] = .done
     ghost w_sp[0] = w_dispatch_sp[0] - nargs
+end
+
+@says "An imported global slot points to its defining instance's storage, including through a re-export"
+rule wl.bound_global.get n
+    ld r0, [s2 + n * 8]
+    ld r1, [r0 + 0]
+    st [s0 + 0], r1
+    add s0, 8
+    wl.push_ty w_glob_ty[n]
+end
+
+@says "Validation has checked mutability. Store through the shared pointer."
+rule wl.bound_global.set n
+    wl.pop_ty w_glob_ty[n]
+    sub s0, 8
+    ld r0, [s2 + n * 8]
+    ld r1, [s0 + 0]
+    st [r0 + 0], r1
 end

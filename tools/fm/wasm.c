@@ -26,6 +26,7 @@ typedef struct {
     Validator *v;
     Lower *lower;
     uint64_t initial;
+    uint32_t initial_global;
     const uint8_t *bytes;
     size_t pos, end;
     uint32_t functions, bodies, segments, data_count;
@@ -144,6 +145,7 @@ static void limits(Reader *r, int memory) {
         if (r->v->memory) fail(r, "multiple memories");
         r->v->memory = 1;
         if (r->lower && r->lower->init) {
+            r->lower->init->memory_bounded = flags;
             r->lower->init->minimum = (uint64_t)min << 16;
             r->lower->init->maximum = (uint64_t)(flags ? max : 65536) << 16;
         }
@@ -275,6 +277,7 @@ static void expression(Reader *r) {
         if (r->v) instruction(r, op, a, b, lane, vector, block);
         if (r->lower && r->v->constant) {
             /* Zero denotes null. A function reference holds index + 1. */
+            r->initial_global = !strcmp(op->name, "global.get") ? a + 1 : 0;
             if (!strcmp(op->name, "ref.func")) r->initial = (uint64_t)a + 1;
             else r->initial = op->imm == W_I32 ? (uint32_t)bits : bits;
         }
@@ -320,6 +323,7 @@ static void element(Reader *r) {
         plan = &m->elements[m->nelements++];
         plan->table = table_index;
         plan->offset = (uint32_t)r->initial;
+        plan->from_global = r->initial_global;
         plan->size = count;
         plan->mode = mode & 3;
         if (count) {
@@ -334,6 +338,8 @@ static void element(Reader *r) {
             if (r->v) function_at(r, index)->declared = 1;
             r->initial = (uint64_t)index + 1;
         }
+        if (plan && (mode & 4) && r->initial_global)
+            fail(r, "unsupported imported reference in element expression");
         if (plan) plan->refs[i] = r->initial;
     }
 }
@@ -350,7 +356,8 @@ static void data(Reader *r) {
     const uint8_t *bytes = take(r, n);
     if (r->lower && r->lower->init) {
         fw_module *m = r->lower->init;
-        m->segments[m->nsegments++] = (struct segment){bytes, (uint32_t)r->initial, n, mode == 1};
+        m->segments[m->nsegments++] = (struct segment){
+            bytes, (uint32_t)r->initial, n, r->initial_global, mode == 1};
     }
 }
 
@@ -409,7 +416,14 @@ static void global(Reader *r, int imported) {
     if (r->lower && r->lower->init) {
         fw_module *m = r->lower->init;
         slot_type(r, g.type);
-        m->globals[m->nglobals++] = r->initial;
+        struct global_plan *plan = &m->globals[m->nglobals++];
+        plan->type = g.type;
+        plan->mut = g.mut;
+        if (imported) m->imported_globals++;
+        else {
+            plan->bits = r->initial;
+            plan->from_global = r->initial_global;
+        }
     }
     if (r->v) {
         APPEND(r->v->globals, g);
@@ -437,6 +451,8 @@ static void section(Reader *r, unsigned id) {
         fw_module *m = r->lower->init;
         if (n > r->end - r->pos) fail(r, "length out of bounds");
         if (id == 2) {
+            m->globals = calloc(n, sizeof *m->globals);
+            if (!m->globals) fail(r, "out of memory");
             m->imports = calloc(n, sizeof *m->imports);
             if (!m->imports) fail(r, "out of memory");
         } else if (id == 4) {
@@ -449,8 +465,11 @@ static void section(Reader *r, unsigned id) {
             m->elements = calloc(n, sizeof *m->elements);
             if (!m->elements) fail(r, "out of memory");
         } else if (id == 6) {
-            m->globals = calloc(n, sizeof *m->globals);
-            if (!m->globals) fail(r, "out of memory");
+            struct global_plan *plans = calloc(m->nglobals + n, sizeof *plans);
+            if (!plans) fail(r, "out of memory");
+            if (m->nglobals) memcpy(plans, m->globals, m->nglobals * sizeof *plans);
+            free(m->globals);
+            m->globals = plans;
         } else {
             m->segments = calloc(n, sizeof *m->segments);
             if (!m->segments) fail(r, "out of memory");
@@ -489,7 +508,9 @@ static void section(Reader *r, unsigned id) {
             Types module = name(r);
             Types field = name(r);
             unsigned kind = byte(r);
-            if (r->lower && kind != 0) fail(r, "unsupported non-function import");
+            fw_module *m = r->lower ? r->lower->init : NULL;
+            struct resource_name source = {module.p, field.p, module.n, field.n};
+            if (r->lower && kind == 1) fail(r, "unsupported table import");
             switch (kind) {
             case 0:
                 function(r, 1);
@@ -505,8 +526,14 @@ static void section(Reader *r, unsigned id) {
                 }
                 break;
             case 1: table(r); break;
-            case 2: limits(r, 1); break;
-            case 3: global(r, 1); break;
+            case 2:
+                limits(r, 1);
+                if (m) m->memory_import = source;
+                break;
+            case 3:
+                global(r, 1);
+                if (m) m->globals[m->nglobals - 1].source = source;
+                break;
             default: fail(r, "malformed import kind");
             }
             break;

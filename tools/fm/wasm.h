@@ -63,6 +63,11 @@ typedef struct {
 } fw_binding;
 const char *fw_instance_link(const fw_module *, const fw_binding *, size_t count,
                              fw_instance **out);
+/* Keep providers and their modules alive until all consumers are released.
+ * Serialize calls across aliases of the same memory or mutable global. */
+typedef struct { const char *name; fw_instance *instance; } fw_provider;
+const char *fw_instance_import(const fw_module *, const fw_provider *, size_t,
+                               fw_instance **out);
 /* Borrow linear memory until release. Check the current byte size before
  * every access. Growth returns the old page count or -1 on failure. */
 uint8_t *fw_instance_memory(fw_instance *, size_t *size);

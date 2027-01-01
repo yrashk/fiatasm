@@ -15,6 +15,7 @@ from wasm_state import STATE, script, state_api
 from wasm_suite import inventory
 from wasm_start import starts
 from wasm_registered import registered
+from wasm_resources import resources
 
 
 def main():
@@ -28,6 +29,7 @@ def main():
     runners.update(dict.fromkeys(STATE, script))
     runners['start'] = starts
     runners.update(dict.fromkeys(('table_copy', 'table_init', 'ref_func'), registered))
+    runners.update(dict.fromkeys(("global", "data", "memory_grow"), resources))
     for path in inventory(args.suite):
         pending = 0
         for cmd in json.loads(path.read_bytes())['commands']:

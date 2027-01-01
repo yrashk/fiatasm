@@ -1,0 +1,18 @@
+; Core script host resources for data, global and memory_grow.
+; A Wasm module without code. Each instance owns a distinct bounded memory
+; and exports both integer constants as immutable globals.
+include "../lib/wasm-mod.fi"
+wasm.module
+    wasm.memories
+        wasm.memory_bounded 1, 2
+    wasm.memories_end
+    wasm.globals
+        wasm.global_i32 0, 666
+        wasm.global_i64 0, 666
+    wasm.globals_end
+    wasm.exports
+        wasm.export_mem "memory", 0
+        wasm.export_global "global_i32", 0
+        wasm.export_global "global_i64", 1
+    wasm.exports_end
+wasm.endmodule

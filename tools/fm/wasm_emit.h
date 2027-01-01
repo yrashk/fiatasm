@@ -179,7 +179,9 @@ static void emit_instruction(Reader *r, const struct opcode *op, uint64_t value,
             emit_line(r, "table.size %zu\n", fw_table_slot(m, i));
         else
             emit_line(r, "%s %zu, %s\n", name, fw_table_slot(m, i), slot_type(r, table_at(r, i)));
-    } else if (!strncmp(name, "local.", 6) || (l->module && !strncmp(name, "global.", 7)))
+    } else if (l->module && !strncmp(name, "global.", 7) && value < l->module->imported_globals)
+        emit_line(r, "wl.bound_%s %" PRIu64 "\n", name, value);
+    else if (!strncmp(name, "local.", 6) || (l->module && !strncmp(name, "global.", 7)))
         emit_line(r, "%s %" PRIu64 "\n", name, value);
     else if (op->imm == W_NONE &&
              ((!strncmp(name, "i32.", 4) || !strncmp(name, "i64.", 4)) &&
