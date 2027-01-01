@@ -191,6 +191,16 @@ in two invalid modules and emits untyped select for `select (result)`.
 The sanitizer target uses AddressSanitizer and UndefinedBehaviorSanitizer
 to check export metadata for the original binaries and a vector regression.
 
+The strict x64 run accounted for all 52,230 Core 2.0 assertions.
+
+| Check | Assertions | Implementation |
+|---|---:|---|
+| Malformed binary | 719 | Fiat reader |
+| Invalid binary | 2,146 | Fiat validator |
+| Malformed text | 1,091 | External WABT parser |
+| Scalar execution and linking | 23,939 | Both JIT and linked AOT |
+| SIMD execution | 24,335 | Both JIT and linked AOT |
+
 The binary check reads all 4,581 modules. The execution check runs
 `i32`, `i64`, `int_literals` and `int_exprs` through the JIT and a separately
 linked library, comparing bytes and checking results and trap codes.
@@ -288,7 +298,7 @@ python3 spikes/wasm_runtime_bench.py --output build/wasm-runtime.json
 ```
 
 This compares identical validated sum and memory workloads on x64.
-The [first paired run](../benchmarks/wasm/README.md) records compilation,
+The [paired runs](../benchmarks/wasm/README.md) record compilation,
 instantiation, first call, warmed loop
 throughput, code sizes and all paired timing samples. Each call covers
 a guest loop. The engine and libraries stay loaded between samples.

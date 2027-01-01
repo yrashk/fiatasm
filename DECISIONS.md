@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2027-01-01. Keep the meanings-based x64 selector separate from the default Wasm compiler (#106). [Both measured functions](benchmarks/wasm/README.md) ran faster after synthesis. The proof covers only specific integer images and their slot adapter. Revisit automatic selection once it can check new images, account for synthesis cost and preserve trap and memory effects. The runtime always uses the portable lowering.
+
 - 2027-01-01. Flatten each v128 to two consecutive i64 words after validation (#106). The existing Lira branch and call rules can then move both halves with the rest of the result tuple. Revisit if a target with native vector arguments needs a different internal convention. Preserve the public low-word-first order.
 
 - 2027-01-01. Tag function references with their defining instance (#106). A consumer can overwrite another instance’s table with a private function from its own index space. The caller registers trusted code separately, checks the entire signature and runs it against the defining instance. An explicit store with shared lifetimes could replace these registrations.
