@@ -2,7 +2,8 @@
 """Time a complete Fiat assembly in Wasmtime 36.0.0 or a Fiat JIT library.
 
 Run from the project root. Use --library to measure another compiler build.
-Each output file describes one runtime, so later runs leave baselines intact.
+Pass both --baseline and --library to rotate three engines on identical input.
+Run with taskset to pin all timing samples to one CPU.
 """
 import argparse
 from contextlib import ExitStack
@@ -88,9 +89,29 @@ def measure(runtime, api, wasm, expected):
         return times, size
 
 
+def fiat_api(path):
+    api = state_api(path.resolve())
+    ptr = c.c_void_p
+    api.fw_instance_link.argtypes = [ptr, c.POINTER(Binding), c.c_size_t, c.POINTER(ptr)]
+    api.fw_instance_link.restype = c.c_char_p
+    api.fw_instance_grow.argtypes = [ptr, c.c_uint32]
+    api.fw_instance_grow.restype = c.c_int
+    return api
+
+
+def summarize(rows):
+    result = {}
+    for metric in rows[0]:
+        values = [row[metric] for row in rows]
+        result[metric] = dict(median=statistics.median(values),
+                              sample_stdev=statistics.stdev(values))
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--library', type=Path, help='Fiat JIT shared object, otherwise Wasmtime')
+    parser.add_argument('--baseline', type=Path, help='also compare this Fiat build and Wasmtime')
     parser.add_argument('--wasm', type=Path, default=ROOT / 'build/fiat.wasm')
     parser.add_argument('--revision', help='source revision used for the supplied library')
     parser.add_argument('--output', type=Path, required=True)
@@ -100,30 +121,30 @@ def main():
         parser.error('need at least two samples')
     wasm = args.wasm.read_bytes()
     expected = (ROOT / 'build/fiat-x64').read_bytes()
-    rows = []
+    if args.baseline and not args.library:
+        parser.error('--baseline requires --library')
     report = dict(source=SOURCE, wasm_sha256=sha256(wasm).hexdigest(),
                   output_bytes=len(expected), output_sha256=sha256(expected).hexdigest(),
                   checkout=subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
                   affinity=sorted(os.sched_getaffinity(0)), host=platform.platform(),
                   cpu=next(line.split(':', 1)[1].strip() for line in Path('/proc/cpuinfo').read_text().splitlines()
                            if line.startswith('model name')),
-                  python=platform.python_version(), samples=rows,
+                  python=platform.python_version(),
                   method=['Fresh module and instance per sample. Engine and library loading excluded.',
                           'Compile includes validation. Instantiate includes binding env.dev.',
                           'Execution includes device calls, source reads and guest exit.',
                           'Every sample matched build/fiat-x64 in full. Verification and teardown excluded.'])
+    results = {}
+    runners = []
     with ExitStack() as stack:
+        for name, path in [('baseline', args.baseline), ('current', args.library)]:
+            if path:
+                runners.append((name, fiat_sample, fiat_api(path)))
+                results[name] = dict(runtime='Fiat JIT', samples=[],
+                                     library_sha256=sha256(path.read_bytes()).hexdigest())
         if args.library:
-            api = state_api(args.library.resolve())
-            ptr = c.c_void_p
-            api.fw_instance_link.argtypes = [ptr, c.POINTER(Binding), c.c_size_t, c.POINTER(ptr)]
-            api.fw_instance_link.restype = c.c_char_p
-            api.fw_instance_grow.argtypes = [ptr, c.c_uint32]
-            api.fw_instance_grow.restype = c.c_int
-            runtime = fiat_sample
-            report.update(runtime='Fiat JIT', library_sha256=sha256(args.library.read_bytes()).hexdigest(),
-                          revision=args.revision)
-        else:
+            results['current']['revision'] = args.revision
+        if not args.library or args.baseline:
             import wasmtime as wt
             if version('wasmtime') != '36.0.0':
                 parser.error('install wasmtime==36.0.0')
@@ -131,20 +152,24 @@ def main():
             config.strategy = 'cranelift'
             config.cranelift_opt_level = 'speed'
             config.parallel_compilation = False
-            api = stack.enter_context(wt.Engine(config))
-            runtime = wasmtime_sample
-            report.update(runtime='Wasmtime 36.0.0, Cranelift speed, serial')
+            runners.append(('wasmtime', wasmtime_sample, stack.enter_context(wt.Engine(config))))
+            results['wasmtime'] = dict(runtime='Wasmtime 36.0.0, Cranelift speed, serial', samples=[])
+        order = []
         for i in range(args.samples):
-            times, size = measure(runtime, api, wasm, expected)
-            if size is not None:
-                report['entry_bytes'] = size
-            rows.append(times)
-            print(f"sample {i+1}: {times['execute_thread_ns']/1e9:.3f} CPU seconds", flush=True)
-    report['summary'] = {}
-    for metric in rows[0]:
-        values = [row[metric] for row in rows]
-        report['summary'][metric] = dict(median=statistics.median(values),
-                                         sample_stdev=statistics.stdev(values))
+            order.append([name for name, _, _ in runners])
+            for name, runtime, api in runners:
+                times, size = measure(runtime, api, wasm, expected)
+                if size is not None:
+                    results[name]['entry_bytes'] = size
+                results[name]['samples'].append(times)
+                print(f"{name} sample {i+1}: {times['execute_thread_ns']/1e9:.3f} CPU seconds", flush=True)
+            runners.append(runners.pop(0))
+    for entry in results.values():
+        entry['summary'] = summarize(entry['samples'])
+    if args.baseline:
+        report.update(order=order, results=results)
+    else:
+        report.update(next(iter(results.values())))
     args.output.write_text(json.dumps(report, indent=2) + '\n')
 
 
