@@ -1,0 +1,203 @@
+; wasm-fp.fi – Wasm scalar arithmetic on a Lira floating-point backend.
+; Include after wasm-on-lira.fi and the target rules. Preserve s1..s4.
+; Unary operations replace one slot. Binary operations consume two and
+; return one. Backend operations read bits in r0 and r1, return bits in r0
+; and may clobber r1..r6. The entry adapter sets the rounding environment.
+
+@says "Read a float from the top slot without converting its bit pattern"
+rule wl.float_arg ty
+    wl.pop_ty ty
+    ld r0, [s0 + -8]
+end
+
+rule f32.add
+    wl.pop2 f32
+    wl.f32_add
+    wl.put_top f32
+end
+
+rule f32.sub
+    wl.pop2 f32
+    wl.f32_sub
+    wl.put_top f32
+end
+
+rule f32.mul
+    wl.pop2 f32
+    wl.f32_mul
+    wl.put_top f32
+end
+
+rule f32.div
+    wl.pop2 f32
+    wl.f32_div
+    wl.put_top f32
+end
+
+rule f32.eq
+    wl.pop2 f32
+    wl.f32_eq
+    wl.put_top i32
+end
+
+rule f32.ne
+    wl.pop2 f32
+    wl.f32_ne
+    wl.put_top i32
+end
+
+rule f32.lt
+    wl.pop2 f32
+    wl.f32_lt
+    wl.put_top i32
+end
+
+rule f32.gt
+    wl.pop2 f32
+    wl.f32_gt
+    wl.put_top i32
+end
+
+rule f32.le
+    wl.pop2 f32
+    wl.f32_le
+    wl.put_top i32
+end
+
+rule f32.ge
+    wl.pop2 f32
+    wl.f32_ge
+    wl.put_top i32
+end
+
+rule f32.sqrt
+    wl.float_arg f32
+    wl.f32_sqrt
+    wl.put_top f32
+end
+
+rule f32.ceil
+    wl.float_arg f32
+    wl.f32_ceil
+    wl.put_top f32
+end
+
+rule f32.floor
+    wl.float_arg f32
+    wl.f32_floor
+    wl.put_top f32
+end
+
+rule f32.trunc
+    wl.float_arg f32
+    wl.f32_trunc
+    wl.put_top f32
+end
+
+rule f32.nearest
+    wl.float_arg f32
+    wl.f32_nearest
+    wl.put_top f32
+end
+
+rule f32.demote_f64
+    wl.float_arg f64
+    wl.f32_demote_f64
+    wl.put_top f32
+end
+
+rule f64.add
+    wl.pop2 f64
+    wl.f64_add
+    wl.put_top f64
+end
+
+rule f64.sub
+    wl.pop2 f64
+    wl.f64_sub
+    wl.put_top f64
+end
+
+rule f64.mul
+    wl.pop2 f64
+    wl.f64_mul
+    wl.put_top f64
+end
+
+rule f64.div
+    wl.pop2 f64
+    wl.f64_div
+    wl.put_top f64
+end
+
+rule f64.eq
+    wl.pop2 f64
+    wl.f64_eq
+    wl.put_top i32
+end
+
+rule f64.ne
+    wl.pop2 f64
+    wl.f64_ne
+    wl.put_top i32
+end
+
+rule f64.lt
+    wl.pop2 f64
+    wl.f64_lt
+    wl.put_top i32
+end
+
+rule f64.gt
+    wl.pop2 f64
+    wl.f64_gt
+    wl.put_top i32
+end
+
+rule f64.le
+    wl.pop2 f64
+    wl.f64_le
+    wl.put_top i32
+end
+
+rule f64.ge
+    wl.pop2 f64
+    wl.f64_ge
+    wl.put_top i32
+end
+
+rule f64.sqrt
+    wl.float_arg f64
+    wl.f64_sqrt
+    wl.put_top f64
+end
+
+rule f64.ceil
+    wl.float_arg f64
+    wl.f64_ceil
+    wl.put_top f64
+end
+
+rule f64.floor
+    wl.float_arg f64
+    wl.f64_floor
+    wl.put_top f64
+end
+
+rule f64.trunc
+    wl.float_arg f64
+    wl.f64_trunc
+    wl.put_top f64
+end
+
+rule f64.nearest
+    wl.float_arg f64
+    wl.f64_nearest
+    wl.put_top f64
+end
+
+rule f64.promote_f32
+    wl.float_arg f32
+    wl.f64_promote_f32
+    wl.put_top f64
+end

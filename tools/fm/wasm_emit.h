@@ -24,6 +24,8 @@ static const char *slot_type(Reader *r, uint8_t t) {
     if (t == I64) return "i64";
     if (t == F32) return "f32";
     if (t == F64) return "f64";
+    if (t == FUNCREF) return "funcref";
+    if (t == EXTERNREF) return "externref";
     fail(r, "unsupported slot type");
     return NULL;
 }
@@ -71,6 +73,38 @@ static void emit_host(Reader *r, uint32_t index, Signature sig) {
     size_t slot = m->nglobals + 2 * (m->nsegments + index);
     if (slot >= INT32_MAX / 8) fail(r, "too many imports");
     emit_line(r, "wl.host %zu, %zu, %zu\n", slot, sig.in.n, sig.out.n);
+    emit_types(r, sig.out);
+}
+
+static void emit_call(Reader *r, uint32_t index) {
+    Function *fn = function_at(r, index);
+    const char *ty = fn->sig.out.n == 1 ? slot_type(r, fn->sig.out.p[0]) : "void";
+    const fw_module *m = r->lower->module;
+    if (index < m->nimports) {
+        emit_host(r, index, fn->sig);
+    } else {
+        if (!fn->queued) {
+            APPEND(r->v->callees, index);
+            fn->queued = 1;
+        }
+        emit_line(r, "wl.invoke %u, %zu, %s\n", index, fn->sig.in.n, ty);
+        if (fn->sig.out.n > 1) emit_types(r, fn->sig.out);
+    }
+}
+
+/* Only validated function IDs are compared. Guest words never become
+ * native pointers. Structurally identical types can have different indices. */
+static void emit_indirect(Reader *r, Signature sig, uint32_t table) {
+    emit_line(r, "wl.dispatch %zu\n", fw_table_slot(r->lower->module, table));
+    for (size_t i = 0; i < r->v->funcs.n; ++i) {
+        Function fn = r->v->funcs.p[i];
+        if (!fn.declared || !same_types(sig.in, fn.sig.in) ||
+            !same_types(sig.out, fn.sig.out)) continue;
+        emit_line(r, "wl.target %zu\n", i);
+        emit_call(r, (uint32_t)i);
+        emit_line(r, "wl.next_target\n");
+    }
+    emit_line(r, "wl.dispatch_end %zu\n", sig.in.n);
     emit_types(r, sig.out);
 }
 
@@ -123,28 +157,52 @@ static void emit_instruction(Reader *r, const struct opcode *op, uint64_t value,
         if (slot >= INT32_MAX / 8) fail(r, "too many data segments");
         emit_line(r, "%s %" PRIu64 "\n", name, slot);
     } else if (l->module && !strcmp(name, "w.call")) {
-        uint32_t index = (uint32_t)value;
-        Function *fn = function_at(r, index);
-        const char *ty = fn->sig.out.n == 1 ? slot_type(r, fn->sig.out.p[0]) : "void";
+        emit_call(r, (uint32_t)value);
+    } else if (l->module && !strcmp(name, "call_indirect")) {
+        emit_indirect(r, type_at(r, (uint32_t)value), second);
+    } else if (!strcmp(name, "ref.func")) {
+        emit_line(r, "ref.func %" PRIu64 "\n", value);
+    } else if (!strcmp(name, "ref.null")) {
+        emit_line(r, "ref.null %s\n", slot_type(r, (uint8_t)value));
+    } else if (!strcmp(name, "ref.is_null")) {
+        emit_line(r, "ref.is_null\n");
+    } else if (l->module && (!strncmp(name, "table.", 6) || !strcmp(name, "elem.drop"))) {
         const fw_module *m = l->module;
-        if (index < m->nimports) {
-            emit_host(r, index, fn->sig);
-        } else {
-            if (!fn->queued) {
-                APPEND(r->v->callees, index);
-                fn->queued = 1;
-            }
-            emit_line(r, "wl.invoke %u, %zu, %s\n", index, fn->sig.in.n, ty);
-            if (fn->sig.out.n > 1) emit_types(r, fn->sig.out);
-        }
+        uint32_t i = (uint32_t)value;
+        if (!strcmp(name, "table.init"))
+            emit_line(r, "table.init %zu, %zu\n", fw_element_slot(m, i), fw_table_slot(m, second));
+        else if (!strcmp(name, "table.copy"))
+            emit_line(r, "table.copy %zu, %zu\n", fw_table_slot(m, i), fw_table_slot(m, second));
+        else if (!strcmp(name, "elem.drop"))
+            emit_line(r, "elem.drop %zu\n", fw_element_slot(m, i));
+        else if (!strcmp(name, "table.size"))
+            emit_line(r, "table.size %zu\n", fw_table_slot(m, i));
+        else
+            emit_line(r, "%s %zu, %s\n", name, fw_table_slot(m, i), slot_type(r, table_at(r, i)));
     } else if (!strncmp(name, "local.", 6) || (l->module && !strncmp(name, "global.", 7)))
         emit_line(r, "%s %" PRIu64 "\n", name, value);
     else if (op->imm == W_NONE &&
              ((!strncmp(name, "i32.", 4) || !strncmp(name, "i64.", 4)) &&
               !strpbrk(op->in, "fFv")))
         emit_line(r, "%s\n", name);
-    else if (strstr(name, ".reinterpret_"))
+    else if (strstr(name, ".reinterpret_") || !strncmp(name, "i32.trunc_", 10) ||
+             !strncmp(name, "i64.trunc_", 10))
         emit_line(r, "%s\n", name);
+    else if (op->imm == W_NONE && (!strncmp(name, "f32.", 4) || !strncmp(name, "f64.", 4))) {
+        const char *suffix = name + 4;
+        if (strcmp(suffix, "abs") && strcmp(suffix, "neg") && strcmp(suffix, "min") &&
+            strcmp(suffix, "max") && strcmp(suffix, "copysign") && strncmp(suffix, "convert_", 8)) {
+            if (strcmp(l->arch, "x64")) fail(r, "target has no scalar float backend");
+            if (!l->fp) {
+                emit_line(r, "include \"lib/wasm-fp-x64.fi\"\ninclude \"lib/wasm-fp.fi\"\n");
+                l->fp = 1;
+            }
+            if (!strcmp(suffix, "ceil") || !strcmp(suffix, "floor") ||
+                !strcmp(suffix, "trunc") || !strcmp(suffix, "nearest"))
+                l->fp = 2;
+        }
+        emit_line(r, "%s\n", name);
+    }
     else if (!strcmp(name, "select") || !strcmp(name, "select.typed"))
         emit_line(r, "select\n");
     else if (!strcmp(name, "nop") || !strcmp(name, "drop"))

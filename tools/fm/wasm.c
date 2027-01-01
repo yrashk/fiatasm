@@ -147,6 +147,9 @@ static void limits(Reader *r, int memory) {
             r->lower->init->minimum = (uint64_t)min << 16;
             r->lower->init->maximum = (uint64_t)(flags ? max : 65536) << 16;
         }
+    } else if (r->lower && r->lower->init) {
+        fw_module *m = r->lower->init;
+        m->tables[m->ntables++] = (struct table_plan){min, flags ? max : UINT32_MAX};
     }
 }
 
@@ -270,8 +273,11 @@ static void expression(Reader *r) {
         if (r->lower && r->lower->active && (op->imm == W_ELSE || op->imm == W_END))
             block = frame(r, 0)->sig;
         if (r->v) instruction(r, op, a, b, lane, vector, block);
-        if (r->lower && r->v->constant)
-            r->initial = op->imm == W_I32 ? (uint32_t)bits : bits;
+        if (r->lower && r->v->constant) {
+            /* Zero denotes null. A function reference holds index + 1. */
+            if (!strcmp(op->name, "ref.func")) r->initial = (uint64_t)a + 1;
+            else r->initial = op->imm == W_I32 ? (uint32_t)bits : bits;
+        }
         if (r->lower && r->lower->active) {
             int literal = op->imm == W_I32 || op->imm == W_I64 ||
                           op->imm == W_B4 || op->imm == W_B8;
@@ -306,12 +312,29 @@ static void element(Reader *r) {
         if (!(mode & 1) && table_at(r, table_index) != type) fail(r, "type mismatch");
         APPEND(r->v->elements, type);
     }
-    for (uint32_t n = u32(r); n; --n) {
+    uint32_t count = u32(r);
+    struct element_plan *plan = NULL;
+    if (r->lower && r->lower->init) {
+        fw_module *m = r->lower->init;
+        if (count > r->end - r->pos) fail(r, "length out of bounds");
+        plan = &m->elements[m->nelements++];
+        plan->table = table_index;
+        plan->offset = (uint32_t)r->initial;
+        plan->size = count;
+        plan->mode = mode & 3;
+        if (count) {
+            plan->refs = calloc(count, sizeof *plan->refs);
+            if (!plan->refs) fail(r, "out of memory");
+        }
+    }
+    for (uint32_t i = 0; i < count; ++i) {
         if (mode & 4) constant(r, type);
         else {
             uint32_t index = u32(r);
             if (r->v) function_at(r, index)->declared = 1;
+            r->initial = (uint64_t)index + 1;
         }
+        if (plan) plan->refs[i] = r->initial;
     }
 }
 
@@ -401,19 +424,27 @@ static void section(Reader *r, unsigned id) {
         return;
     }
     uint32_t n = u32(r);
-    if (r->lower && n && id == 9) fail(r, "unsupported element segment");
+    if (r->lower && n && id == 9 && !r->lower->module && !r->lower->init)
+        fail(r, "element segments require an instance");
     if (r->lower && id == 8 && !r->lower->module && !r->lower->init)
         fail(r, "start requires an instance");
     if (r->lower && n && id == 2 && !r->lower->module && !r->lower->init)
         fail(r, "imports require an instance");
     if (r->lower && n && id == 11 && !r->lower->module && !r->lower->init)
         fail(r, "data segments require an instance");
-    if (r->lower && r->lower->init && n && (id == 2 || id == 6 || id == 11)) {
+    if (r->lower && r->lower->init && n &&
+        (id == 2 || id == 4 || id == 6 || id == 9 || id == 11)) {
         fw_module *m = r->lower->init;
         if (n > r->end - r->pos) fail(r, "length out of bounds");
         if (id == 2) {
             m->imports = calloc(n, sizeof *m->imports);
             if (!m->imports) fail(r, "out of memory");
+        } else if (id == 4) {
+            m->tables = calloc(n, sizeof *m->tables);
+            if (!m->tables) fail(r, "out of memory");
+        } else if (id == 9) {
+            m->elements = calloc(n, sizeof *m->elements);
+            if (!m->elements) fail(r, "out of memory");
         } else if (id == 6) {
             m->globals = calloc(n, sizeof *m->globals);
             if (!m->globals) fail(r, "out of memory");
@@ -588,6 +619,9 @@ const char *fw_lower(const uint8_t *bytes, size_t size, Lower *lower) {
 
 void fw_module_free(fw_module *m) {
     if (!m) return;
+    for (size_t i = 0; i < m->nelements; ++i) free(m->elements[i].refs);
+    free(m->elements);
+    free(m->tables);
     free(m->imports);
     free(m->segments);
     free(m->globals);

@@ -7,6 +7,9 @@
 ; in r6 (rax) and r0 (x0 or a0). Only successful calls write a result.
 include "std.fi"
 include "wasm-on-lira.fi"
+include "wasm-tables.fi"
+include "wasm-float.fi"
+include "wasm-trunc.fi"
 
 @says "the host zeroes locals after arguments and reserves the operand stack"
 rule wl.entry slots, ty, stateful
@@ -58,6 +61,9 @@ wasm.trap_unreachable:
 wasm.trap_div0:
     set r6, 12
     jmp .done
+wasm.trap_invalid:
+    set r6, 20
+    jmp .done
 wasm.trap_overflow:
     set r6, 13
     if w_stateful[0]
@@ -67,6 +73,18 @@ wasm.trap_oob:
         jmp .done
 wasm.trap_stack:
         set r6, 15
+        jmp .done
+wasm.trap_table:
+        set r6, 16
+        jmp .done
+wasm.trap_undefined:
+        set r6, 17
+        jmp .done
+wasm.trap_uninitialized:
+        set r6, 18
+        jmp .done
+wasm.trap_indirect:
+        set r6, 19
     end
 .done:
     if w_stateful[0]
@@ -191,4 +209,75 @@ rule wl.host slot, nargs, nresults
     if nresults > 0
         add s0, nresults * 8
     end
+end
+
+; A reference is an opaque word. Zero is null and function i is i+1.
+@says "Push the null reference of the declared type"
+rule ref.null ty
+    set r0, 0
+    st [s0 + 0], r0
+    add s0, 8
+    wl.push_ty ty
+end
+
+@says "Use one-based IDs so that function zero is distinct from null"
+rule ref.func idx
+    set r0, idx + 1
+    st [s0 + 0], r0
+    add s0, 8
+    wl.push_ty funcref
+end
+
+@says "A null reference has all bits clear"
+rule ref.is_null
+    wl.pop_any
+    ld r1, [s0 + -8]
+    set r0, 1
+    jeq r1, 0, .done
+    set r0, 0
+.done:
+    wl.put_top i32
+end
+
+; Dispatch through statically typed direct calls. r5 holds the reference
+; until the matching arm. A successful call jumps past every other arm.
+@says "Separate out-of-range indices and null entries before matching function signatures"
+rule wl.dispatch slot
+    wl.pop_ty i32
+    sub s0, 8
+    ld4 r0, [s0 + 0]
+    ld r1, [s2 + slot * 8 + 8]
+    jae r0, r1, wasm.trap_undefined
+    ld r1, [s2 + slot * 8]
+    shl r0, 3
+    add r0, r1
+    ld r5, [r0 + 0]
+    jeq r5, 0, wasm.trap_uninitialized
+    ghost w_dispatch_sp[0] = w_sp[0]
+    ghost w_dispatch_id[0] = w_seq[0]
+    ghost w_seq[0] = w_seq[0] + 1
+end
+
+@says "Skip a statically type-compatible callee if its ID differs"
+rule wl.target idx
+    ghost w_arm[0] = w_seq[0]
+    ghost w_seq[0] = w_seq[0] + 1
+    set r0, idx + 1
+    jne r5, r0, last(w_next[w_arm[0]])
+end
+
+@says "Restore the abstract height before emitting the next alternative"
+rule wl.next_target
+    jmp last(w_join[w_dispatch_id[0]])
+.next:
+    ghost w_next[w_arm[0]] = .next
+    ghost w_sp[0] = w_dispatch_sp[0]
+end
+
+@says "A non-null ID without a matching callee has the wrong signature"
+rule wl.dispatch_end nargs
+    jmp wasm.trap_indirect
+.done:
+    ghost w_join[w_dispatch_id[0]] = .done
+    ghost w_sp[0] = w_dispatch_sp[0] - nargs
 end

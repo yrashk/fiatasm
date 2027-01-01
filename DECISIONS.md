@@ -2,6 +2,10 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2027-01-01. Represent Wasm function references as one-based indices within an instance (#106). Each indirect call checks bounds and null before testing IDs with structurally compatible types. This keeps guest words separate from native pointers, at the cost of more code for tables with many possible callees. Revisit dispatch when shared tables need identities across modules. Cap each table at 2²⁴ slots so a grow with a non-null initial value cannot request billions of writes.
+
+- 2027-01-01. Lower scalar integer and float conversions in portable Lira. Discard fractional bits before testing integer limits. Normalize integers once and round ties to even to avoid double rounding. The x64 backend uses SSE for arithmetic with MXCSR saved and restored by the host. Revisit conversion selection once a native path has equivalent range checks and measured gains.
+
 - 2027-01-01. Pass instance state separately from the operand frame (#106). Code can then run against several instances without embedding addresses. Reserve each memory's maximum on Linux so growth keeps the base address stable. The Lira rules check every access against the current size. Revisit this choice for shared memory or hosts short on virtual address space.
 
 - 2027-01-01. Use the same position-independent bytes for AOT and JIT integer functions (#106). The caller owns one frame per invocation and the generated code returns traps as status codes. This keeps the [first host interface](docs/WASM.md) usable from C and Python. Revisit the frame layout for cross-function calls and persistent instance state. A taken branch must discard operands above the destination height while preserving any result. [The regression](tests/wasm_flow.fi) returned 105 instead of 12 before the fix.

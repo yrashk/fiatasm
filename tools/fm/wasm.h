@@ -34,7 +34,8 @@ const char *fw_aot_for(const char *target, const uint8_t *bytes, size_t size,
 const uint8_t *fw_image(const fw_program *, size_t *size, size_t *slots);
 /* Argument and result slots hold unsigned bit patterns, i32 in the low
  * half. Return 0 on success, 11 unreachable, 12 divide by zero, 13 integer
- * overflow, -1 invalid arguments, -2 allocation failure. Traps leave the
+ * overflow, 20 invalid conversion to integer. Host errors are -1 invalid
+ * arguments, -2 allocation failure, -3 missing SSE4.1. Traps leave the
  * result unchanged. */
 int fw_call(const fw_program *, const uint64_t *args, size_t nargs, uint64_t *result);
 void fw_free(fw_program *);
@@ -89,7 +90,10 @@ int fw_invoke_many(fw_instance *, const fw_program *, fw_entry, const uint64_t *
 int fw_linked(fw_instance *, const fw_program *, fw_entry,
               const uint64_t *, size_t, uint64_t *);
 /* Same statuses as fw_call, plus 14 for out-of-bounds memory access
- * and 15 for call stack exhaustion.
+ * and 15 for call stack exhaustion. Table traps are 16 out of bounds,
+ * 17 undefined element, 18 uninitialized element, 19 indirect call type
+ * mismatch. References are opaque words, zero for null. Function references
+ * encode the function index plus one and are local to the instance.
  * Trap effects on instance state are retained. Void results leave the
  * result pointer untouched. */
 int fw_invoke(fw_instance *, const fw_program *, const uint64_t *, size_t, uint64_t *);

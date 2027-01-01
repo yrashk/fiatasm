@@ -1,0 +1,142 @@
+; wasm-tables.fi – Core 2.0 table operations over portable Wasm-on-Lira.
+; Include after wasm-on-lira.fi. s0 is the operand stack top. At s2 + 8*slot
+; the host supplies a base pointer, length and reserved maximum, in words.
+; Lengths count references. Element segments omit the maximum. References
+; occupy opaque 64-bit slots, zero for null. Preserve s1..s4, clobber r0..r6.
+; All invalid accesses jump to wasm.trap_table before changing a table.
+
+@says "Convert a checked element index to a byte address using the descriptor base"
+rule wl.table_ptr slot, idx:reg
+    ld r3, [s2 + slot * 8]
+    shl idx, 3
+    add idx, r3
+end
+
+@says "The index is an unsigned i32, including on targets with 64-bit addresses"
+rule wl.table_index slot
+    ld r3, [s2 + slot * 8 + 8]
+    jae r0, r3, wasm.trap_table
+    wl.table_ptr slot, r0
+end
+
+rule table.get slot, ty
+    wl.pop_ty i32
+    ld4 r0, [s0 + -8]
+    wl.table_index slot
+    ld r0, [r0 + 0]
+    wl.put_top ty
+end
+
+rule table.set slot, ty
+    wl.pop_ty ty
+    wl.pop_ty i32
+    ld4 r0, [s0 + -16]
+    ld r1, [s0 + -8]
+    sub s0, 16
+    wl.table_index slot
+    st [r0 + 0], r1
+end
+
+rule table.size slot
+    ld r0, [s2 + slot * 8 + 8]
+    st [s0 + 0], r0
+    add s0, 8
+    wl.push_ty i32
+end
+
+@says "Fill r2 entries at the checked address in r0 with reference r1. Preserve r4 for table.grow."
+rule wl.table_repeat
+    jeq r2, 0, .done
+.more:
+    st [r0 + 0], r1
+    add r0, 8
+    sub r2, 1
+    jne r2, 0, .more
+.done:
+end
+
+@says "The host reserves up to the maximum. Return the old length or 0xffffffff on failure."
+rule table.grow slot, ty
+    wl.pop_ty i32
+    wl.pop_ty ty
+    ld r1, [s0 + -16]
+    ld4 r2, [s0 + -8]
+    sub s0, 8
+    ld r4, [s2 + slot * 8 + 8]
+    ld r3, [s2 + slot * 8 + 16]
+    mov r0, r4
+    add r0, r2
+    jb r3, r0, .failed
+    st [s2 + slot * 8 + 8], r0
+    mov r0, r4
+    wl.table_ptr slot, r0
+    wl.table_repeat
+    mov r0, r4
+    jmp .done
+.failed:
+    set r0, 0xFFFFFFFF
+.done:
+    wl.put_top i32
+end
+
+@says "The sum of the unsigned i32 start and count fits in 64 bits. Empty ranges may start at the end."
+rule wl.table_range slot, idx:reg
+    ld r3, [s2 + slot * 8 + 8]
+    mov r4, idx
+    add r4, r2
+    jb r3, r4, wasm.trap_table
+end
+
+rule table.fill slot, ty
+    wl.pop_ty i32
+    wl.pop_ty ty
+    wl.pop_ty i32
+    ld4 r0, [s0 + -24]
+    ld r1, [s0 + -16]
+    ld4 r2, [s0 + -8]
+    sub s0, 24
+    wl.table_range slot, r0
+    wl.table_ptr slot, r0
+    wl.table_repeat
+end
+
+@says "Check both ranges before copying. Walk backwards for a higher destination so aliased tables can overlap."
+rule table.copy dst, src
+    wl.bulk_args
+    wl.table_range dst, r0
+    wl.table_range src, r1
+    jeq r2, 0, .done
+    wl.table_ptr dst, r0
+    wl.table_ptr src, r1
+    jeq r0, r1, .done
+    jb r0, r1, .forward
+    mov r3, r2
+    shl r3, 3
+    add r0, r3
+    add r1, r3
+.backward:
+    sub r0, 8
+    sub r1, 8
+    ld r3, [r1 + 0]
+    st [r0 + 0], r3
+    sub r2, 1
+    jne r2, 0, .backward
+    jmp .done
+.forward:
+    ld r3, [r1 + 0]
+    st [r0 + 0], r3
+    add r0, 8
+    add r1, 8
+    sub r2, 1
+    jne r2, 0, .forward
+.done:
+end
+
+@says "Table and element segment descriptors share the base and length fields"
+rule table.init elem, tbl => table.copy tbl, elem
+
+@says "Dropping a segment sets its per-instance length to zero, even after a previous drop"
+rule elem.drop slot
+    set r0, 0
+    st [s2 + slot * 8 + 8], r0
+end

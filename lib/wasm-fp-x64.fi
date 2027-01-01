@@ -1,0 +1,185 @@
+; wasm-fp-x64.fi – Scalar Wasm operations for the Linux x64 Lira backend.
+; Include after lira-x64.fi. r0 (rdi) and r1 (rsi) hold raw bits. Return
+; the low 32 or 64 bits in r0, clearing the high half for f32 and i32.
+; Clobber r6 (rax), xmm0, xmm1, flags and MXCSR status. Preserve s0..s4.
+; The host masks exceptions, rounds to nearest even and disables FTZ/DAZ.
+; Rounding to an integral float requires SSE4.1. Other rules use SSE2.
+include "gen/x64-sse.fi"
+
+@says "Scalar single-precision instructions read only the low 32 bits of each XMM operand"
+rule wl.fp_pair
+    movq xmm0, r0
+    movq xmm1, r1
+end
+
+rule wl.f32_add
+    wl.fp_pair
+    addss xmm0, xmm1
+    movd edi, xmm0
+end
+rule wl.f32_sub
+    wl.fp_pair
+    subss xmm0, xmm1
+    movd edi, xmm0
+end
+rule wl.f32_mul
+    wl.fp_pair
+    mulss xmm0, xmm1
+    movd edi, xmm0
+end
+rule wl.f32_div
+    wl.fp_pair
+    divss xmm0, xmm1
+    movd edi, xmm0
+end
+rule wl.f32_sqrt
+    movd xmm0, edi
+    sqrtss xmm0, xmm0
+    movd edi, xmm0
+end
+
+rule wl.f64_add
+    wl.fp_pair
+    addsd xmm0, xmm1
+    movq r0, xmm0
+end
+rule wl.f64_sub
+    wl.fp_pair
+    subsd xmm0, xmm1
+    movq r0, xmm0
+end
+rule wl.f64_mul
+    wl.fp_pair
+    mulsd xmm0, xmm1
+    movq r0, xmm0
+end
+rule wl.f64_div
+    wl.fp_pair
+    divsd xmm0, xmm1
+    movq r0, xmm0
+end
+rule wl.f64_sqrt
+    movq xmm0, r0
+    sqrtsd xmm0, xmm0
+    movq r0, xmm0
+end
+
+rule wl.f32_demote_f64
+    movq xmm0, r0
+    cvtsd2ss xmm0, xmm0
+    movd edi, xmm0
+end
+rule wl.f64_promote_f32
+    movd xmm0, edi
+    cvtss2sd xmm0, xmm0
+    movq r0, xmm0
+end
+
+@says "Select a rounding mode explicitly and suppress the precision exception"
+rule wl.round32 mode
+    movd xmm0, edi
+    roundss xmm0, xmm0, 8 | mode
+    movd edi, xmm0
+end
+rule wl.round64 mode
+    movq xmm0, r0
+    roundsd xmm0, xmm0, 8 | mode
+    movq r0, xmm0
+end
+rule wl.f32_nearest => wl.round32 0
+rule wl.f32_floor   => wl.round32 1
+rule wl.f32_ceil    => wl.round32 2
+rule wl.f32_trunc   => wl.round32 3
+rule wl.f64_nearest => wl.round64 0
+rule wl.f64_floor   => wl.round64 1
+rule wl.f64_ceil    => wl.round64 2
+rule wl.f64_trunc   => wl.round64 3
+
+@says "UCOMIS sets PF, ZF and CF on unordered input. Equality requires ZF and a clear PF."
+rule wl.fp_eq
+    sete dil
+    setnp al
+    movzx r0, dil
+    movzx r6, al
+    and r0, r6
+end
+@says "Unordered operands compare unequal even with ZF set"
+rule wl.fp_ne
+    setne dil
+    setp al
+    movzx r0, dil
+    movzx r6, al
+    or r0, r6
+end
+@says "Both above and above-or-equal require CF clear, excluding unordered inputs"
+rule wl.fp_gt
+    seta dil
+    movzx r0, dil
+end
+rule wl.fp_ge
+    setae dil
+    movzx r0, dil
+end
+
+rule wl.f32_eq
+    wl.fp_pair
+    ucomiss xmm0, xmm1
+    wl.fp_eq
+end
+rule wl.f32_ne
+    wl.fp_pair
+    ucomiss xmm0, xmm1
+    wl.fp_ne
+end
+rule wl.f32_gt
+    wl.fp_pair
+    ucomiss xmm0, xmm1
+    wl.fp_gt
+end
+rule wl.f32_ge
+    wl.fp_pair
+    ucomiss xmm0, xmm1
+    wl.fp_ge
+end
+@says "Reverse the operands for less-than so NaNs still compare false"
+rule wl.f32_lt
+    wl.fp_pair
+    ucomiss xmm1, xmm0
+    wl.fp_gt
+end
+rule wl.f32_le
+    wl.fp_pair
+    ucomiss xmm1, xmm0
+    wl.fp_ge
+end
+
+rule wl.f64_eq
+    wl.fp_pair
+    ucomisd xmm0, xmm1
+    wl.fp_eq
+end
+rule wl.f64_ne
+    wl.fp_pair
+    ucomisd xmm0, xmm1
+    wl.fp_ne
+end
+rule wl.f64_gt
+    wl.fp_pair
+    ucomisd xmm0, xmm1
+    wl.fp_gt
+end
+rule wl.f64_ge
+    wl.fp_pair
+    ucomisd xmm0, xmm1
+    wl.fp_ge
+end
+rule wl.f64_lt
+    wl.fp_pair
+    ucomisd xmm1, xmm0
+    wl.fp_gt
+end
+rule wl.f64_le
+    wl.fp_pair
+    ucomisd xmm1, xmm0
+    wl.fp_ge
+end

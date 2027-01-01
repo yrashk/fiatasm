@@ -1,0 +1,90 @@
+; wasm-trunc.fi – Wasm floating-point to integer conversion on portable Lira.
+; Include after wasm-on-lira.fi. Replace the raw f32 or f64 bits in [s0 - 8]
+; with an i32 (zero-extended) or i64. Preserve s0..s4 and ctx. Clobber
+; r0..r3 and r6. The host supplies wasm.trap_invalid and wasm.trap_overflow.
+; All arithmetic is integer so host rounding and NaN handling have no effect.
+
+@says "Discard the fraction before comparing to the signed limit. Values just below INT_MIN can truncate to INT_MIN."
+@says "NaNs trap as invalid or saturate to zero. Infinities and out-of-range integers trap as overflow or clamp by sign."
+rule wl.trunc_float src, dst, is_signed, saturate
+    let .ebits = 8 + 3 * (src == f64)
+    let .bias = (1 << (.ebits - 1)) - 1
+    let .width = 32 + 32 * (dst == i64)
+    let .max_signed = 0x7FFFFFFFFFFFFFFF >> (64 - .width)
+    wl.pop_ty src
+    ld r0, [s0 + -8]
+    if src == f32
+        shl r0, 32
+    end
+    ; Align the sign, exponent and fraction in turn at bit 63.
+    mov r2, r0
+    sar r2, 63
+    shl r0, 1
+    mov r1, r0
+    shr r1, 64 - .ebits
+    shl r0, .ebits
+    jb r1, .bias, .zero
+    jne r1, 2 * .bias + 1, .finite
+    jeq r0, 0, .overflow
+    if saturate
+        jmp .zero
+    else
+        jmp wasm.trap_invalid
+    end
+.finite:
+    jae r1, .bias + .width, .overflow
+    ; 0 <= exponent < width. Restore the leading 1, then align it
+    ; at the exponent. The variable shift is always in [0, 63].
+    shr r0, 1
+    set r3, 0x8000000000000000
+    or r0, r3
+    set r3, .bias + 63
+    sub r3, r1
+    shrv r0, r3
+    if is_signed
+        set r3, .max_signed
+        sub r3, r2
+        jb r3, r0, .overflow
+        wl.apply_sign r0, r2
+    else
+        jne r2, 0, .overflow
+    end
+    jmp .done
+.overflow:
+    if saturate
+        if is_signed
+            set r0, .max_signed
+        else
+            set r0, -1
+        end
+        xor r0, r2
+        jmp .done
+    else
+        jmp wasm.trap_overflow
+    end
+.zero:
+    set r0, 0
+.done:
+    if dst == i32
+        wl.mask32
+    end
+    wl.put_top dst
+end
+
+rule i32.trunc_f32_s => wl.trunc_float f32, i32, 1, 0
+rule i32.trunc_f32_u => wl.trunc_float f32, i32, 0, 0
+rule i32.trunc_f64_s => wl.trunc_float f64, i32, 1, 0
+rule i32.trunc_f64_u => wl.trunc_float f64, i32, 0, 0
+rule i64.trunc_f32_s => wl.trunc_float f32, i64, 1, 0
+rule i64.trunc_f32_u => wl.trunc_float f32, i64, 0, 0
+rule i64.trunc_f64_s => wl.trunc_float f64, i64, 1, 0
+rule i64.trunc_f64_u => wl.trunc_float f64, i64, 0, 0
+
+rule i32.trunc_sat_f32_s => wl.trunc_float f32, i32, 1, 1
+rule i32.trunc_sat_f32_u => wl.trunc_float f32, i32, 0, 1
+rule i32.trunc_sat_f64_s => wl.trunc_float f64, i32, 1, 1
+rule i32.trunc_sat_f64_u => wl.trunc_float f64, i32, 0, 1
+rule i64.trunc_sat_f32_s => wl.trunc_float f32, i64, 1, 1
+rule i64.trunc_sat_f32_u => wl.trunc_float f32, i64, 0, 1
+rule i64.trunc_sat_f64_s => wl.trunc_float f64, i64, 1, 1
+rule i64.trunc_sat_f64_u => wl.trunc_float f64, i64, 0, 1

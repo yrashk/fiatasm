@@ -308,7 +308,9 @@ embed: build/embed-x64.bin build/embed-a64.bin
 	aarch64-linux-gnu-gcc -O2 -w -static -o build/embed-a64 spikes/embed.c && $(QA) build/embed-a64 build/embed-a64.bin
 LIBFIAT_ARCH ?= x64
 WASM_SRC = tools/fm/wasm.c tools/fm/wasm_jit.c
-WASM_RULES = lib/wasm-entry.fi lib/std.fi lib/types.fi lib/wasm-on-lira.fi \
+WASM_RULES = lib/wasm-entry.fi lib/wasm-tables.fi lib/wasm-float.fi lib/wasm-fp.fi \
+             lib/wasm-trunc.fi lib/wasm-fp-x64.fi lib/gen/x64-sse.fi \
+             lib/std.fi lib/types.fi lib/wasm-on-lira.fi \
              $(foreach arch,x64 a64 rv64,lib/lira-$(arch).fi lib/$(arch).fi lib/gen/$(arch)-ext.fi)
 build/wasm_rules.h: $(WASM_RULES)
 	@mkdir -p build
@@ -331,6 +333,9 @@ wasm-integer-check: wasm-binary-check build/fiat0
 	python3 spikes/wasm_signed_check.py
 	python3 spikes/wasm_memory_check.py
 	python3 spikes/wasm_bulk_check.py
+	python3 spikes/wasm_tables_check.py
+	python3 spikes/wasm_trunc_check.py
+	python3 spikes/wasm_fp_x64_check.py
 	python3 tests/wasm_integer.py
 	python3 tests/wasm_state.py
 	python3 tests/wasm_start.py

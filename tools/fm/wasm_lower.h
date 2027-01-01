@@ -20,9 +20,28 @@ struct fw_module {
         size_t module_size, field_size, nargs, nresults;
     } *imports;
     size_t nimports;
+    struct table_plan {
+        uint32_t minimum, maximum;
+    } *tables;
+    size_t ntables;
+    struct element_plan {
+        uint64_t *refs;
+        uint32_t table, offset, size, mode;
+    } *elements;
+    size_t nelements;
     int has_start;
     uint32_t start;
 };
+
+/* Word offsets relative to the first global, shared by code and instance.
+ * Segment and import pairs precede [base, length, maximum] table triples. */
+static inline size_t fw_table_slot(const fw_module *m, size_t index) {
+    return m->nglobals + 2 * (m->nsegments + m->nimports) + 3 * index;
+}
+
+static inline size_t fw_element_slot(const fw_module *m, size_t index) {
+    return fw_table_slot(m, m->ntables) + 2 * index;
+}
 
 typedef struct {
     fw_module *init;
@@ -31,7 +50,7 @@ typedef struct {
     const uint8_t *field;
     size_t field_size;
     uint32_t target;
-    int found, active, finished, nested, start;
+    int found, active, finished, nested, start, fp;
     size_t extra, body_peak;
     char *text;
     size_t len, cap;

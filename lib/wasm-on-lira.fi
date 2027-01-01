@@ -46,6 +46,7 @@ let i64     = 0x7E
 let f32     = 0x7D
 let f64     = 0x7C
 let funcref = 0x70
+let externref = 0x6F
 let void    = 0x40
 
 ; ---- Internal ghost stack helpers ----

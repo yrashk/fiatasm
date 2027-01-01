@@ -7,6 +7,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#ifdef __x86_64__
+#include <xmmintrin.h>
+#endif
 
 static const struct {
     const char *path;
@@ -26,7 +29,7 @@ struct fw_program {
     void *code;
     size_t size, slots, nargs;
     size_t nresults;
-    uint8_t executable, start, params[];
+    uint8_t executable, start, fp, params[];
 };
 
 void fw_free(fw_program *p) {
@@ -48,6 +51,7 @@ static const char *publish(const Lower *l, fiat_bytes image, int execute, fw_pro
     if (!p) return "out of memory";
     p->module = l->module;
     p->start = l->start;
+    p->fp = l->fp;
     p->executable = execute;
     p->nargs = l->nargs;
     p->nresults = l->nresults;
@@ -143,6 +147,11 @@ const char *fw_start(const fw_module *m, int executable, fw_program **out) {
 
 void fw_instance_free(fw_instance *instance) {
     if (!instance) return;
+    const fw_module *m = instance->module;
+    for (size_t i = 0; i < m->ntables; ++i) {
+        uint64_t *table = instance->state + 5 + fw_table_slot(m, i);
+        if (table[0]) munmap((void *)(uintptr_t)table[0], table[2] * 8);
+    }
     if (instance->state[0])
         munmap((void *)(uintptr_t)instance->state[0], instance->state[2]);
     free(instance);
@@ -205,17 +214,19 @@ const char *fw_instance_start(const fw_module *m, const fw_binding *bindings,
         return "invalid start program";
     if (!start && linked) return "unexpected linked start";
     if (count && !bindings) return "missing bindings";
+    for (size_t i = 0; i < m->nelements; ++i) {
+        const struct element_plan *e = &m->elements[i];
+        if (!(e->mode & 1) && (uint64_t)e->offset + e->size > m->tables[e->table].minimum)
+            return "out of bounds table access";
+    }
     for (size_t i = 0; i < m->nsegments; ++i) {
         const struct segment *seg = &m->segments[i];
         if (!seg->passive && (uint64_t)seg->offset + seg->size > m->minimum)
             return "out of bounds memory access";
     }
-    size_t limit = (SIZE_MAX - sizeof(fw_instance)) / 8 - 5;
-    if (m->nglobals > limit || m->nsegments > (limit - m->nglobals) / 2)
-        return "instance too large";
-    if (m->nimports > (limit - m->nglobals) / 2 - m->nsegments)
-        return "too many imports";
-    size_t words = 5 + m->nglobals + 2 * (m->nsegments + m->nimports);
+    /* Section counts are u32, so all sums fit in the 64-bit host size. */
+    size_t words = 5 + fw_element_slot(m, m->nelements);
+    if (words > INT32_MAX / 8) return "instance too large";
     fw_instance *instance = calloc(1, sizeof *instance + words * 8);
     if (!instance) return "out of memory";
     instance->module = m;
@@ -238,13 +249,45 @@ const char *fw_instance_start(const fw_module *m, const fw_binding *bindings,
             return error;
         }
     }
+    for (size_t i = 0; i < m->ntables; ++i) {
+        uint64_t *table = instance->state + 5 + fw_table_slot(m, i);
+        const struct table_plan *plan = &m->tables[i];
+        if (!plan->maximum) continue;
+        /* Limit growth before a non-null fill can touch billions of slots. */
+        uint32_t maximum = plan->maximum > (1u << 24) ? (1u << 24) : plan->maximum;
+        if (plan->minimum > maximum) {
+            fw_instance_free(instance);
+            return "table exceeds instance limit";
+        }
+        size_t bytes = (size_t)maximum * 8;
+        void *base = mmap(NULL, bytes, PROT_READ | PROT_WRITE,
+                          MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+        if (base == MAP_FAILED) {
+            fw_instance_free(instance);
+            return "cannot reserve table";
+        }
+        table[0] = (uintptr_t)base;
+        table[1] = plan->minimum;
+        table[2] = maximum;
+    }
+    for (size_t i = 0; i < m->nelements; ++i) {
+        const struct element_plan *e = &m->elements[i];
+        if (e->mode == 1) {
+            uint64_t *view = instance->state + 5 + fw_element_slot(m, i);
+            view[0] = (uintptr_t)e->refs;
+            view[1] = e->size;
+        } else if (!(e->mode & 1) && e->size) {
+            uint64_t base = instance->state[5 + fw_table_slot(m, e->table)];
+            memcpy((uint64_t *)(uintptr_t)base + e->offset, e->refs, (size_t)e->size * 8);
+        }
+    }
     if (m->maximum) {
         /* Reserve all possible pages. Linux supplies zero pages on demand.
          * The generated bounds checks use the current visible byte count. */
         void *base = mmap(NULL, m->maximum, PROT_READ | PROT_WRITE,
                           MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
         if (base == MAP_FAILED) {
-            free(instance);
+            fw_instance_free(instance);
             return "cannot reserve linear memory";
         }
         instance->state[0] = (uintptr_t)base;
@@ -278,6 +321,19 @@ static int invoke(fw_instance *instance, const fw_program *p, fw_entry linked,
     for (size_t i = 0; i < nargs; ++i)
         slots[i] = (p->params[i] == 0x7f || p->params[i] == 0x7d) ? (uint32_t)args[i] : args[i];
     int status;
+#ifdef __x86_64__
+    /* Wasm requires nearest-even, gradual underflow and masked exceptions.
+     * Preserve the embedding thread's control and exception flags. */
+    unsigned previous = 0;
+    if (p->fp) {
+        if (p->fp == 2 && !__builtin_cpu_supports("sse4.1")) {
+            free(slots);
+            return -3;
+        }
+        previous = _mm_getcsr();
+        _mm_setcsr(0x1f80);
+    }
+#endif
     if (instance) {
         instance->state[3] = (uintptr_t)(slots + p->slots);
         instance->state[4] = 0;
@@ -290,6 +346,9 @@ static int invoke(fw_instance *instance, const fw_program *p, fw_entry linked,
         memcpy(&entry, &p->code, sizeof entry);
         status = entry(slots);
     }
+#ifdef __x86_64__
+    if (p->fp) _mm_setcsr(previous);
+#endif
     if (!status) {
         for (size_t i = 0; i < p->nresults; ++i) {
             uint8_t type = p->params[p->nargs + i];

@@ -14,6 +14,7 @@ from wasm_integer import INTEGER, run
 from wasm_state import STATE, script, state_api
 from wasm_suite import inventory
 from wasm_start import starts
+from wasm_registered import registered
 
 
 def main():
@@ -26,6 +27,7 @@ def main():
     runners = dict.fromkeys(INTEGER, run)
     runners.update(dict.fromkeys(STATE, script))
     runners['start'] = starts
+    runners.update(dict.fromkeys(('table_copy', 'table_init'), registered))
     for path in inventory(args.suite):
         pending = 0
         for cmd in json.loads(path.read_bytes())['commands']:

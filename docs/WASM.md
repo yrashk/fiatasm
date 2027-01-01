@@ -8,7 +8,7 @@ make build/libfiatwasm.so
 ```
 
 The library embeds the assembler and the Fiat files used by the
-integer backend. The caller supplies bytes and an export name. No temporary
+selected backends. The caller supplies bytes and an export name. No temporary
 files, subprocesses or working directory are required at runtime.
 
 ## What runs
@@ -20,12 +20,17 @@ check structure alone or `fw_validate` for both phases.
 
 The compiler accepts functions with up to 65,536 parameter and local
 slots. Blocks and loops can take parameters and return several values.
-It handles integer operations, branches, loops, globals,
-linear memory and traps. Float constants, loads, stores and reinterpret
-operations preserve the bit pattern. Indirect calls, non-function imports,
-tables, floating-point arithmetic, references and SIMD
-execution still need runtime support. Compile trusted inputs only.
-There is no execution time limit or sandbox.
+The x64 backend handles scalar integer and floating-point operations,
+branches, loops, direct and indirect calls, globals, memory, tables and
+references. Numeric conversion rules use integer arithmetic for rounding
+and range checks. The x64 arithmetic rules use SSE2. Rounding to integral
+floats requires SSE4.1. The C invocation functions set MXCSR to 0x1f80
+for floating-point arithmetic and restore it on return. Callers entering
+a raw image must provide the same environment.
+
+Non-function imports, sharing references across instances and SIMD
+execution remain open. Compile trusted inputs only. There is no execution
+time limit or sandbox.
 
 ## Calling an export
 
@@ -79,6 +84,13 @@ module and runs the same code against both. The stateful API targets x64.
 6. Serialize access to each instance. Release the programs with `fw_free`
    and instances with `fw_instance_free` before `fw_module_free`.
 
+Tables use zero for null and opaque 64-bit words for external references.
+Function references are one-based indices local to the instance.
+Indirect calls compare those indices against candidates with matching
+signatures. The code can grow with the number of candidates. Each table
+has a host limit of 2²⁴ entries. The C header lists separate trap codes
+for bad indices, null entries and signature mismatches.
+
 ## Host functions and initialization
 
 Use `fw_instance_link` for function imports. Each `fw_binding` names the
@@ -101,6 +113,12 @@ It lowers the Wasm assembler's `_start` export, implements `env.dev` in
 Python and checks the bytes assembled from `src/fiat-x64.fi` against the
 native assembler in both execution modes.
 
+[The C command example](../examples/wasm/wasi.c) supplies a subset of
+WASI Preview 1. It implements `args_sizes_get`, `args_get`, `fd_write` for
+stdout and stderr, and `proc_exit`. There is no guest filesystem access.
+Run `python3 tests/wasm_wasi.py` with Clang and wasm-ld on PATH to exercise
+the import signatures, argument strings, output bounds and exit paths.
+
 ## Reproduce the checks
 
 ```sh
@@ -120,12 +138,14 @@ in two invalid modules and emits untyped select for `select (result)`.
 The binary check reads all 4,581 modules. The execution check runs
 `i32`, `i64`, `int_literals` and `int_exprs` through the JIT and a separately
 linked library, comparing bytes and checking results and trap codes.
-The [stateful runner](../tests/wasm_state.py) checks 17 more scripts,
-including bulk memory, using separate instances for the two execution
-modes. The start script runs separately. The [execution summary](../tests/wasm_execution.py) counts assertions
-outside those scripts as unsupported. Run it with `--strict` after the
-binary check to fail on incomplete coverage. The bit, signed integer and
-memory checks also use Node and run under QEMU when available.
+The [stateful runner](../tests/wasm_state.py) checks scalar results, NaN
+classes, traps, call exhaustion and state changes on separate instances.
+The start script and the registered providers for `table_copy` and
+`table_init` have their own adapters. The latter run a Wasm provider
+in the same mode as the consumer. The [execution summary](../tests/wasm_execution.py)
+counts unhandled assertions. Run it with `--strict` after the binary
+check to fail on incomplete coverage. The portable checks use Node and
+run under QEMU when available.
 
 Regenerate the decoder after editing Wasm encoding rules with
 `python3 tools/gen_wasm_decode.py`. The generated table records immediates,
@@ -172,6 +192,20 @@ It checks six single-operation images, both composites and the adapter.
 Negative controls change the operator or the adapter. Each proof assumes
 the instruction models, a writable private stack and disjoint argument
 storage. It applies only to the images checked.
+
+## Runtime benchmark
+
+Install `wasmtime==36.0.0` and make sure `readelf` is available.
+
+```sh
+make build/libfiatwasm.so
+python3 spikes/wasm_runtime_bench.py --output build/wasm-runtime.json
+```
+
+This compares identical validated sum and memory workloads on x64.
+The report records compilation, instantiation, first call, warmed loop
+throughput, code sizes and all paired timing samples. Each call covers
+a guest loop. The engine and libraries stay loaded between samples.
 
 ## Loop experiment
 

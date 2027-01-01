@@ -14,7 +14,14 @@ from wasm_suite import inventory
 STATE = ('memory_size', 'float_memory', 'address', 'store', 'align',
          'memory_init', 'memory_fill', 'memory_copy', 'memory_redundancy',
          'memory_trap', 'endianness', 'stack', 'skip-stack-guard-page',
-         'fac', 'const', 'unwind', 'labels')
+         'fac', 'const', 'unwind', 'labels', 'ref_null', 'ref_is_null',
+         'table_get', 'table_set', 'table_size', 'table_fill', 'bulk', 'br_table',
+         'return', 'unreachable', 'select', 'load', 'nop', 'f32_cmp', 'f64_cmp',
+         'f32_bitwise', 'f64_bitwise', 'f32', 'f64', 'conversions', 'float_misc',
+         'float_literals', 'memory', 'local_get', 'local_set', 'local_tee', 'func',
+         'traps', 'br', 'br_if', 'block', 'loop', 'if', 'call', 'float_exprs',
+         'forward', 'switch', 'comments', 'unreached-valid', 'call_indirect', 'func_ptrs',
+         'left-to-right')
 
 
 def state_api():
@@ -88,21 +95,25 @@ class Module:
             field = name.encode()
             self.programs[name] = own(self.stack, self.lib.fw_free, self.lib.fw_export,
                                       self.handle, field, len(field))
-        result = c.c_uint64(123)
+        if not isinstance(expected, tuple):
+            expected = (123 if expected is None else expected,)
         inputs = (c.c_uint64 * len(args))(*args)
-        status = self.lib.fw_invoke(instance, self.programs[name], inputs, len(args), c.byref(result))
+
+        def invoke(state, program, entry):
+            result = (c.c_uint64 * len(expected))(*([123] * len(expected)))
+            status = self.lib.fw_invoke_many(state, program, entry, inputs, len(args),
+                                             result, len(result))
+            return status, tuple(result)
+
+        actual = invoke(instance, self.programs[name], None)
         if self.linked:
             program, symbol = self.linked[name]
             if image(self.lib, program) != image(self.lib, self.programs[name]):
                 raise AssertionError(f'{name}: AOT and JIT images differ')
-            out = c.c_uint64(123)
-            actual = self.lib.fw_linked(self.aot, program, getattr(self.guest, symbol),
-                                        inputs, len(args), c.byref(out))
-            if (actual, out.value) != (status, result.value):
+            if invoke(self.aot, program, getattr(self.guest, symbol)) != actual:
                 raise AssertionError(f'{name}{args}: AOT and JIT results differ')
-        want = (trap, 123 if expected is None else expected)
-        if (status, result.value) != want:
-            raise AssertionError(f'{name}{args}: got {(status, result.value)}, expected {want}')
+        if actual[0] != trap or not all(matches(a, e) for a, e in zip(actual[1], expected)):
+            raise AssertionError(f'{name}{args}: got {actual}, expected {(trap, expected)}')
 
 
 def smoke(lib):
@@ -166,6 +177,41 @@ def calls(lib):
         print('calls: nested traps, recursion, exhaustion, recovery and multi-value passed')
 
 
+def matches(bits, expected):
+    if not isinstance(expected, tuple):
+        return bits == expected
+    ty, kind = expected
+    if ty not in ('f32', 'f64') or kind not in ('nan:canonical', 'nan:arithmetic'):
+        raise ValueError(expected)
+    quiet = 0x7fc00000 if ty == 'f32' else 0x7ff8000000000000
+    magnitude = 0x7fffffff if ty == 'f32' else 0x7fffffffffffffff
+    return (bits & (magnitude if kind == 'nan:canonical' else quiet)) == quiet
+
+
+def scalar(arg):
+    value = arg['value']
+    if value.startswith('nan:'):
+        return arg['type'], value
+    if arg['type'] in ('externref', 'funcref'):
+        return 0 if value == 'null' else int(value) + 1
+    return int(value)
+
+
+class Spectest(Module):
+    def instance(self):
+        from wasm_selfhost import Binding, Host
+        lib = self.lib
+        lib.fw_instance_link.argtypes = [c.c_void_p, c.POINTER(Binding), c.c_size_t,
+                                         c.POINTER(c.c_void_p)]
+        lib.fw_instance_link.restype = c.c_char_p
+        tag = (c.c_uint8 * 1)(0x7f)
+        if not hasattr(self, 'callback'):
+            self.callback = Host(lambda ctx, slots, memory, size: 0)
+        binding = Binding(b'spectest', b'print_i32', tag, None, 1, 0, self.callback, None)
+        return own(self.stack, lib.fw_instance_free, lib.fw_instance_link,
+                   self.handle, c.byref(binding), 1)
+
+
 def script(lib, path):
     count = 0
     with ExitStack() as stack:
@@ -174,7 +220,8 @@ def script(lib, path):
             kind = cmd['type']
             if kind == 'module':
                 stack.close()
-                module = Module(lib, stack, (path.parent / cmd['filename']).read_bytes())
+                cls = Spectest if path.stem in ('names', 'func_ptrs') else Module
+                module = cls(lib, stack, (path.parent / cmd['filename']).read_bytes())
                 instance = module.instance()
                 names = {}
                 for item in commands[pos+1:]:
@@ -188,17 +235,23 @@ def script(lib, path):
                 continue
             elif kind in ('assert_return', 'assert_trap', 'assert_exhaustion', 'action'):
                 action = cmd['action']
-                args = [int(arg['value']) for arg in action['args']]
+                if action['type'] != 'invoke' or 'module' in action:
+                    raise ValueError(action)
+                args = [scalar(arg) for arg in action['args']]
                 if kind in ('assert_trap', 'assert_exhaustion'):
+                    reason = cmd['text']
+                    if reason.startswith('uninitialized element '):
+                        reason = 'uninitialized element'
                     trap = {'unreachable': 11, 'integer divide by zero': 12,
                             'integer overflow': 13, 'out of bounds memory access': 14,
-                            'call stack exhausted': 15}[cmd['text']]
+                            'call stack exhausted': 15, 'out of bounds table access': 16,
+                            'undefined element': 17, 'uninitialized element': 18,
+                            'indirect call type mismatch': 19,
+                            'invalid conversion to integer': 20}[reason]
                     expected = None
                 else:
                     trap = 0
-                    if len(cmd['expected']) > 1:
-                        raise ValueError('script needs multiple results')
-                    expected = int(cmd['expected'][0]['value']) if cmd['expected'] else None
+                    expected = tuple(scalar(arg) for arg in cmd['expected']) or None
                 module.check(instance, action['field'], args, expected, trap)
                 count += kind != 'action'
             else:
