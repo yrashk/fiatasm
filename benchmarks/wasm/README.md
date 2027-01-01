@@ -67,7 +67,10 @@ thread CPU measurements. The direct sizes include a 29-byte adapter.
 | mul_add64 | 151 | 41 | 13.02 | 8.59 |
 | mix | 212 | 55 | 15.59 | 7.90 |
 
-Both direct functions were smaller and faster. Neither exercises memory,
+A [repeat with the e2fc840 engine](x64-direct-e2fc840.txt) kept the
+same sizes. Median Lira and direct times were 11.73 and 7.82 ns for
+mul_add64, then 17.62 and 8.53 ns for mix. Both direct functions were
+smaller and faster in both runs. Neither exercises memory,
 traps or control flow. Keep this selector separate until the proofs and
 measurements cover those cases and account for synthesis cost.
 
