@@ -60,8 +60,8 @@ def record(cmd, fields):
         expected = list(words(cmd['expected']))
     expected += [123] * (2 - len(expected))
     bits, masks = zip(*(masked(v) for v in expected))
-    return struct.pack('<14Q', cmd['line'], index, len(args), trap, *args,
-                       *([0] * (6 - len(args))), *bits, *masks)
+    return struct.pack('<16Q', cmd['line'], index, len(args), trap, *args,
+                       *([0] * (8 - len(args))), *bits, *masks)
 
 
 def run(lib, arch, paths, root):

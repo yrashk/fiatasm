@@ -6,7 +6,7 @@
 
 struct row {
     uint64_t script_line, target, nargs, status;
-    uint64_t args[6], expected[2], mask[2];
+    uint64_t args[8], expected[2], mask[2];
 };
 struct function {
     const uint8_t *name;
@@ -44,7 +44,7 @@ int main(void) {
         }
         for (size_t j = 0; j < f->nrows; ++j, ++pos) {
             const struct row *r = rows + pos;
-            if (r->target >= f->count || r->nargs > 6) return 2;
+            if (r->target >= f->count || r->nargs > 8) return 2;
             const struct function *fn = functions + f->first + r->target;
             uint64_t out[2] = {123, 123};
             int status = fw_invoke_many(instance, compiled[r->target], fn->entry,
