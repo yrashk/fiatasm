@@ -24,6 +24,15 @@ runs. Use them to choose regions to inspect.
 | Memory base addition | 2,101 (8.4%) | 671 (4.2%) |
 | In-image samples | 25,034 | 15,986 |
 
+After the store change, the [final assembler profile](profile-assembler-3279d16.json)
+on CPU 1 recorded 14,680 samples in the image. Fetch and dispatch at
+`[0x68,0x93)` accounted for 4,951 (33.7%), including 2,115 (14.4%) on
+the indirect jump at `0x91`. The [cost report](costs-3279d16.json)
+shows 401 samples (2.7%) on frame accesses and 316 (2.2%) adding
+the memory base. The jump remains the most frequently sampled single
+instruction. These samples alone cannot distinguish misprediction
+from the time spent waiting on the table load.
+
 The [Clang profiles before](profile-clang-8208a9a.json) and
 [after](profile-clang-6733c21.json) still show substantial frame traffic.
 The interpreter and sort spend over half their samples on frame

@@ -1,0 +1,20 @@
+{
+  "_start": {
+    "profile": "profile-assembler-3279d16.json",
+    "image_sha256": "dcfbb44139dd0059db5ed3c409651148ce2812a09a4de3c108375db25079dec8",
+    "in_image": 14680,
+    "samples": {
+      "other memory operand": 4084,
+      "address calculation": 3322,
+      "indirect jump": 2115,
+      "other": 1743,
+      "memory end comparison": 1016,
+      "register or immediate move": 704,
+      "other comparison": 627,
+      "local frame": 401,
+      "memory base addition": 316,
+      "direct jump": 245,
+      "operand stack": 107
+    }
+  }
+}
