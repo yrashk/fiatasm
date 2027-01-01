@@ -333,9 +333,13 @@ wasm-integer-check: wasm-binary-check build/fiat0
 	python3 spikes/wasm_bulk_check.py
 	python3 tests/wasm_integer.py
 	python3 tests/wasm_state.py
+	python3 tests/wasm_start.py
 ifneq ($(strip $(WASM_SUITE)),)
 	python3 tests/wasm_execution.py $(WASM_SUITE)
 endif
+.PHONY: wasm-selfhost
+wasm-selfhost: build/fiat.wasm build/libfiatwasm.so build/fiat-x64
+	python3 tests/wasm_selfhost.py
 wasm: build/fiat0
 	$(F) spikes/wasm.fi build/sum.wasm
 	node -e 'const m=require("fs").readFileSync("build/sum.wasm");WebAssembly.instantiate(m).then(x=>process.exit(x.instance.exports.sum(100)==5050?0:1))'

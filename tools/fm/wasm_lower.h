@@ -15,6 +15,13 @@ struct fw_module {
         int passive;
     } *segments;
     size_t nsegments;
+    struct host_import {
+        const uint8_t *module, *field, *params, *results;
+        size_t module_size, field_size, nargs, nresults;
+    } *imports;
+    size_t nimports;
+    int has_start;
+    uint32_t start;
 };
 
 typedef struct {
@@ -24,7 +31,7 @@ typedef struct {
     const uint8_t *field;
     size_t field_size;
     uint32_t target;
-    int found, active, finished, nested;
+    int found, active, finished, nested, start;
     size_t extra, body_peak;
     char *text;
     size_t len, cap;

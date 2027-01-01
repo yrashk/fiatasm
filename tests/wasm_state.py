@@ -57,11 +57,14 @@ class Module:
         self.programs = {}
         self.linked = {}
 
-    def link(self, names):
+    def link(self, names, start=None):
         # Keep the instance layout private. Link just the machine-code bytes.
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             assembly = ['.text']
+            if start:
+                (root / 'init.bin').write_bytes(image(self.lib, start)[0])
+                assembly += ['.globl init_guest', 'init_guest:', '.incbin "init.bin"']
             for i, name in enumerate(names):
                 field = name.encode()
                 program = own(self.stack, self.lib.fw_free, self.lib.fw_export_aot,

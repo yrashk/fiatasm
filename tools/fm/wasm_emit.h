@@ -66,6 +66,14 @@ static void emit_entry(Reader *r, uint32_t extra) {
     l->active = 1;
 }
 
+static void emit_host(Reader *r, uint32_t index, Signature sig) {
+    const fw_module *m = r->lower->module;
+    size_t slot = m->nglobals + 2 * (m->nsegments + index);
+    if (slot >= INT32_MAX / 8) fail(r, "too many imports");
+    emit_line(r, "wl.host %zu, %zu, %zu\n", slot, sig.in.n, sig.out.n);
+    emit_types(r, sig.out);
+}
+
 static void emit_instruction(Reader *r, const struct opcode *op, uint64_t value,
                              uint32_t second, Signature block) {
     Lower *l = r->lower;
@@ -118,12 +126,17 @@ static void emit_instruction(Reader *r, const struct opcode *op, uint64_t value,
         uint32_t index = (uint32_t)value;
         Function *fn = function_at(r, index);
         const char *ty = fn->sig.out.n == 1 ? slot_type(r, fn->sig.out.p[0]) : "void";
-        if (!fn->queued) {
-            APPEND(r->v->callees, index);
-            fn->queued = 1;
+        const fw_module *m = l->module;
+        if (index < m->nimports) {
+            emit_host(r, index, fn->sig);
+        } else {
+            if (!fn->queued) {
+                APPEND(r->v->callees, index);
+                fn->queued = 1;
+            }
+            emit_line(r, "wl.invoke %u, %zu, %s\n", index, fn->sig.in.n, ty);
+            if (fn->sig.out.n > 1) emit_types(r, fn->sig.out);
         }
-        emit_line(r, "wl.invoke %u, %zu, %s\n", index, fn->sig.in.n, ty);
-        if (fn->sig.out.n > 1) emit_types(r, fn->sig.out);
     } else if (!strncmp(name, "local.", 6) || (l->module && !strncmp(name, "global.", 7)))
         emit_line(r, "%s %" PRIu64 "\n", name, value);
     else if (op->imm == W_NONE &&

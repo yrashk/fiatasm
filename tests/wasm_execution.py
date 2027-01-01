@@ -13,6 +13,7 @@ import subprocess
 from wasm_integer import INTEGER, run
 from wasm_state import STATE, script, state_api
 from wasm_suite import inventory
+from wasm_start import starts
 
 
 def main():
@@ -24,6 +25,7 @@ def main():
     counts = Counter()
     runners = dict.fromkeys(INTEGER, run)
     runners.update(dict.fromkeys(STATE, script))
+    runners['start'] = starts
     for path in inventory(args.suite):
         pending = 0
         for cmd in json.loads(path.read_bytes())['commands']:

@@ -167,3 +167,28 @@ rule wl.callee_end n, need
     ghost w_need[n] = need
     wl.fn_end
 end
+
+; The x64 host callback uses the first four SysV argument registers
+; and returns an int in r6. Five saved registers at entry and two words
+; per nested call keep the machine stack aligned. The callback preserves
+; s0..s4. Publish the current memory size and reload it even on a trap.
+@says "Keep addresses in instance slots so JIT and linked AOT share the same code"
+rule wl.host slot, nargs, nresults
+    assert w_sp[0] >= nargs, "host argument stack underflow"
+    ghost w_sp[0] = w_sp[0] - nargs
+    if nargs > 0
+        sub s0, nargs * 8
+    end
+    ld r4, [s2 + slot * 8]
+    ld r0, [s2 + slot * 8 + 8]
+    mov r1, s0
+    mov r2, s3
+    mov r3, s4
+    st [s2 + -32], s4
+    callr r4
+    ld s4, [s2 + -32]
+    jne r6, 0, wasm.propagate
+    if nresults > 0
+        add s0, nresults * 8
+    end
+end

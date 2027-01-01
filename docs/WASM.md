@@ -19,9 +19,10 @@ Both report a diagnostic and byte offset on failure. Use `fw_decode` to
 check structure alone or `fw_validate` for both phases.
 
 The compiler accepts functions with up to 65,536 parameter and local
-slots. Blocks and loops can take parameters and return several values. It handles integer operations, branches, loops, globals,
+slots. Blocks and loops can take parameters and return several values.
+It handles integer operations, branches, loops, globals,
 linear memory and traps. Float constants, loads, stores and reinterpret
-operations preserve the bit pattern. Indirect calls, imports, start functions,
+operations preserve the bit pattern. Indirect calls, non-function imports,
 tables, floating-point arithmetic, references and SIMD
 execution still need runtime support. Compile trusted inputs only.
 There is no execution time limit or sandbox.
@@ -78,6 +79,28 @@ module and runs the same code against both. The stateful API targets x64.
 6. Serialize access to each instance. Release the programs with `fw_free`
    and instances with `fw_instance_free` before `fw_module_free`.
 
+## Host functions and initialization
+
+Use `fw_instance_link` for function imports. Each `fw_binding` names the
+module and field, gives the exact parameter and result type bytes, and
+supplies a callback and context. The callback reads argument slots and
+overwrites them with results on success. Return a nonzero status to unwind.
+The callback receives the memory base and current byte count. Check bounds
+before accessing guest data. `fw_instance_grow` takes a page count. Growth
+is visible when execution resumes. Keep callback storage alive for the
+instance lifetime and avoid reentering the same instance.
+
+For modules with a start function, compile it with `fw_start`. Pass it to
+`fw_instance_start` along with the bindings and, for AOT, the linked entry.
+The runtime initializes data before calling start. A trap releases the
+partial instance. [The start test](../tests/wasm_start.py) covers calls to
+imports, re-export, growth and trapping during initialization.
+
+Run `make wasm-selfhost` for the full [device test](../tests/wasm_selfhost.py).
+It lowers the Wasm assembler's `_start` export, implements `env.dev` in
+Python and checks the bytes assembled from `src/fiat-x64.fi` against the
+native assembler in both execution modes.
+
 ## Reproduce the checks
 
 ```sh
@@ -99,7 +122,7 @@ The binary check reads all 4,581 modules. The execution check runs
 linked library, comparing bytes and checking results and trap codes.
 The [stateful runner](../tests/wasm_state.py) checks 17 more scripts,
 including bulk memory, using separate instances for the two execution
-modes. The [execution summary](../tests/wasm_execution.py) counts assertions
+modes. The start script runs separately. The [execution summary](../tests/wasm_execution.py) counts assertions
 outside those scripts as unsupported. Run it with `--strict` after the
 binary check to fail on incomplete coverage. The bit, signed integer and
 memory checks also use Node and run under QEMU when available.

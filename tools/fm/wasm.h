@@ -29,7 +29,7 @@ const char *fw_aot_for(const char *target, const uint8_t *bytes, size_t size,
 /* Borrow position-independent entry bytes until fw_free. Stateless modes use
  * int entry(uint64_t *slots). Supply *slots zero-initialized words with
  * the arguments in the first words (zero-extend i32). Successful calls
- * place any result in word 0. On traps discard the entire frame.
+ * place results in signature order starting in word 0. On traps discard the entire frame.
  * Stateful images take a second argument (see fw_entry below). */
 const uint8_t *fw_image(const fw_program *, size_t *size, size_t *slots);
 /* Argument and result slots hold unsigned bit patterns, i32 in the low
@@ -48,6 +48,24 @@ const char *fw_module_new(const uint8_t *, size_t, fw_module **);
 void fw_module_free(fw_module *);
 const char *fw_instance_new(const fw_module *, fw_instance **);
 void fw_instance_free(fw_instance *);
+/* Import callbacks see the argument slots and replace them with result
+ * bits. Return zero on success, a positive status to unwind to the host.
+ * Never reenter this instance. Keep call and context alive until release.
+ * Module and field are NUL-terminated UTF-8. Types use Core binary tags. */
+typedef int (*fw_host)(void *context, uint64_t *slots, uint8_t *memory, size_t size);
+typedef struct {
+    const char *module, *field;
+    const uint8_t *params, *results;
+    size_t nargs, nresults;
+    fw_host call;
+    void *context;
+} fw_binding;
+const char *fw_instance_link(const fw_module *, const fw_binding *, size_t count,
+                             fw_instance **out);
+/* Borrow linear memory until release. Check the current byte size before
+ * every access. Growth returns the old page count or -1 on failure. */
+uint8_t *fw_instance_memory(fw_instance *, size_t *size);
+int fw_instance_grow(fw_instance *, uint32_t delta);
 const char *fw_export(const fw_module *, const uint8_t *field, size_t field_size,
                       fw_program **out);
 /* The AOT version of fw_export uses an explicit instance argument.
@@ -56,6 +74,13 @@ const char *fw_export(const fw_module *, const uint8_t *field, size_t field_size
 typedef int (*fw_entry)(uint64_t *slots, uint64_t *state);
 const char *fw_export_aot(const fw_module *, const uint8_t *field, size_t field_size,
                           fw_program **out);
+/* Modules with a start function require an explicit start program. Compile
+ * once (executable = 1 for JIT, 0 for AOT) and supply it at instantiation.
+ * Failure releases the partial instance and reports the call status in trap. */
+const char *fw_start(const fw_module *, int executable, fw_program **);
+const char *fw_instance_start(const fw_module *, const fw_binding *, size_t count,
+                              const fw_program *start, fw_entry linked,
+                              int *trap, fw_instance **out);
 /* Pass NULL for a JIT entry or the matching trusted linked symbol for AOT.
  * Capacity is in 64-bit slots. Insufficient space fails before execution.
  * On success, results appear in signature order. */

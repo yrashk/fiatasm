@@ -401,14 +401,20 @@ static void section(Reader *r, unsigned id) {
         return;
     }
     uint32_t n = u32(r);
-    if (r->lower && ((n && (id == 2 || id == 9)) || id == 8))
-        fail(r, "unsupported import, start function or element segment");
+    if (r->lower && n && id == 9) fail(r, "unsupported element segment");
+    if (r->lower && id == 8 && !r->lower->module && !r->lower->init)
+        fail(r, "start requires an instance");
+    if (r->lower && n && id == 2 && !r->lower->module && !r->lower->init)
+        fail(r, "imports require an instance");
     if (r->lower && n && id == 11 && !r->lower->module && !r->lower->init)
         fail(r, "data segments require an instance");
-    if (r->lower && r->lower->init && n && (id == 6 || id == 11)) {
+    if (r->lower && r->lower->init && n && (id == 2 || id == 6 || id == 11)) {
         fw_module *m = r->lower->init;
         if (n > r->end - r->pos) fail(r, "length out of bounds");
-        if (id == 6) {
+        if (id == 2) {
+            m->imports = calloc(n, sizeof *m->imports);
+            if (!m->imports) fail(r, "out of memory");
+        } else if (id == 6) {
             m->globals = calloc(n, sizeof *m->globals);
             if (!m->globals) fail(r, "out of memory");
         } else {
@@ -419,6 +425,10 @@ static void section(Reader *r, unsigned id) {
     switch (id) {
     case 3: r->functions = n; break;
     case 8:
+        if (r->lower && r->lower->init) {
+            r->lower->init->has_start = 1;
+            r->lower->init->start = n;
+        }
         if (r->v) {
             Signature sig = function_at(r, n)->sig;
             if (sig.in.n || sig.out.n) fail(r, "start function");
@@ -441,17 +451,32 @@ static void section(Reader *r, unsigned id) {
             if (r->v) APPEND(r->v->types, sig);
             break;
         }
-        case 2:
-            name(r);
-            name(r);
-            switch (byte(r)) {
-            case 0: function(r, 1); break;
+        case 2: {
+            Types module = name(r);
+            Types field = name(r);
+            unsigned kind = byte(r);
+            if (r->lower && kind != 0) fail(r, "unsupported non-function import");
+            switch (kind) {
+            case 0:
+                function(r, 1);
+                if (r->lower && r->lower->init) {
+                    fw_module *m = r->lower->init;
+                    Signature sig = r->v->funcs.p[m->nimports].sig;
+                    for (size_t i = 0; i < sig.in.n; ++i) slot_type(r, sig.in.p[i]);
+                    for (size_t i = 0; i < sig.out.n; ++i) slot_type(r, sig.out.p[i]);
+                    m->imports[m->nimports++] = (struct host_import){
+                        module.p, field.p, sig.in.p, sig.out.p,
+                        module.n, field.n, sig.in.n, sig.out.n
+                    };
+                }
+                break;
             case 1: table(r); break;
             case 2: limits(r, 1); break;
             case 3: global(r, 1); break;
             default: fail(r, "malformed import kind");
             }
             break;
+        }
         case 3: function(r, 0); break;
         case 4: table(r); break;
         case 5: limits(r, 1); break;
@@ -463,7 +488,7 @@ static void section(Reader *r, unsigned id) {
             uint32_t index = u32(r);
             if (r->v) check_export(r, field, kind, index);
             Lower *l = r->lower;
-            if (l && !l->init && !kind && field.n == l->field_size &&
+            if (l && !l->init && !l->start && !kind && field.n == l->field_size &&
                 (!field.n || !memcmp(field.p, l->field, field.n))) {
                 l->found = 1;
                 l->target = index;
@@ -501,6 +526,21 @@ static void module(Reader *r) {
         fail(r, "function and code section have inconsistent lengths");
     if (r->has_count && r->data_count != r->segments)
         fail(r, "data count and data section have inconsistent lengths");
+    Lower *l = r->lower;
+    if (l && l->module && l->found && l->target < l->module->nimports) {
+        /* A start or re-export can name an import with no code body. */
+        Signature sig = function_at(r, l->target)->sig;
+        r->v->params = sig.in;
+        open_frame(r, (Signature){.out = sig.out}, 0, 0);
+        emit_entry(r, 0);
+        for (size_t i = 0; i < sig.in.n; ++i)
+            emit_line(r, "local.get %zu\n", i);
+        emit_host(r, l->target, sig);
+        emit_line(r, "wl.exit\n");
+        l->peak = sig.in.n > sig.out.n ? sig.in.n : sig.out.n;
+        l->finished = 1;
+        l->active = 0;
+    }
     /* Emit reachable callees once in discovery order. Validation has already
      * established each body boundary. Recursion never recurses in the reader. */
     if (r->lower && r->v->callees.n) {
@@ -548,6 +588,7 @@ const char *fw_lower(const uint8_t *bytes, size_t size, Lower *lower) {
 
 void fw_module_free(fw_module *m) {
     if (!m) return;
+    free(m->imports);
     free(m->segments);
     free(m->globals);
     free(m->bytes);

@@ -26,7 +26,7 @@ struct fw_program {
     void *code;
     size_t size, slots, nargs;
     size_t nresults;
-    uint8_t executable, params[];
+    uint8_t executable, start, params[];
 };
 
 void fw_free(fw_program *p) {
@@ -47,6 +47,7 @@ static const char *publish(const Lower *l, fiat_bytes image, int execute, fw_pro
     fw_program *p = calloc(1, sizeof *p + l->nargs + l->nresults);
     if (!p) return "out of memory";
     p->module = l->module;
+    p->start = l->start;
     p->executable = execute;
     p->nargs = l->nargs;
     p->nresults = l->nresults;
@@ -72,7 +73,7 @@ static const char *publish(const Lower *l, fiat_bytes image, int execute, fw_pro
 
 static const char *compile(const fw_module *m, const char *arch, const uint8_t *bytes, size_t size,
                            const uint8_t *field,
-                           size_t field_size, int execute, fw_program **out) {
+                           size_t field_size, int execute, int start, fw_program **out) {
     if (!out) return "missing program output";
     *out = NULL;
     if (!field && field_size) return "null export name";
@@ -82,6 +83,10 @@ static const char *compile(const fw_module *m, const char *arch, const uint8_t *
     if (!arch || (strcmp(arch, "x64") && strcmp(arch, "a64") && strcmp(arch, "rv64")))
         return "unsupported target";
     Lower l = {.module = m, .arch = arch, .field = field, .field_size = field_size};
+    if (start) {
+        l.start = l.found = 1;
+        l.target = m->start;
+    }
     const char *error = fw_lower(bytes, size, &l);
     if (!error) {
         fiat *f = fiat_new(NULL);
@@ -104,29 +109,36 @@ static const char *compile(const fw_module *m, const char *arch, const uint8_t *
 
 const char *fw_compile(const uint8_t *bytes, size_t size, const uint8_t *field,
                        size_t field_size, fw_program **out) {
-    return compile(NULL, "x64", bytes, size, field, field_size, 1, out);
+    return compile(NULL, "x64", bytes, size, field, field_size, 1, 0, out);
 }
 
 const char *fw_aot(const uint8_t *bytes, size_t size, const uint8_t *field,
                    size_t field_size, fw_program **out) {
-    return compile(NULL, "x64", bytes, size, field, field_size, 0, out);
+    return compile(NULL, "x64", bytes, size, field, field_size, 0, 0, out);
 }
 
 const char *fw_aot_for(const char *target, const uint8_t *bytes, size_t size,
                        const uint8_t *field, size_t field_size, fw_program **out) {
-    return compile(NULL, target, bytes, size, field, field_size, 0, out);
+    return compile(NULL, target, bytes, size, field, field_size, 0, 0, out);
 }
 
 const char *fw_export(const fw_module *m, const uint8_t *field, size_t field_size,
                       fw_program **out) {
     if (!m) return "missing module";
-    return compile(m, "x64", m->bytes, m->size, field, field_size, 1, out);
+    return compile(m, "x64", m->bytes, m->size, field, field_size, 1, 0, out);
 }
 
 const char *fw_export_aot(const fw_module *m, const uint8_t *field, size_t field_size,
                           fw_program **out) {
     if (!m) return "missing module";
-    return compile(m, "x64", m->bytes, m->size, field, field_size, 0, out);
+    return compile(m, "x64", m->bytes, m->size, field, field_size, 0, 0, out);
+}
+
+const char *fw_start(const fw_module *m, int executable, fw_program **out) {
+    if (!out) return "missing program output";
+    *out = NULL;
+    if (!m || !m->has_start) return "no start function";
+    return compile(m, "x64", m->bytes, m->size, NULL, 0, !!executable, 1, out);
 }
 
 void fw_instance_free(fw_instance *instance) {
@@ -136,10 +148,63 @@ void fw_instance_free(fw_instance *instance) {
     free(instance);
 }
 
+uint8_t *fw_instance_memory(fw_instance *instance, size_t *size) {
+    if (!instance || !size) return NULL;
+    *size = instance->state[1];
+    return (uint8_t *)(uintptr_t)instance->state[0];
+}
+
+int fw_instance_grow(fw_instance *instance, uint32_t delta) {
+    if (!instance) return -1;
+    uint64_t old = instance->state[1];
+    uint64_t next = old + ((uint64_t)delta << 16);
+    if (next > instance->state[2]) return -1;
+    instance->state[1] = next;
+    return (int)(old >> 16);
+}
+
+static int matches(const uint8_t *bytes, size_t size, const char *name) {
+    return name && strlen(name) == size && !memcmp(bytes, name, size);
+}
+
+static const char *bind_import(const struct host_import *imp, const fw_binding *bindings,
+                               size_t count, uint64_t *slots) {
+    for (size_t i = 0; i < count; ++i) {
+        const fw_binding *b = &bindings[i];
+        if (!matches(imp->module, imp->module_size, b->module) ||
+            !matches(imp->field, imp->field_size, b->field)) continue;
+        if (!b->call || b->nargs != imp->nargs || b->nresults != imp->nresults ||
+            (b->nargs && (!b->params || memcmp(b->params, imp->params, b->nargs))) ||
+            (b->nresults && (!b->results || memcmp(b->results, imp->results, b->nresults))))
+            return "incompatible import type";
+        memcpy(slots, &b->call, sizeof b->call);
+        slots[1] = (uintptr_t)b->context;
+        return NULL;
+    }
+    return "unknown import";
+}
+
 const char *fw_instance_new(const fw_module *m, fw_instance **out) {
+    return fw_instance_link(m, NULL, 0, out);
+}
+
+const char *fw_instance_link(const fw_module *m, const fw_binding *bindings,
+                             size_t count, fw_instance **out) {
+    return fw_instance_start(m, bindings, count, NULL, NULL, NULL, out);
+}
+
+const char *fw_instance_start(const fw_module *m, const fw_binding *bindings,
+                              size_t count, const fw_program *start, fw_entry linked,
+                              int *trap, fw_instance **out) {
+    if (trap) *trap = 0;
     if (!out) return "missing instance output";
     *out = NULL;
     if (!m) return "missing module";
+    if (m->has_start != (start != NULL)) return "start function mismatch";
+    if (start && (!start->start || start->module != m || start->executable == !!linked))
+        return "invalid start program";
+    if (!start && linked) return "unexpected linked start";
+    if (count && !bindings) return "missing bindings";
     for (size_t i = 0; i < m->nsegments; ++i) {
         const struct segment *seg = &m->segments[i];
         if (!seg->passive && (uint64_t)seg->offset + seg->size > m->minimum)
@@ -148,7 +213,9 @@ const char *fw_instance_new(const fw_module *m, fw_instance **out) {
     size_t limit = (SIZE_MAX - sizeof(fw_instance)) / 8 - 5;
     if (m->nglobals > limit || m->nsegments > (limit - m->nglobals) / 2)
         return "instance too large";
-    size_t words = 5 + m->nglobals + 2 * m->nsegments;
+    if (m->nimports > (limit - m->nglobals) / 2 - m->nsegments)
+        return "too many imports";
+    size_t words = 5 + m->nglobals + 2 * (m->nsegments + m->nimports);
     fw_instance *instance = calloc(1, sizeof *instance + words * 8);
     if (!instance) return "out of memory";
     instance->module = m;
@@ -161,6 +228,14 @@ const char *fw_instance_new(const fw_module *m, fw_instance **out) {
         if (seg->passive) {
             data[2*i] = (uintptr_t)seg->bytes;
             data[2*i + 1] = seg->size;
+        }
+    }
+    for (size_t i = 0; i < m->nimports; ++i) {
+        const char *error = bind_import(m->imports + i, bindings, count,
+                                        data + 2 * (m->nsegments + i));
+        if (error) {
+            free(instance);
+            return error;
         }
     }
     if (m->maximum) {
@@ -178,6 +253,14 @@ const char *fw_instance_new(const fw_module *m, fw_instance **out) {
         for (size_t i = 0; i < m->nsegments; ++i) {
             const struct segment *seg = &m->segments[i];
             if (!seg->passive) memcpy((uint8_t *)base + seg->offset, seg->bytes, seg->size);
+        }
+    }
+    if (start) {
+        int status = fw_invoke_many(instance, start, linked, NULL, 0, NULL, 0);
+        if (status) {
+            if (trap) *trap = status;
+            fw_instance_free(instance);
+            return "start function failed";
         }
     }
     *out = instance;
