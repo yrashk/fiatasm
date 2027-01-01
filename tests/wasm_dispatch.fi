@@ -1,0 +1,148 @@
+; Both loops decode the same bytes. The second must execute its counter
+; update on every iteration, so it cannot bypass the loop header.
+include "../lib/wasm-mod.fi"
+rule targets i
+    if i < 16
+        uleb i
+        targets i + 1
+    end
+end
+rule handlers n
+    if n > 0
+        block void
+            handlers n - 1
+        finish
+        local.get 0
+        i32.const n
+        i32.add
+        local.set 0
+        br 16 - n
+    else
+        local.get 0
+        i32.load8_u 0, 0
+        br_table.hdr 16
+        targets 0
+        uleb 17
+    end
+end
+
+; Make the parameter eligible for pinning without changing its value.
+rule retain n
+    if n > 0
+        block void
+            local.get 0
+            i32.const 0
+            i32.add
+            local.set 0
+            br 0
+        finish
+        retain n - 1
+    end
+end
+
+rule scaled o
+    local.get 0
+    i32.load8_u 0, o
+    i32.const 3
+    i32.shl
+end
+
+wasm.module
+    wasm.types
+        wasm.sig11 i32, i32
+    wasm.types_end
+    wasm.funcs
+        wasm.func 0
+        wasm.func 0
+        wasm.func 0
+        wasm.func 0
+        wasm.func 0
+    wasm.funcs_end
+    wasm.memories
+        wasm.memory_bounded 1, 1
+    wasm.memories_end
+    wasm.globals
+        wasm.global_i32 0, 0
+    wasm.globals_end
+    wasm.exports
+        wasm.export_func "run", 0
+        wasm.export_func "count", 1
+        wasm.export_func "pair", 2
+        wasm.export_func "choose", 3
+        wasm.export_func "immediate", 4
+    wasm.exports_end
+    wasm.codes
+        wasm.body0
+            block void
+                loop void
+                    handlers 16
+                finish
+            finish
+            local.get 0
+        wasm.body_end
+        wasm.body
+            wasm.locals
+                wasm.local 1, i32
+            wasm.locals_end
+            block void
+                loop void
+                    local.get 1
+                    i32.const 1
+                    i32.add
+                    local.set 1
+                    handlers 16
+                finish
+            finish
+            local.get 1
+        wasm.body_end
+        wasm.body0
+            retain 16
+            scaled 1
+            i64.load 3, 2048
+            scaled 0
+            i64.load 3, 2048
+            i64.sub
+            i32.wrap_i64
+        wasm.body_end
+        wasm.body0
+            retain 16
+            block void
+                local.get 0
+                i32.const 65535
+                i32.ne
+                w.if void
+                    local.get 0
+                    i32.load 2, 0
+                    local.set 0
+                w.else
+                    local.get 0
+                    i32.const 1
+                    i32.add
+                    local.set 0
+                finish
+                br 0
+            finish
+            local.get 0
+        wasm.body_end
+        wasm.body0
+            retain 16
+            scaled 0
+            local.get 0
+            i64.load 3, 1
+            i64.store 3, 2048
+            i32.const 2048
+            i32.load 2, 0
+        wasm.body_end
+    wasm.codes_end
+    wasm.datas
+        wasm.data_i32 0
+            emit 1, 0, 16, 255, 1, 0, 16
+        wasm.data_end
+        wasm.data_i32 2048
+            emit 1, 7
+        wasm.data_end
+        wasm.data_i32 2176
+            emit 1, 49
+        wasm.data_end
+    wasm.datas_end
+wasm.endmodule
