@@ -345,6 +345,13 @@ wasm-integer-check: wasm-binary-check build/fiat0
 ifneq ($(strip $(WASM_SUITE)),)
 	python3 tests/wasm_execution.py $(WASM_SUITE)
 endif
+.PHONY: wasm-sanitize
+wasm-sanitize: build/fiat0
+	build/fiat0 tests/wasm_vector.fi build/wasm_vector.wasm
+	$(CC) -std=c99 -g -O1 -DFW_RUNTIME_ONLY -fno-omit-frame-pointer -fsanitize=address,undefined \
+		tests/wasm_attach.c $(WASM_SRC) -o build/wasm_attach_san
+	build/wasm_attach_san build/wasm_vector.wasm $(if $(WASM_SUITE),$(WASM_SUITE)/*.wasm)
+
 WASM_JOBS ?= 1
 .PHONY: wasm-core-check
 wasm-core-check: build/libfiatwasm.so build/fiat0

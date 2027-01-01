@@ -67,7 +67,9 @@ const uint8_t *fw_image(const fw_program *p, size_t *size, size_t *slots) {
 }
 
 static const char *describe(const Lower *l, fw_program **out) {
-    fw_program *p = calloc(1, sizeof *p + 2 * (l->nargs + l->nresults));
+    /* One declared tag and up to two physical tags per value. Both
+     * signature lengths are bounded by emit_entry before publication. */
+    fw_program *p = calloc(1, sizeof *p + 3 * (l->nargs + l->nresults));
     if (!p) return "out of memory";
     p->module = l->module;
     p->start = l->start;
