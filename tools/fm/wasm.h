@@ -14,7 +14,7 @@ const char *fw_decode(const uint8_t *bytes, size_t size, size_t *offset);
 /* Also check Core 2.0 static types, control and module index spaces. */
 const char *fw_validate(const uint8_t *bytes, size_t size, size_t *offset);
 
-/* Experimental SysV x86-64 integer leaf API. Fiat rules are embedded.
+/* Experimental SysV x86-64 leaf API. Fiat rules are embedded.
  * The result owns its code and signature. Source bytes may be
  * released after compilation. Use fw_free after all concurrent calls end. */
 typedef struct fw_program fw_program;
@@ -26,10 +26,11 @@ const char *fw_aot(const uint8_t *bytes, size_t size, const uint8_t *field,
 /* Cross-compile a leaf for "x64", "a64" or "rv64" (RV64IM). */
 const char *fw_aot_for(const char *target, const uint8_t *bytes, size_t size,
                        const uint8_t *field, size_t field_size, fw_program **out);
-/* Borrow position-independent entry bytes until fw_free. Both modes use
+/* Borrow position-independent entry bytes until fw_free. Stateless modes use
  * int entry(uint64_t *slots). Supply *slots zero-initialized words with
  * the arguments in the first words (zero-extend i32). Successful calls
- * place the result in word 0. On traps discard the entire frame. */
+ * place any result in word 0. On traps discard the entire frame.
+ * Stateful images take a second argument (see fw_entry below). */
 const uint8_t *fw_image(const fw_program *, size_t *size, size_t *slots);
 /* Argument and result slots hold unsigned bit patterns, i32 in the low
  * half. Return 0 on success, 11 unreachable, 12 divide by zero, 13 integer
@@ -37,6 +38,30 @@ const uint8_t *fw_image(const fw_program *, size_t *size, size_t *slots);
  * result unchanged. */
 int fw_call(const fw_program *, const uint64_t *args, size_t nargs, uint64_t *result);
 void fw_free(fw_program *);
+
+/* Stateful module API. A module owns its binary and initialization plan.
+ * Keep it alive until all derived programs and instances have been freed.
+ * Compile once per export. An instance is mutable and not thread-safe. */
+typedef struct fw_module fw_module;
+typedef struct fw_instance fw_instance;
+const char *fw_module_new(const uint8_t *, size_t, fw_module **);
+void fw_module_free(fw_module *);
+const char *fw_instance_new(const fw_module *, fw_instance **);
+void fw_instance_free(fw_instance *);
+const char *fw_export(const fw_module *, const uint8_t *field, size_t field_size,
+                      fw_program **out);
+/* The AOT version of fw_export uses an explicit instance argument.
+ * Link the fw_image bytes as an fw_entry symbol and call fw_linked with
+ * the corresponding program. Only pass trusted, matching native code. */
+typedef int (*fw_entry)(uint64_t *slots, uint64_t *state);
+const char *fw_export_aot(const fw_module *, const uint8_t *field, size_t field_size,
+                          fw_program **out);
+int fw_linked(fw_instance *, const fw_program *, fw_entry,
+              const uint64_t *, size_t, uint64_t *);
+/* Same statuses as fw_call, plus 14 for out-of-bounds memory access.
+ * Trap effects on instance state are retained. Void results leave the
+ * result pointer untouched. */
+int fw_invoke(fw_instance *, const fw_program *, const uint64_t *, size_t, uint64_t *);
 
 #ifdef __cplusplus
 }

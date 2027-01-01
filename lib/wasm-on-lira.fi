@@ -37,6 +37,8 @@
 ;   `wasm.trap_div0`, `wasm.trap_overflow`, `wasm.trap_oob`) and initializes
 ;   `s0..s4` before calling any compiled Wasm function.
 
+include "types.fi"
+
 ; ---- WebAssembly value and block types (same constants as lib/wasm.fi) ----
 
 let i32     = 0x7F
@@ -443,6 +445,31 @@ rule i64.const n
     wl.push_ty i64
 end
 
+@says "Floating constants preserve their exact little-endian bits, including signaling NaN payloads"
+rule wl.float_const ty, bits
+    set r0, bits
+    if ty == f32
+        wl.mask32
+    end
+    st [s0 + 0], r0
+    add s0, 8
+    wl.push_ty ty
+end
+
+rule f32.const bits => wl.float_const f32, bits
+rule f64.const bits => wl.float_const f64, bits
+
+@says "Reinterpretation changes only the static type of an equal-width bit pattern"
+rule wl.reinterpret src, dst
+    wl.pop_ty src
+    wl.push_ty dst
+end
+
+rule f32.reinterpret_i32 => wl.reinterpret i32, f32
+rule f64.reinterpret_i64 => wl.reinterpret i64, f64
+rule i32.reinterpret_f32 => wl.reinterpret f32, i32
+rule i64.reinterpret_f64 => wl.reinterpret f64, i64
+
 ; ---- Linear memory (bounds-checked!) ----
 
 @says "Wasm memory.size: push linear memory size in 64 KiB pages (memsize >> 16)"
@@ -452,6 +479,70 @@ rule memory.size
     st [s0 + 0], r0
     add s0, 8
     wl.push_ty i32
+end
+
+@says "Pop three i32 values into r0 (destination), r1 (source or fill value) and r2 (byte count)"
+rule wl.bulk_args
+    wl.pop_ty i32
+    wl.pop_ty i32
+    wl.pop_ty i32
+    ld4 r0, [s0 + -24]
+    ld4 r1, [s0 + -16]
+    ld4 r2, [s0 + -8]
+    sub s0, 24
+end
+
+@says "The sum of two zero-extended i32 values fits in r3. Empty ranges can start exactly at the end of memory."
+rule wl.bulk_range addr:reg
+    mov r3, addr
+    add r3, r2
+    jb s4, r3, wasm.trap_oob
+end
+
+@says "Validate both ranges before writing or skipping a self-copy. Copy downward when the destination is above the source to preserve overlapping bytes."
+rule memory.copy dst, src
+    assert (dst == 0) & (src == 0), "memory.copy requires memory zero"
+    wl.bulk_args
+    wl.bulk_range r0
+    wl.bulk_range r1
+    jeq r2, 0, .done
+    jeq r0, r1, .done
+    add r0, s3
+    add r1, s3
+    jb r0, r1, .forward
+    add r0, r2
+    add r1, r2
+.backward:
+    sub r0, 1
+    sub r1, 1
+    ld1 r3, [r1 + 0]
+    st1 [r0 + 0], r3
+    sub r2, 1
+    jne r2, 0, .backward
+    jmp .done
+.forward:
+    ld1 r3, [r1 + 0]
+    st1 [r0 + 0], r3
+    add r0, 1
+    add r1, 1
+    sub r2, 1
+    jne r2, 0, .forward
+.done:
+end
+
+@says "Check the entire range before repeating the low byte of the fill value"
+rule memory.fill mem
+    assert mem == 0, "memory.fill requires memory zero"
+    wl.bulk_args
+    wl.bulk_range r0
+    jeq r2, 0, .done
+    add r0, s3
+.again:
+    st1 [r0 + 0], r1
+    add r0, 1
+    sub r2, 1
+    jne r2, 0, .again
+.done:
 end
 
 @says "compute checked linear memory effective address in r0: ea = zext32(idx) + o, check ea + nb <= memsize"
@@ -468,77 +559,54 @@ rule wl.mem_addr o, nb
     add r0, s3
 end
 
-@says "Wasm i32.load a, o: bounds-checked 4-byte LE load"
-rule i32.load a, o
+@says "Check the full access before loading. The memory type supplies width and sign extension. Signed i32 results occupy only the low half of a slot."
+rule wl.load ty, memty, offset
     wl.pop_ty i32
     ld r0, [s0 + -8]
-    wl.mem_addr o, 4
-    ld4 r0, [r0 + 0]
-    wl.put_top i32
+    wl.mem_addr offset, ty_size[memty]
+    load.tid r0, r0, 0, memty
+    if (ty == i32) & ty_signed[memty]
+        wl.mask32
+    end
+    wl.put_top ty
 end
 
-@says "Wasm i32.load8_u a, o: bounds-checked 1-byte unsigned load"
-rule i32.load8_u a, o
-    wl.pop_ty i32
-    ld r0, [s0 + -8]
-    wl.mem_addr o, 1
-    ld1 r0, [r0 + 0]
-    wl.put_top i32
-end
-
-@says "Wasm i32.load8_s a, o: bounds-checked 1-byte signed load"
-rule i32.load8_s a, o
-    wl.pop_ty i32
-    ld r0, [s0 + -8]
-    wl.mem_addr o, 1
-    ld1 r0, [r0 + 0]
-    shl r0, 56
-    sar r0, 56
-    wl.mask32
-    wl.put_top i32
-end
-
-@says "Wasm i64.load a, o: bounds-checked 8-byte LE load"
-rule i64.load a, o
-    wl.pop_ty i32
-    ld r0, [s0 + -8]
-    wl.mem_addr o, 8
-    ld r0, [r0 + 0]
-    wl.put_top i64
-end
-
-@says "Wasm i32.store a, o: bounds-checked 4-byte LE store"
-rule i32.store a, o
-    wl.pop_ty i32
+@says "Check the full width before any byte is written, including both bytes of a split 16-bit store"
+rule wl.store ty, memty, offset
+    wl.pop_ty ty
     wl.pop_ty i32
     ld r1, [s0 + -8]
     ld r0, [s0 + -16]
     sub s0, 16
-    wl.mem_addr o, 4
-    st4 [r0 + 0], r1
+    wl.mem_addr offset, ty_size[memty]
+    store.tid r0, 0, r1, memty
 end
 
-@says "Wasm i32.store8 a, o: bounds-checked 1-byte store"
-rule i32.store8 a, o
-    wl.pop_ty i32
-    wl.pop_ty i32
-    ld r1, [s0 + -8]
-    ld r0, [s0 + -16]
-    sub s0, 16
-    wl.mem_addr o, 1
-    st1 [r0 + 0], r1
-end
+; Alignment is a validated hint. Unaligned accesses have the same semantics.
+rule f32.load a, o => wl.load f32, t.u32, o
+rule f64.load a, o => wl.load f64, t.u64, o
+rule f32.store a, o => wl.store f32, t.u32, o
+rule f64.store a, o => wl.store f64, t.u64, o
+rule i32.load a, o => wl.load i32, t.u32, o
+rule i32.load8_u a, o => wl.load i32, t.u8, o
+rule i32.load8_s a, o => wl.load i32, t.i8, o
+rule i32.load16_u a, o => wl.load i32, t.u16, o
+rule i32.load16_s a, o => wl.load i32, t.i16, o
+rule i64.load a, o => wl.load i64, t.u64, o
+rule i64.load8_u a, o => wl.load i64, t.u8, o
+rule i64.load8_s a, o => wl.load i64, t.i8, o
+rule i64.load16_u a, o => wl.load i64, t.u16, o
+rule i64.load16_s a, o => wl.load i64, t.i16, o
+rule i64.load32_u a, o => wl.load i64, t.u32, o
+rule i64.load32_s a, o => wl.load i64, t.i32, o
 
-@says "Wasm i64.store a, o: bounds-checked 8-byte LE store"
-rule i64.store a, o
-    wl.pop_ty i64
-    wl.pop_ty i32
-    ld r1, [s0 + -8]
-    ld r0, [s0 + -16]
-    sub s0, 16
-    wl.mem_addr o, 8
-    st [r0 + 0], r1
-end
+rule i32.store a, o => wl.store i32, t.u32, o
+rule i32.store8 a, o => wl.store i32, t.u8, o
+rule i32.store16 a, o => wl.store i32, t.u16, o
+rule i64.store a, o => wl.store i64, t.u64, o
+rule i64.store8 a, o => wl.store i64, t.u8, o
+rule i64.store16 a, o => wl.store i64, t.u16, o
+rule i64.store32 a, o => wl.store i64, t.u32, o
 
 ; ---- i32 comparisons ----
 

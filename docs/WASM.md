@@ -18,13 +18,14 @@ index spaces, control flow, constant expressions and memory limits.
 Both report a diagnostic and byte offset on failure. Use `fw_decode` to
 check structure alone or `fw_validate` for both phases.
 
-The compiler currently accepts integer leaf functions with one i32 or i64
-result, up to 65,536 parameter and local slots, and parameterless blocks
-with zero or one result. It handles locals, integer operations, branches,
-loops and traps. It refuses imports, start functions and nonempty segment
-sections. Calls, memory access, globals, tables, floating point, references,
-SIMD and multi-value execution still need runtime support. Compile trusted
-inputs only. There is no execution time limit or sandbox.
+The compiler accepts leaf functions with zero or one scalar result, up to
+65,536 parameter and local slots, and parameterless blocks with zero or
+one result. It handles integer operations, branches, loops, globals,
+linear memory and traps. Float constants, loads, stores and reinterpret
+operations preserve the bit pattern. Calls, imports, start functions,
+tables, floating-point arithmetic, references, SIMD and multi-value
+execution still need runtime support. Compile trusted inputs only.
+There is no execution time limit or sandbox.
 
 ## Calling an export
 
@@ -49,6 +50,26 @@ input bytes and calls the same function after divide-by-zero and overflow.
 - `fw_free` releases the image after the last call. Copy any bytes needed
   for an artifact before freeing the program.
 
+## Sharing code across instances
+
+[The instance test](../tests/wasm_state.py) builds two instances from one
+module and runs the same code against both. The stateful API targets x64.
+
+1. Pass the binary to `fw_module_new`. It validates and copies the bytes.
+2. Call `fw_instance_new` for each independent set of globals, data
+   segments and linear memory. Each instance reserves the declared maximum
+   (4 GiB if omitted) in virtual address space. Linux supplies zero pages
+   on demand. Active data must fit the initial size. Passive segments share
+   immutable module bytes until the instance drops them.
+3. Compile each export once with `fw_export` and call `fw_invoke` with
+   an instance of its module. For linked code use `fw_export_aot`, link
+   the image as an `fw_entry`, then pass that symbol and its matching
+   program to `fw_linked`. Both paths retain writes made before a trap.
+   Status 14 signals a memory bounds violation. Bulk operations check the
+   entire range before writing. A failed grow returns 0xffffffff.
+4. Serialize access to each instance. Release the programs with `fw_free`
+   and instances with `fw_instance_free` before `fw_module_free`.
+
 ## Reproduce the checks
 
 ```sh
@@ -68,8 +89,12 @@ in two invalid modules and emits untyped select for `select (result)`.
 The binary check reads all 4,581 modules. The execution check runs
 `i32`, `i64`, `int_literals` and `int_exprs` through the JIT and a separately
 linked library, comparing bytes and checking results and trap codes.
-The remaining scripts still need execution coverage. The bit and signed
-integer checks also use Node and run under QEMU when available.
+The [stateful runner](../tests/wasm_state.py) checks eight more scripts,
+including bulk memory, using separate instances for the two execution
+modes. The [execution summary](../tests/wasm_execution.py) counts assertions
+outside those scripts as unsupported. Run it with `--strict` after the
+binary check to fail on incomplete coverage. The bit, signed integer and
+memory checks also use Node and run under QEMU when available.
 
 Regenerate the decoder after editing Wasm encoding rules with
 `python3 tools/gen_wasm_decode.py`. The generated table records immediates,
@@ -96,8 +121,9 @@ and comparisons. The larger memory-dependent workloads in #102 remain open.
 ## Direct selection experiment
 
 ```sh
-make build/libfiatwasm.so build/fiatm
+make build/libfiatwasm.so build/fiatm build/fiat build/fiat0
 python3 spikes/wasm_direct_check.py --bench
+python3 spikes/wasm_direct_proof.py
 ```
 
 The [prototype](../spikes/wasm_direct_check.py) reads the bound effects
@@ -108,6 +134,13 @@ It rejects other effects. Each path runs the same 10,081 pairs per
 fixture against Node. The timing loop alternates the two native entries
 and reports thread CPU time. The direct byte count includes an adapter
 for the same slot ABI. This experiment runs separately from the compiler.
+
+With Z3 on PATH the [proof](../spikes/wasm_direct_proof.py) compares the
+emitted x64 instructions with a bit-vector model of the decoded Wasm.
+It checks six single-operation images, both composites and the adapter.
+Negative controls change the operator or the adapter. Each proof assumes
+the instruction models, a writable private stack and disjoint argument
+storage. It applies only to the images checked.
 
 ## Loop experiment
 

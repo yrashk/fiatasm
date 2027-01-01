@@ -9,6 +9,8 @@ from pathlib import Path
 
 from wasm_suite import inventory
 
+INTEGER = ('i32', 'i64', 'int_literals', 'int_exprs')
+
 
 def library():
     lib = c.CDLL(str(Path(__file__).resolve().parents[1] / 'build/libfiatwasm.so'))
@@ -137,6 +139,7 @@ def run(lib, path):
             lib.fw_free(program)
     replay_aot(images, calls)
     print(f'{path.stem}: {total} calls passed in both JIT and linked AOT')
+    return total
 
 
 if __name__ == '__main__':
@@ -148,5 +151,5 @@ if __name__ == '__main__':
     if not args.suite:
         raise SystemExit(0)
     inventory(args.suite)
-    for script in ('i32', 'i64', 'int_literals', 'int_exprs'):
+    for script in INTEGER:
         run(lib, args.suite / (script + '.json'))

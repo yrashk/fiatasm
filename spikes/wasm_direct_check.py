@@ -219,14 +219,26 @@ def benchmark(base, name, pairs, expected, lira, direct, slots):
               f'{count} calls/sample, raw ns {times}')
 
 
-def check(base, lib, name, wasm, pairs, bench):
+BOTH = 'local.get 0\nlocal.get 1\n'
+EXAMPLES = {
+    'mul_add64': BOTH + 'i64.mul\ni64.const 1\ni64.add',
+    'mix': BOTH + 'i64.sub\ni64.const -17\ni64.and\nlocal.get 0\ni64.xor\nlocal.get 1\ni64.or',
+}
+
+
+def compile_direct(base, lib, wasm):
+    """Return the exact source and two byte ranges used by both checks."""
     src = base / 'leaf.meaning'
     src.write_text(translate(lib, wasm))
     code = base / 'selected'
     subprocess.run([FIATM, 'synth', '--target', 'x64', src, '--rank', 'speed',
                     '-o', code], check=True)
-    adapter = assemble(base, ADAPTER)
-    direct = adapter + code.read_bytes()
+    return src.read_text(), assemble(base, ADAPTER), code.read_bytes()
+
+
+def check(base, lib, name, wasm, pairs, bench):
+    source, adapter, selected = compile_direct(base, lib, wasm)
+    direct = adapter + selected
     aot = compile_export(lib.fw_aot, wasm, 'leaf')
     try:
         lira, slots = image(lib, aot)
@@ -244,7 +256,7 @@ def check(base, lib, name, wasm, pairs, bench):
     replay_aot([(lira, slots), (direct, 2)], calls)
     if bench:
         benchmark(base, name, pairs, expected, lira, direct, slots)
-    print(src.read_text().rstrip())
+    print(source.rstrip())
     print(f'{name}: {len(pairs)} pairs match Node on both paths. Lira {len(lira)} bytes, '
           f'direct {len(direct)} bytes including {len(adapter)} adapter bytes.')
 
@@ -263,19 +275,17 @@ def main():
     pairs += [(rng.getrandbits(64), rng.getrandbits(64)) for _ in range(10000)]
     with tempfile.TemporaryDirectory() as tmp:
         base = Path(tmp)
-        both = 'local.get 0\nlocal.get 1\n'
-        mul_add = fixture(base, both + 'i64.mul\ni64.const 1\ni64.add')
+        mul_add = fixture(base, EXAMPLES['mul_add64'])
         for rejected in (mul_add[:-1], mul_add + b'\x00\x01\x00',
-                         fixture(base, both + 'i64.div_u'),
-                         fixture(base, both + 'i64.add\ni64.const 0')):
+                         fixture(base, BOTH + 'i64.div_u'),
+                         fixture(base, BOTH + 'i64.add\ni64.const 0')):
             try:
                 translate(lib, rejected)
             except ValueError:
                 continue
             raise AssertionError('accepted unsupported leaf')
-        check(base, lib, 'mul_add64', mul_add, pairs, args.bench)
-        check(base, lib, 'mix', fixture(base, both + 'i64.sub\ni64.const -17\ni64.and\n'
-                                         'local.get 0\ni64.xor\nlocal.get 1\ni64.or'), pairs, args.bench)
+        for name, body in EXAMPLES.items():
+            check(base, lib, name, fixture(base, body), pairs, args.bench)
 
 
 if __name__ == '__main__':

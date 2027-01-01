@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2027-01-01. Pass instance state separately from the operand frame (#106). Code can then run against several instances without embedding addresses. Reserve each memory's maximum on Linux so growth keeps the base address stable. The Lira rules check every access against the current size. Revisit this choice for shared memory or hosts short on virtual address space.
+
 - 2027-01-01. Use the same position-independent bytes for AOT and JIT integer functions (#106). The caller owns one frame per invocation and the generated code returns traps as status codes. This keeps the [first host interface](docs/WASM.md) usable from C and Python. Revisit the frame layout for cross-function calls and persistent instance state. A taken branch must discard operands above the destination height while preserving any result. [The regression](tests/wasm_flow.fi) returned 105 instead of 12 before the fix.
 
 - 2027-01-01. Generate the Core 2.0 reader table from the Wasm encoding rules (#106). The C reader and validator share one bounded parser. Keeping the generated table in Git lets embedders build with a C99 compiler alone. Replace the extraction step when Fiat can invert variable-length immediates and sized sections directly. WABT 1.0.36 loses two empty data counts and one empty select type vector. Check the original bytes and the reconstructed cases separately until the converter preserves all three.

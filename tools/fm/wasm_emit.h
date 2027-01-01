@@ -19,10 +19,12 @@ static void emit_line(Reader *r, const char *fmt, ...) {
     l->len += (size_t)n;
 }
 
-static const char *integer_type(Reader *r, uint8_t t) {
+static const char *slot_type(Reader *r, uint8_t t) {
     if (t == I32) return "i32";
     if (t == I64) return "i64";
-    fail(r, "unsupported non-integer type");
+    if (t == F32) return "f32";
+    if (t == F64) return "f64";
+    fail(r, "unsupported slot type");
     return NULL;
 }
 
@@ -30,9 +32,9 @@ static void emit_entry(Reader *r, uint32_t extra) {
     Lower *l = r->lower;
     Validator *v = r->v;
     Types result = frame(r, 0)->sig.out;
-    if (result.n != 1) fail(r, "expected one integer result");
-    const char *ty = integer_type(r, result.p[0]);
-    l->result = result.p[0];
+    if (result.n > 1) fail(r, "unsupported multiple results");
+    const char *ty = result.n ? slot_type(r, result.p[0]) : "void";
+    l->result = result.n ? result.p[0] : 0;
     l->nargs = v->params.n;
     l->params = v->params.p;
     /* Keep all byte offsets in the signed 32-bit displacement range.
@@ -41,14 +43,18 @@ static void emit_entry(Reader *r, uint32_t extra) {
         fail(r, "integer leaf exceeds 65536 local slots");
     l->locals = l->nargs + extra;
     emit_line(r, "include \"lib/lira-%s.fi\"\ninclude \"lib/wasm-entry.fi\"\n", l->arch);
-    emit_line(r, "wl.entry %zu, %s\n", l->locals, ty);
+    emit_line(r, "wl.entry %zu, %s, %d\n", l->locals, ty, l->module != NULL);
+    if (l->module) {
+        for (size_t i = 0; i < v->globals.n; ++i)
+            emit_line(r, "wl.global %zu, %s\n", i, slot_type(r, v->globals.p[i].type));
+    }
     for (size_t i = 0; i < l->locals; ++i)
-        emit_line(r, "wl.local %zu, %s\n", i, integer_type(r, local_at(r, (uint32_t)i)));
+        emit_line(r, "wl.local %zu, %s\n", i, slot_type(r, local_at(r, (uint32_t)i)));
     l->active = 1;
 }
 
 static void emit_instruction(Reader *r, const struct opcode *op, uint64_t value,
-                             Signature block) {
+                             uint32_t second, Signature block) {
     Lower *l = r->lower;
     const char *name = op->name;
     size_t depth = r->v->frames.n;
@@ -65,7 +71,7 @@ static void emit_instruction(Reader *r, const struct opcode *op, uint64_t value,
     if (r->v->values.n > l->peak) l->peak = r->v->values.n;
     if (op->imm == W_BLOCK) {
         if (block.in.n || block.out.n > 1) fail(r, "unsupported block signature");
-        const char *ty = block.out.n ? integer_type(r, block.out.p[0]) : "void";
+        const char *ty = block.out.n ? slot_type(r, block.out.p[0]) : "void";
         emit_line(r, "%s %s\n", name, ty);
     } else if (op->imm == W_ELSE || op->imm == W_END) {
         emit_line(r, "%s\n", name);
@@ -77,13 +83,27 @@ static void emit_instruction(Reader *r, const struct opcode *op, uint64_t value,
         l->dead_depth = depth;
     } else if (!strcmp(name, "br_if")) {
         emit_line(r, "br_if %" PRIu64 "\n", value);
-    } else if (op->imm == W_I32 || op->imm == W_I64)
+    } else if (op->imm == W_I32 || op->imm == W_I64 || op->imm == W_B4 || op->imm == W_B8)
         emit_line(r, "%s 0x%" PRIx64 "\n", name, value);
-    else if (!strncmp(name, "local.", 6))
+    else if (l->module && op->imm == W_MEM && name[0] != 'v')
+        emit_line(r, "%s %" PRIu64 ", %u\n", name, value, second);
+    else if (l->module && (!strcmp(name, "memory.size") || !strcmp(name, "memory.grow")))
+        emit_line(r, "%s\n", name);
+    else if (l->module && !strcmp(name, "memory.copy"))
+        emit_line(r, "memory.copy 0, 0\n");
+    else if (l->module && !strcmp(name, "memory.fill"))
+        emit_line(r, "memory.fill 0\n");
+    else if (l->module && (op->imm == W_INIT || op->imm == W_DATA)) {
+        uint64_t slot = l->module->nglobals + 2 * value;
+        if (slot >= INT32_MAX / 8) fail(r, "too many data segments");
+        emit_line(r, "%s %" PRIu64 "\n", name, slot);
+    } else if (!strncmp(name, "local.", 6) || (l->module && !strncmp(name, "global.", 7)))
         emit_line(r, "%s %" PRIu64 "\n", name, value);
     else if (op->imm == W_NONE &&
              ((!strncmp(name, "i32.", 4) || !strncmp(name, "i64.", 4)) &&
               !strpbrk(op->in, "fFv")))
+        emit_line(r, "%s\n", name);
+    else if (strstr(name, ".reinterpret_"))
         emit_line(r, "%s\n", name);
     else if (!strcmp(name, "select") || !strcmp(name, "select.typed"))
         emit_line(r, "select\n");

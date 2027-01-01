@@ -3,7 +3,23 @@
 #define FIAT_WASM_LOWER_H
 #include "wasm.h"
 
+struct fw_module {
+    size_t size;
+    uint8_t *bytes;
+    uint64_t minimum, maximum;
+    uint64_t *globals;
+    size_t nglobals;
+    struct segment {
+        const uint8_t *bytes;
+        uint32_t offset, size;
+        int passive;
+    } *segments;
+    size_t nsegments;
+};
+
 typedef struct {
+    fw_module *init;
+    const fw_module *module;
     const char *arch;
     const uint8_t *field;
     size_t field_size;

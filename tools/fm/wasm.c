@@ -25,6 +25,7 @@ typedef struct Validator Validator;
 typedef struct {
     Validator *v;
     Lower *lower;
+    uint64_t initial;
     const uint8_t *bytes;
     size_t pos, end;
     uint32_t functions, bodies, segments, data_count;
@@ -142,6 +143,10 @@ static void limits(Reader *r, int memory) {
         if (max > 65536) fail(r, "memory size must be at most 65536 pages (4GiB)");
         if (r->v->memory) fail(r, "multiple memories");
         r->v->memory = 1;
+        if (r->lower && r->lower->init) {
+            r->lower->init->minimum = (uint64_t)min << 16;
+            r->lower->init->maximum = (uint64_t)(flags ? max : 65536) << 16;
+        }
     }
 }
 
@@ -254,13 +259,22 @@ static void expression(Reader *r) {
         case W_LANE: lane = byte(r); break;
         case W_I32: bits = leb(r, 32, 1); break;
         case W_I64: bits = leb(r, 64, 1); break;
-        case W_B4: take(r, 4); break;
-        case W_B8: take(r, 8); break;
+        case W_B4: case W_B8: {
+            unsigned count = op->imm == W_B4 ? 4 : 8;
+            for (unsigned i = 0; i < count; ++i)
+                bits |= (uint64_t)byte(r) << (8 * i);
+            break;
+        }
         case W_B16: vector = (Types){take(r, 16), 16}; break;
         }
         if (r->v) instruction(r, op, a, b, lane, vector, block);
-        if (r->lower && r->lower->active)
-            emit_instruction(r, op, (op->imm == W_INDEX || op->imm == W_LABELS) ? a : bits, block);
+        if (r->lower && r->v->constant)
+            r->initial = op->imm == W_I32 ? (uint32_t)bits : bits;
+        if (r->lower && r->lower->active) {
+            int literal = op->imm == W_I32 || op->imm == W_I64 ||
+                          op->imm == W_B4 || op->imm == W_B8;
+            emit_instruction(r, op, literal ? bits : a, b, block);
+        }
     }
 }
 
@@ -307,7 +321,12 @@ static void data(Reader *r) {
         if (r->v && (!r->v->memory || memory)) fail(r, "unknown memory");
         constant(r, I32);
     }
-    take(r, u32(r));
+    uint32_t n = u32(r);
+    const uint8_t *bytes = take(r, n);
+    if (r->lower && r->lower->init) {
+        fw_module *m = r->lower->init;
+        m->segments[m->nsegments++] = (struct segment){bytes, (uint32_t)r->initial, n, mode == 1};
+    }
 }
 
 static void function_body(Reader *r) {
@@ -354,6 +373,11 @@ static void function(Reader *r, int imported) {
 static void global(Reader *r, int imported) {
     Global g = global_type(r);
     if (!imported) constant(r, g.type);
+    if (r->lower && r->lower->init) {
+        fw_module *m = r->lower->init;
+        slot_type(r, g.type);
+        m->globals[m->nglobals++] = r->initial;
+    }
     if (r->v) {
         APPEND(r->v->globals, g);
         if (imported) r->v->imported_globals++;
@@ -367,8 +391,21 @@ static void section(Reader *r, unsigned id) {
         return;
     }
     uint32_t n = u32(r);
-    if (r->lower && ((n && (id == 2 || id == 9 || id == 11)) || id == 8))
-        fail(r, "integer leaves require no imports, start or segments");
+    if (r->lower && ((n && (id == 2 || id == 9)) || id == 8))
+        fail(r, "unsupported import, start function or element segment");
+    if (r->lower && n && id == 11 && !r->lower->module && !r->lower->init)
+        fail(r, "data segments require an instance");
+    if (r->lower && r->lower->init && n && (id == 6 || id == 11)) {
+        fw_module *m = r->lower->init;
+        if (n > r->end - r->pos) fail(r, "length out of bounds");
+        if (id == 6) {
+            m->globals = calloc(n, sizeof *m->globals);
+            if (!m->globals) fail(r, "out of memory");
+        } else {
+            m->segments = calloc(n, sizeof *m->segments);
+            if (!m->segments) fail(r, "out of memory");
+        }
+    }
     switch (id) {
     case 3: r->functions = n; break;
     case 8:
@@ -416,7 +453,7 @@ static void section(Reader *r, unsigned id) {
             uint32_t index = u32(r);
             if (r->v) check_export(r, field, kind, index);
             Lower *l = r->lower;
-            if (l && !kind && field.n == l->field_size &&
+            if (l && !l->init && !kind && field.n == l->field_size &&
                 (!field.n || !memcmp(field.p, l->field, field.n))) {
                 l->found = 1;
                 l->target = index;
@@ -484,4 +521,34 @@ const char *fw_lower(const uint8_t *bytes, size_t size, Lower *lower) {
     release(&v);
     if (!result && !lower->finished) return "unknown function export";
     return result;
+}
+
+void fw_module_free(fw_module *m) {
+    if (!m) return;
+    free(m->segments);
+    free(m->globals);
+    free(m->bytes);
+    free(m);
+}
+
+const char *fw_module_new(const uint8_t *bytes, size_t size, fw_module **out) {
+    if (!out) return "missing module output";
+    *out = NULL;
+    if (!bytes || !size) return "missing module bytes";
+    fw_module *m = calloc(1, sizeof *m);
+    if (!m) return "out of memory";
+    m->bytes = malloc(size);
+    if (!m->bytes) {
+        fw_module_free(m);
+        return "out of memory";
+    }
+    memcpy(m->bytes, bytes, size);
+    m->size = size;
+    Validator v = {0};
+    Lower lower = {.init = m};
+    const char *error = read_module(m->bytes, size, NULL, &v, &lower);
+    release(&v);
+    if (error) fw_module_free(m);
+    else *out = m;
+    return error;
 }

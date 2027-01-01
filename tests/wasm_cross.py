@@ -13,7 +13,7 @@ import struct
 import subprocess
 import tempfile
 
-from wasm_integer import compile_export, image, library
+from wasm_integer import INTEGER, compile_export, image, library
 from wasm_suite import inventory
 
 # Linux write (64) and exit (93) on both targets. Return the first failing
@@ -141,5 +141,5 @@ if __name__ == '__main__':
     inventory(args.suite)
     lib = library()
     for target in START:
-        for script in ('i32', 'i64', 'int_literals', 'int_exprs'):
+        for script in INTEGER:
             run(lib, target, args.suite / (script + '.json'))

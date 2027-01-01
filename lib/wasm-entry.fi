@@ -1,5 +1,7 @@
 ; wasm-entry.fi – SysV AMD64, AAPCS64 and RV64 adapter for checked integer leaves.
 ; Input r0 points to zeroed 8-byte slots with arguments at the start.
+; Stateful calls pass r1 = [memory base, size, maximum, globals...], all
+; 8-byte words. s2 points to globals, s3 to memory, s4 holds the byte size.
 ; s1 holds locals, s0 the next free operand. The host sizes both areas
 ; from validation. Preserve all nonvolatile registers. Return status
 ; in r6 (rax) and r0 (x0 or a0). Only successful calls write a result.
@@ -7,7 +9,7 @@ include "std.fi"
 include "wasm-on-lira.fi"
 
 @says "the host zeroes locals after arguments and reserves the operand stack"
-rule wl.entry slots, ty
+rule wl.entry slots, ty, stateful
     wl.init
     begin
     ghost w_blk_depth[0] = 1
@@ -17,6 +19,16 @@ rule wl.entry slots, ty
     ghost w_blk_res[0] = ty
     push s0
     push s1
+    ghost w_stateful[0] = stateful
+    if stateful
+        push s2
+        push s3
+        push s4
+        mov s2, r1
+        ld s3, [s2 + 0]
+        ld s4, [s2 + 8]
+        add s2, 24
+    end
     mov s1, r0
     mov s0, s1
     if slots > 0
@@ -29,8 +41,10 @@ rule wl.exit
     assert w_blk_depth[0] == 1, "unclosed Wasm control block"
 .ret:
     ghost w_blk_end[0] = .ret
-    ld r0, [s0 + -8]
-    st [s1 + 0], r0
+    if w_blk_res[0] != void
+        ld r0, [s0 + -8]
+        st [s1 + 0], r0
+    end
     set r6, 0
     jmp .done
 wasm.trap_unreachable:
@@ -41,9 +55,70 @@ wasm.trap_div0:
     jmp .done
 wasm.trap_overflow:
     set r6, 13
+    if w_stateful[0]
+        jmp .done
+wasm.trap_oob:
+        set r6, 14
+    end
 .done:
+    if w_stateful[0]
+        st [s2 + -16], s4
+        pop s4
+        pop s3
+        pop s2
+    end
     mov r0, r6
     pop s1
     pop s0
     return
+end
+
+@says "Grow into the host's zero-filled reservation. The 32-bit delta in pages plus the old byte count fits in 49 bits."
+rule memory.grow
+    wl.pop_ty i32
+    ld r0, [s0 + -8]
+    wl.mask32
+    shl r0, 16
+    add r0, s4
+    ld r1, [s2 + -8]
+    jb r1, r0, .failed
+    mov r1, s4
+    shr r1, 16
+    mov s4, r0
+    mov r0, r1
+    jmp .done
+.failed:
+    set r0, 0xFFFFFFFF
+.done:
+    wl.put_top i32
+end
+
+; After the globals each data segment occupies two slots, base and length.
+; The reader maps the segment index to the first slot. Only length is mutable.
+@says "Dropping a segment makes its bytes unavailable in this instance"
+rule data.drop slot
+    set r0, 0
+    st [s2 + slot * 8 + 8], r0
+end
+
+@says "Check both ranges before copying. A zero length still requires both offsets to be in bounds."
+rule memory.init slot
+    wl.bulk_args
+    wl.bulk_range r0
+    mov r3, r1
+    add r3, r2
+    ld r4, [s2 + slot * 8 + 8]
+    jb r4, r3, wasm.trap_oob
+    jeq r2, 0, .done
+    add r0, s3
+    ld r4, [s2 + slot * 8]
+    add r1, r4
+.copy:
+    load.tid r3, r1, 0, t.u8
+    store.tid r0, 0, r3, t.u8
+    add r0, 1
+    add r1, 1
+    sub r2, 1
+    jne r2, 0, .copy
+.done:
 end
