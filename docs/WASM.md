@@ -28,7 +28,10 @@ floats requires SSE4.1. The C invocation functions set MXCSR to 0x1f80
 for floating-point arithmetic and restore it on return. Callers entering
 a raw image must provide the same environment.
 
-The x64 SIMD backend requires SSE4.2. [Lane and memory rules](../lib/wasm-simd.fi)
+The x64 SIMD backend requires SSE4.2. AArch64 and RV64 run
+[integer lanes](../lib/wasm-simd-int-lira.fi) and
+[floating-point lanes](../lib/wasm-simd-fp-lira.fi) through scalar Lira.
+The latter reserve two temporary words above the stack peak. [Lane and memory rules](../lib/wasm-simd.fi)
 use Lira. [Integer](../lib/wasm-simd-int.fi) and [floating-point](../lib/wasm-simd-fp.fi)
 rules use packed x64 operations. Validation treats each vector as one
 value. Lowering assigns two adjacent 64-bit words to it, low word first.
@@ -119,6 +122,9 @@ Build `tools/fm/wasm.c` and `tools/fm/wasm_jit.c` with
 assembler rules. Check `fw_abi_version()` before use. Create a module and
 instance, then use `fw_attach` to derive the signature and frame size for
 an export. Pass the linked symbol to `fw_linked` or `fw_invoke_many`.
+Use `fw_start_aot_for` and `fw_attach_start` for the start function.
+For private table targets, use `fw_function_aot_for` and
+`fw_attach_function` with the same index, then `fw_register`.
 The [static C example](../tests/wasm_linked.c) runs without a compiler
 on the target. `fw_attach` cannot authenticate a native symbol or verify
 that it matches the module. Keep both from the same build.
@@ -170,6 +176,7 @@ make wasm-integer-check
 git clone --depth 1 --branch wg-2.0 https://github.com/WebAssembly/spec build/wasm-spec
 python3 tests/wasm_suite.py build/wasm-spec build/wasm-suite
 make wasm-core-check WASM_SUITE=build/wasm-suite WASM_JOBS=2
+make wasm-sanitize WASM_SUITE=build/wasm-suite
 ```
 
 Use WABT 1.0.36 for `wast2json` and `wat2wasm`. The converter checks the source revision
@@ -178,6 +185,9 @@ an empty output directory. Reuse the converted directory on later runs.
 The runner checks the original WABT output and restores three lost pieces
 of syntax in memory before validation. WABT omits the empty data count
 in two invalid modules and emits untyped select for `select (result)`.
+
+The sanitizer target uses AddressSanitizer and UndefinedBehaviorSanitizer
+to check export metadata for the original binaries and a vector regression.
 
 The binary check reads all 4,581 modules. The execution check runs
 `i32`, `i64`, `int_literals` and `int_exprs` through the JIT and a separately
@@ -213,6 +223,8 @@ python3 tests/wasm_clang.py --cross
 python3 tests/wasm_linked.py --cross
 python3 tests/wasm_workloads.py
 python3 tests/wasm_linked.py --cross --workloads
+python3 tests/wasm_simd_cross.py build/wasm-suite --arch a64
+python3 tests/wasm_simd_cross.py build/wasm-suite --arch rv64
 ```
 
 The first command links the AArch64 and RV64 images with a freestanding
@@ -225,11 +237,15 @@ instance API. It requires Linux cross compilers and static libc for both
 targets. Override the compiler commands with `WASM_CC_A64` and
 `WASM_CC_RV64` when using a custom sysroot.
 
-The last two commands use [five memory-dependent functions](../tests/wasm_workloads.c)
+The workload commands use [five memory-dependent functions](../tests/wasm_workloads.c)
 compiled with Clang at `-O2`. A seeded argument reconstructs the inputs
 for string search, insertion sort, djb2, Adler-32 and a small interpreter.
 Each export runs on the same 10,000 seeds in Node, the x64 JIT and the
 three linked targets. Each instance handles the whole sequence of calls.
+
+The SIMD runner links a static executable with one copy of the runtime.
+It replays assertions in order and compares the individual NaN masks.
+Pass `--script simd_i16x8_arith` to isolate one script.
 
 ## Direct selection experiment
 

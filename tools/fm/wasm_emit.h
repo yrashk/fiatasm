@@ -155,11 +155,14 @@ static void emit_instruction(Reader *r, const struct opcode *op, uint64_t value,
     if (height > l->body_peak) l->body_peak = height;
     if (!l->nested) l->peak = l->body_peak;
     if (op >= ops + 0x200) {
-        if (strcmp(l->arch, "x64")) fail(r, "target has no SIMD backend");
         if (!l->simd) {
-            if (!l->fp) emit_line(r, "include \"lib/wasm-fp-x64.fi\"\ninclude \"lib/wasm-fp.fi\"\n");
+            if (!l->fp)
+                emit_line(r, "include \"lib/wasm-fp-%s.fi\"\ninclude \"lib/wasm-fp.fi\"\n", l->arch);
+            const char *suffix = strcmp(l->arch, "x64") ? "-lira" : "";
             emit_line(r, "include \"lib/wasm-simd.fi\"\n");
-            l->fp = 3;
+            emit_line(r, "include \"lib/wasm-simd-int%s.fi\"\n", suffix);
+            emit_line(r, "include \"lib/wasm-simd-fp%s.fi\"\n", suffix);
+            l->fp = *suffix ? 1 : 3;
             l->simd = 1;
         }
         if (op->imm == W_B16) {

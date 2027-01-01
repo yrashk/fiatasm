@@ -403,11 +403,15 @@ static void function_body(Reader *r) {
     if (l && l->found && v->next_body - 1 == l->target) emit_entry(r, locals);
     expression(r);
     if (l && l->active) {
+        /* Portable SIMD uses two temporary words above the operand stack
+         * while applying a scalar operation to an individual lane. */
+        size_t scratch = l->simd && strcmp(l->arch, "x64") ? 2 : 0;
         if (l->nested) {
-            size_t need = l->extra + l->body_peak;
+            size_t need = l->extra + l->body_peak + scratch;
             if (need > 131072) fail(r, "callee exceeds stack limit");
             emit_line(r, "wl.callee_end %u, %zu\n", l->target, need);
         } else {
+            l->peak += scratch;
             emit_line(r, "wl.exit\n");
         }
         l->active = 0;
@@ -623,7 +627,8 @@ static void module(Reader *r) {
         r->v->params = sig.in;
         open_frame(r, (Signature){.out = sig.out}, 0, 0);
         emit_entry(r, 0);
-        for (size_t i = 0; i < words(sig.in); ++i)
+        size_t arguments = words(sig.in);
+        for (size_t i = 0; i < arguments; ++i)
             emit_line(r, "local.get %zu\n", i);
         emit_host(r, l->target, sig);
         emit_line(r, "wl.exit\n");

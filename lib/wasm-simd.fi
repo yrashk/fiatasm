@@ -198,6 +198,3 @@ rule v128.load64_lane o, lane => wl.load_lane o, t.u64, lane
 rule v128.store64_lane o, lane => wl.store_lane o, t.u64, lane
 rule v128.load64_splat o, unused => wl.load_splat o, t.u64
 rule v128.load64_zero o, unused => wl.load_zero o, t.u64
-
-include "wasm-simd-int.fi"
-include "wasm-simd-fp.fi"

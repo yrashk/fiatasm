@@ -1,0 +1,172 @@
+; Portable SIMD floating-point operations for a scalar Lira backend.
+; Include after wasm-entry.fi, wasm-fp-{arch}.fi and wasm-fp.fi.
+; Each v128 is two consecutive i64 slots, low half first. Reserve two
+; additional slots at peak s0 for scalar min/max and unary conversions.
+; Clobber r0..r6 and the scalar backend's FP scratch. Preserve s1..s4.
+
+rule wl.lfp_pop
+    wl.pop_ty i64
+    wl.pop_ty i64
+end
+
+rule wl.lfp_push
+    wl.push_ty i64
+    wl.push_ty i64
+end
+
+@says "Use one temporary slot for the scalar rule. The source and destination may have different widths."
+rule wl.lfp_one op, src, dst, from, to
+    if (src == f32) | (src == i32)
+        ld4 r0, [s0 + from]
+    else
+        ld r0, [s0 + from]
+    end
+    st [s0 + 0], r0
+    add s0, 8
+    wl.push_ty src
+    op
+    wl.pop_ty dst
+    sub s0, 8
+    ld r0, [s0 + 0]
+    if (dst == f32) | (dst == i32)
+        st4 [s0 + to], r0
+    else
+        st [s0 + to], r0
+    end
+end
+
+rule wl.lfp_unary op, src, dst
+    wl.lfp_pop
+    if src == f64
+        if dst == f64
+            wl.lfp_one op, src, dst, -16, -16
+            wl.lfp_one op, src, dst, -8, -8
+        else
+            ; Narrow low lane first, then clear the unused high half.
+            wl.lfp_one op, src, dst, -16, -16
+            wl.lfp_one op, src, dst, -8, -12
+            set r0, 0
+            st [s0 + -8], r0
+        end
+    else
+        if dst == f64
+            ; Widen lane 1 first, before lane 0 can overwrite it.
+            wl.lfp_one op, src, dst, -12, -8
+            wl.lfp_one op, src, dst, -16, -16
+        else
+            wl.lfp_one op, src, dst, -16, -16
+            wl.lfp_one op, src, dst, -12, -12
+            wl.lfp_one op, src, dst, -8, -8
+            wl.lfp_one op, src, dst, -4, -4
+        end
+    end
+    wl.lfp_push
+end
+
+rule f32x4.abs     => wl.lfp_unary f32.abs, f32, f32
+rule f32x4.neg     => wl.lfp_unary f32.neg, f32, f32
+rule f32x4.sqrt    => wl.lfp_unary f32.sqrt, f32, f32
+rule f32x4.ceil    => wl.lfp_unary f32.ceil, f32, f32
+rule f32x4.floor   => wl.lfp_unary f32.floor, f32, f32
+rule f32x4.trunc   => wl.lfp_unary f32.trunc, f32, f32
+rule f32x4.nearest => wl.lfp_unary f32.nearest, f32, f32
+rule f64x2.abs     => wl.lfp_unary f64.abs, f64, f64
+rule f64x2.neg     => wl.lfp_unary f64.neg, f64, f64
+rule f64x2.sqrt    => wl.lfp_unary f64.sqrt, f64, f64
+rule f64x2.ceil    => wl.lfp_unary f64.ceil, f64, f64
+rule f64x2.floor   => wl.lfp_unary f64.floor, f64, f64
+rule f64x2.trunc   => wl.lfp_unary f64.trunc, f64, f64
+rule f64x2.nearest => wl.lfp_unary f64.nearest, f64, f64
+
+rule f32x4.demote_f64x2_zero    => wl.lfp_unary f32.demote_f64, f64, f32
+rule f64x2.promote_low_f32x4    => wl.lfp_unary f64.promote_f32, f32, f64
+rule f32x4.convert_i32x4_s      => wl.lfp_unary f32.convert_i32_s, i32, f32
+rule f32x4.convert_i32x4_u      => wl.lfp_unary f32.convert_i32_u, i32, f32
+rule f64x2.convert_low_i32x4_s  => wl.lfp_unary f64.convert_i32_s, i32, f64
+rule f64x2.convert_low_i32x4_u  => wl.lfp_unary f64.convert_i32_u, i32, f64
+rule i32x4.trunc_sat_f32x4_s    => wl.lfp_unary i32.trunc_sat_f32_s, f32, i32
+rule i32x4.trunc_sat_f32x4_u    => wl.lfp_unary i32.trunc_sat_f32_u, f32, i32
+rule i32x4.trunc_sat_f64x2_s_zero => wl.lfp_unary i32.trunc_sat_f64_s, f64, i32
+rule i32x4.trunc_sat_f64x2_u_zero => wl.lfp_unary i32.trunc_sat_f64_u, f64, i32
+
+let lfp_value = 0
+let lfp_mask = 1
+let lfp_pick = 2
+let lfp_extreme = 3
+
+rule wl.lfp_two op, ty, kind, read, write, pos
+    read r0, [s0 + pos]
+    read r1, [s0 + pos + 16]
+    if kind == lfp_extreme
+        ; Portable scalar min/max handle signed zeros and unordered inputs.
+        st [s0 + 0], r0
+        st [s0 + 8], r1
+        add s0, 16
+        wl.push_ty ty
+        wl.push_ty ty
+        op
+        wl.pop_ty ty
+        sub s0, 8
+        ld r0, [s0 + 0]
+    else
+        op
+        if kind == lfp_mask
+            ; Expand the comparison bit to an all-ones or all-zeros lane.
+            set r1, 0
+            sub r1, r0
+            mov r0, r1
+        end
+        if kind == lfp_pick
+            ; A tie or NaN keeps the first operand, even a signaling NaN.
+            jeq r0, 0, .done
+            read r0, [s0 + pos + 16]
+        end
+    end
+    write [s0 + pos], r0
+.done:
+end
+
+rule wl.lfp_binary op, ty, kind
+    wl.lfp_pop
+    wl.lfp_pop
+    if ty == f32
+        wl.lfp_two op, ty, kind, ld4, st4, -32
+        wl.lfp_two op, ty, kind, ld4, st4, -28
+        wl.lfp_two op, ty, kind, ld4, st4, -24
+        wl.lfp_two op, ty, kind, ld4, st4, -20
+    else
+        wl.lfp_two op, ty, kind, ld, st, -32
+        wl.lfp_two op, ty, kind, ld, st, -24
+    end
+    sub s0, 16
+    wl.lfp_push
+end
+
+rule f32x4.add  => wl.lfp_binary wl.f32_add, f32, lfp_value
+rule f32x4.sub  => wl.lfp_binary wl.f32_sub, f32, lfp_value
+rule f32x4.mul  => wl.lfp_binary wl.f32_mul, f32, lfp_value
+rule f32x4.div  => wl.lfp_binary wl.f32_div, f32, lfp_value
+rule f32x4.eq   => wl.lfp_binary wl.f32_eq, f32, lfp_mask
+rule f32x4.ne   => wl.lfp_binary wl.f32_ne, f32, lfp_mask
+rule f32x4.lt   => wl.lfp_binary wl.f32_lt, f32, lfp_mask
+rule f32x4.gt   => wl.lfp_binary wl.f32_gt, f32, lfp_mask
+rule f32x4.le   => wl.lfp_binary wl.f32_le, f32, lfp_mask
+rule f32x4.ge   => wl.lfp_binary wl.f32_ge, f32, lfp_mask
+rule f32x4.pmin => wl.lfp_binary wl.f32_gt, f32, lfp_pick
+rule f32x4.pmax => wl.lfp_binary wl.f32_lt, f32, lfp_pick
+rule f32x4.min  => wl.lfp_binary f32.min, f32, lfp_extreme
+rule f32x4.max  => wl.lfp_binary f32.max, f32, lfp_extreme
+rule f64x2.add  => wl.lfp_binary wl.f64_add, f64, lfp_value
+rule f64x2.sub  => wl.lfp_binary wl.f64_sub, f64, lfp_value
+rule f64x2.mul  => wl.lfp_binary wl.f64_mul, f64, lfp_value
+rule f64x2.div  => wl.lfp_binary wl.f64_div, f64, lfp_value
+rule f64x2.eq   => wl.lfp_binary wl.f64_eq, f64, lfp_mask
+rule f64x2.ne   => wl.lfp_binary wl.f64_ne, f64, lfp_mask
+rule f64x2.lt   => wl.lfp_binary wl.f64_lt, f64, lfp_mask
+rule f64x2.gt   => wl.lfp_binary wl.f64_gt, f64, lfp_mask
+rule f64x2.le   => wl.lfp_binary wl.f64_le, f64, lfp_mask
+rule f64x2.ge   => wl.lfp_binary wl.f64_ge, f64, lfp_mask
+rule f64x2.pmin => wl.lfp_binary wl.f64_gt, f64, lfp_pick
+rule f64x2.pmax => wl.lfp_binary wl.f64_lt, f64, lfp_pick
+rule f64x2.min  => wl.lfp_binary f64.min, f64, lfp_extreme
+rule f64x2.max  => wl.lfp_binary f64.max, f64, lfp_extreme

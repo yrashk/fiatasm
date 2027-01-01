@@ -1,0 +1,433 @@
+; wasm-simd-int-lira.fi – Portable integer SIMD fallback for Wasm-on-Lira.
+; Include after wasm-on-lira.fi. Vectors occupy two i64 slots, low word
+; first. s0 points past the top slot. Preserve s1..s4 and ctx. The lane
+; loops use volatile r0..r4 for values, r5 and r6 for cursors. No vector
+; registers or storage beyond the consumed operand slots are required.
+
+rule wl.iv_pop
+    wl.pop_ty i64
+    wl.pop_ty i64
+    sub s0, 16
+end
+
+rule wl.iv_put
+    wl.push_ty i64
+    wl.push_ty i64
+    add s0, 16
+end
+
+rule wl.iv_scalar
+    st [s0 + 0], r0
+    add s0, 8
+    wl.push_ty i32
+end
+
+@says "Read one lane from each operand before overwriting the left lane. The load supplies signedness and the store supplies modular truncation."
+rule wl.iv_map tid, binary, dispatch, operation
+    if binary
+        wl.iv_pop
+    end
+    wl.iv_pop
+    mov r5, s0
+    mov r6, s0
+    add r6, 16
+.more:
+    load.tid r0, r5, 0, tid
+    if binary
+        load.tid r1, r5, 16, tid
+    end
+    dispatch operation, tid
+    store.tid r5, 0, r0, tid
+    add r5, ty_size[tid]
+    jne r5, r6, .more
+    wl.iv_put
+end
+
+rule wl.iv_one operation, tid => operation
+rule wl.iv_two operation, tid => operation r0, r1
+rule wl.iv_unary tid, operation => wl.iv_map tid, 0, wl.iv_one, operation
+rule wl.iv_binary tid, operation => wl.iv_map tid, 1, wl.iv_two, operation
+
+@says "Clamp the signed intermediate in r0 to the destination lane range before truncating"
+rule wl.iv_clamp tid
+    let .bits = 8 * ty_size[tid] - ty_signed[tid]
+    let .max = (1 << .bits) - 1
+    let .min = -ty_signed[tid] * (1 << .bits)
+    set r2, .min
+    jge r0, r2, .lower_ok
+    mov r0, r2
+.lower_ok:
+    set r2, .max
+    jle r0, r2, .done
+    mov r0, r2
+.done:
+end
+
+rule wl.iv_sat operation, tid
+    operation r0, r1
+    wl.iv_clamp tid
+end
+rule wl.iv_saturating tid, operation => wl.iv_map tid, 1, wl.iv_sat, operation
+
+@says "Negate zero or one to get a lane of all zeros or all ones"
+rule wl.iv_mask operation, tid
+    operation r0, r0, r1
+    set r2, 0
+    sub r2, r0
+    mov r0, r2
+end
+rule wl.iv_cmp tid, operation => wl.iv_map tid, 1, wl.iv_mask, operation
+
+; Bitwise operations use two 64-bit lanes.
+rule wl.iv_not
+    xor r0, -1
+end
+rule wl.iv_andnot left:reg, right:reg
+    xor right, -1
+    and left, right
+end
+
+rule v128.not    => wl.iv_unary t.u64, wl.iv_not
+rule v128.and    => wl.iv_binary t.u64, and
+rule v128.or     => wl.iv_binary t.u64, or
+rule v128.xor    => wl.iv_binary t.u64, xor
+rule v128.andnot => wl.iv_binary t.u64, wl.iv_andnot
+
+@says "Toggle the bits in the right operand where the operands differ and the mask is set"
+rule wl.iv_choose left:reg, right:reg
+    ld r2, [r5 + 32]
+    xor left, right
+    and left, r2
+    xor left, right
+end
+rule v128.bitselect
+    wl.iv_pop
+    wl.iv_binary t.u64, wl.iv_choose
+end
+
+rule v128.any_true
+    wl.iv_pop
+    ld r0, [s0 + 0]
+    ld r1, [s0 + 8]
+    or r0, r1
+    cset.ne r0, r0, 0
+    wl.iv_scalar
+end
+
+@says "Scan high lanes first so the sign of lane zero lands in bit zero. All-true instead tests whether every lane is nonzero."
+rule wl.iv_reduce tid, mask
+    wl.iv_pop
+    mov r5, s0
+    add r5, 16
+    set r0, 1 - mask
+.more:
+    sub r5, ty_size[tid]
+    load.tid r1, r5, 0, tid
+    if mask
+        shr r1, 8 * ty_size[tid] - 1
+        shl r0, 1
+        or r0, r1
+    else
+        cset.ne r1, r1, 0
+        and r0, r1
+    end
+    jne r5, s0, .more
+    wl.iv_scalar
+end
+
+rule i8x16.all_true => wl.iv_reduce t.u8, 0
+rule i16x8.all_true => wl.iv_reduce t.u16, 0
+rule i32x4.all_true => wl.iv_reduce t.u32, 0
+rule i64x2.all_true => wl.iv_reduce t.u64, 0
+rule i8x16.bitmask  => wl.iv_reduce t.u8, 1
+rule i16x8.bitmask  => wl.iv_reduce t.u16, 1
+rule i32x4.bitmask  => wl.iv_reduce t.u32, 1
+rule i64x2.bitmask  => wl.iv_reduce t.u64, 1
+
+@says "Write into the consumed index vector so later reads of the source still see all original lanes"
+rule i8x16.swizzle
+    wl.iv_pop
+    wl.iv_pop
+    mov r5, s0
+    add r5, 16
+    mov r6, r5
+    add r6, 16
+.more:
+    ld1 r0, [r5 + 0]
+    set r1, 0
+    jae r0, 16, .write
+    add r0, s0
+    ld1 r1, [r0 + 0]
+.write:
+    st1 [r5 + 0], r1
+    add r5, 1
+    jne r5, r6, .more
+    ld r0, [s0 + 16]
+    ld r1, [s0 + 24]
+    st [s0 + 0], r0
+    st [s0 + 8], r1
+    wl.iv_put
+end
+
+rule i8x16.popcnt => wl.iv_unary t.u8, wl.popcount64
+
+; Zero-extended u8, u16 and u32 values compare as nonnegative i64 values.
+rule i8x16.eq   => wl.iv_cmp t.u8, cset.eq
+rule i8x16.ne   => wl.iv_cmp t.u8, cset.ne
+rule i8x16.gt_s => wl.iv_cmp t.i8, cset.gt
+rule i8x16.lt_s => wl.iv_cmp t.i8, cset.lt
+rule i8x16.ge_s => wl.iv_cmp t.i8, cset.ge
+rule i8x16.le_s => wl.iv_cmp t.i8, cset.le
+rule i8x16.gt_u => wl.iv_cmp t.u8, cset.gt
+rule i8x16.lt_u => wl.iv_cmp t.u8, cset.lt
+rule i8x16.ge_u => wl.iv_cmp t.u8, cset.ge
+rule i8x16.le_u => wl.iv_cmp t.u8, cset.le
+
+rule i16x8.eq   => wl.iv_cmp t.u16, cset.eq
+rule i16x8.ne   => wl.iv_cmp t.u16, cset.ne
+rule i16x8.gt_s => wl.iv_cmp t.i16, cset.gt
+rule i16x8.lt_s => wl.iv_cmp t.i16, cset.lt
+rule i16x8.ge_s => wl.iv_cmp t.i16, cset.ge
+rule i16x8.le_s => wl.iv_cmp t.i16, cset.le
+rule i16x8.gt_u => wl.iv_cmp t.u16, cset.gt
+rule i16x8.lt_u => wl.iv_cmp t.u16, cset.lt
+rule i16x8.ge_u => wl.iv_cmp t.u16, cset.ge
+rule i16x8.le_u => wl.iv_cmp t.u16, cset.le
+
+rule i32x4.eq   => wl.iv_cmp t.u32, cset.eq
+rule i32x4.ne   => wl.iv_cmp t.u32, cset.ne
+rule i32x4.gt_s => wl.iv_cmp t.i32, cset.gt
+rule i32x4.lt_s => wl.iv_cmp t.i32, cset.lt
+rule i32x4.ge_s => wl.iv_cmp t.i32, cset.ge
+rule i32x4.le_s => wl.iv_cmp t.i32, cset.le
+rule i32x4.gt_u => wl.iv_cmp t.u32, cset.gt
+rule i32x4.lt_u => wl.iv_cmp t.u32, cset.lt
+rule i32x4.ge_u => wl.iv_cmp t.u32, cset.ge
+rule i32x4.le_u => wl.iv_cmp t.u32, cset.le
+
+rule i64x2.eq   => wl.iv_cmp t.i64, cset.eq
+rule i64x2.ne   => wl.iv_cmp t.i64, cset.ne
+rule i64x2.gt_s => wl.iv_cmp t.i64, cset.gt
+rule i64x2.lt_s => wl.iv_cmp t.i64, cset.lt
+rule i64x2.ge_s => wl.iv_cmp t.i64, cset.ge
+rule i64x2.le_s => wl.iv_cmp t.i64, cset.le
+
+@says "A modular negate preserves INT_MIN, the required result for both neg and abs"
+rule wl.iv_neg
+    set r1, 0
+    sub r1, r0
+    mov r0, r1
+end
+rule wl.iv_abs
+    jge r0, 0, .done
+    wl.iv_neg
+.done:
+end
+
+rule i8x16.abs => wl.iv_unary t.i8, wl.iv_abs
+rule i16x8.abs => wl.iv_unary t.i16, wl.iv_abs
+rule i32x4.abs => wl.iv_unary t.i32, wl.iv_abs
+rule i64x2.abs => wl.iv_unary t.i64, wl.iv_abs
+rule i8x16.neg => wl.iv_unary t.i8, wl.iv_neg
+rule i16x8.neg => wl.iv_unary t.i16, wl.iv_neg
+rule i32x4.neg => wl.iv_unary t.i32, wl.iv_neg
+rule i64x2.neg => wl.iv_unary t.i64, wl.iv_neg
+
+rule wl.iv_min left:reg, right:reg
+    jle left, right, .done
+    mov left, right
+.done:
+end
+rule wl.iv_max left:reg, right:reg
+    jge left, right, .done
+    mov left, right
+.done:
+end
+rule wl.iv_avg left:reg, right:reg
+    add left, right
+    add left, 1
+    shr left, 1
+end
+
+rule i8x16.add       => wl.iv_binary t.u8, add
+rule i8x16.sub       => wl.iv_binary t.u8, sub
+rule i8x16.add_sat_s => wl.iv_saturating t.i8, add
+rule i8x16.add_sat_u => wl.iv_saturating t.u8, add
+rule i8x16.sub_sat_s => wl.iv_saturating t.i8, sub
+rule i8x16.sub_sat_u => wl.iv_saturating t.u8, sub
+rule i8x16.min_s     => wl.iv_binary t.i8, wl.iv_min
+rule i8x16.min_u     => wl.iv_binary t.u8, wl.iv_min
+rule i8x16.max_s     => wl.iv_binary t.i8, wl.iv_max
+rule i8x16.max_u     => wl.iv_binary t.u8, wl.iv_max
+rule i8x16.avgr_u    => wl.iv_binary t.u8, wl.iv_avg
+
+rule i16x8.add       => wl.iv_binary t.u16, add
+rule i16x8.sub       => wl.iv_binary t.u16, sub
+rule i16x8.mul       => wl.iv_binary t.u16, mul
+rule i16x8.add_sat_s => wl.iv_saturating t.i16, add
+rule i16x8.add_sat_u => wl.iv_saturating t.u16, add
+rule i16x8.sub_sat_s => wl.iv_saturating t.i16, sub
+rule i16x8.sub_sat_u => wl.iv_saturating t.u16, sub
+rule i16x8.min_s     => wl.iv_binary t.i16, wl.iv_min
+rule i16x8.min_u     => wl.iv_binary t.u16, wl.iv_min
+rule i16x8.max_s     => wl.iv_binary t.i16, wl.iv_max
+rule i16x8.max_u     => wl.iv_binary t.u16, wl.iv_max
+rule i16x8.avgr_u    => wl.iv_binary t.u16, wl.iv_avg
+
+rule i32x4.add       => wl.iv_binary t.u32, add
+rule i32x4.sub       => wl.iv_binary t.u32, sub
+rule i32x4.mul       => wl.iv_binary t.u32, mul
+rule i32x4.min_s     => wl.iv_binary t.i32, wl.iv_min
+rule i32x4.min_u     => wl.iv_binary t.u32, wl.iv_min
+rule i32x4.max_s     => wl.iv_binary t.i32, wl.iv_max
+rule i32x4.max_u     => wl.iv_binary t.u32, wl.iv_max
+
+rule i64x2.add => wl.iv_binary t.u64, add
+rule i64x2.sub => wl.iv_binary t.u64, sub
+rule i64x2.mul => wl.iv_binary t.u64, mul
+
+@says "Round a signed Q15 product by adding half a unit before shifting. Clamp the result, including -32768 times -32768."
+rule wl.iv_q15 left:reg, right:reg
+    mul left, right
+    add left, 16384
+    sar left, 15
+end
+rule i16x8.q15mulr_sat_s => wl.iv_saturating t.i16, wl.iv_q15
+
+@says "Narrow signed source lanes from both operands into the low 16 bytes. The write cursor never overtakes the read cursor."
+rule wl.iv_narrow src, dst
+    wl.iv_pop
+    wl.iv_pop
+    mov r5, s0
+    mov r6, s0
+    mov r4, s0
+    add r4, 16
+.more:
+    load.tid r0, r5, 0, src
+    wl.iv_clamp dst
+    store.tid r6, 0, r0, dst
+    add r5, ty_size[src]
+    add r6, ty_size[dst]
+    jne r6, r4, .more
+    wl.iv_put
+end
+
+rule i8x16.narrow_i16x8_s => wl.iv_narrow t.i16, t.i8
+rule i8x16.narrow_i16x8_u => wl.iv_narrow t.i16, t.u8
+rule i16x8.narrow_i32x4_s => wl.iv_narrow t.i32, t.i16
+rule i16x8.narrow_i32x4_u => wl.iv_narrow t.i32, t.u16
+
+@says "Widen the low half backwards or the high half forwards. Neither traversal overwrites a lane before reading it."
+rule wl.iv_extend src, dst, high, product
+    if product
+        wl.iv_pop
+    end
+    wl.iv_pop
+    mov r5, s0
+    add r5, 8
+    mov r6, s0
+    if high
+        mov r4, s0
+        add r4, 16
+    else
+        add r6, 16
+    end
+.more:
+    if !high
+        sub r5, ty_size[src]
+        sub r6, ty_size[dst]
+    end
+    load.tid r0, r5, 0, src
+    if product
+        load.tid r1, r5, 16, src
+        mul r0, r1
+    end
+    store.tid r6, 0, r0, dst
+    if high
+        add r5, ty_size[src]
+        add r6, ty_size[dst]
+        jne r6, r4, .more
+    else
+        jne r6, s0, .more
+    end
+    wl.iv_put
+end
+
+rule i16x8.extend_low_i8x16_s  => wl.iv_extend t.i8, t.u16, 0, 0
+rule i16x8.extend_high_i8x16_s => wl.iv_extend t.i8, t.u16, 1, 0
+rule i16x8.extend_low_i8x16_u  => wl.iv_extend t.u8, t.u16, 0, 0
+rule i16x8.extend_high_i8x16_u => wl.iv_extend t.u8, t.u16, 1, 0
+rule i32x4.extend_low_i16x8_s  => wl.iv_extend t.i16, t.u32, 0, 0
+rule i32x4.extend_high_i16x8_s => wl.iv_extend t.i16, t.u32, 1, 0
+rule i32x4.extend_low_i16x8_u  => wl.iv_extend t.u16, t.u32, 0, 0
+rule i32x4.extend_high_i16x8_u => wl.iv_extend t.u16, t.u32, 1, 0
+rule i64x2.extend_low_i32x4_s  => wl.iv_extend t.i32, t.u64, 0, 0
+rule i64x2.extend_high_i32x4_s => wl.iv_extend t.i32, t.u64, 1, 0
+rule i64x2.extend_low_i32x4_u  => wl.iv_extend t.u32, t.u64, 0, 0
+rule i64x2.extend_high_i32x4_u => wl.iv_extend t.u32, t.u64, 1, 0
+
+rule i16x8.extmul_low_i8x16_s  => wl.iv_extend t.i8, t.u16, 0, 1
+rule i16x8.extmul_high_i8x16_s => wl.iv_extend t.i8, t.u16, 1, 1
+rule i16x8.extmul_low_i8x16_u  => wl.iv_extend t.u8, t.u16, 0, 1
+rule i16x8.extmul_high_i8x16_u => wl.iv_extend t.u8, t.u16, 1, 1
+rule i32x4.extmul_low_i16x8_s  => wl.iv_extend t.i16, t.u32, 0, 1
+rule i32x4.extmul_high_i16x8_s => wl.iv_extend t.i16, t.u32, 1, 1
+rule i32x4.extmul_low_i16x8_u  => wl.iv_extend t.u16, t.u32, 0, 1
+rule i32x4.extmul_high_i16x8_u => wl.iv_extend t.u16, t.u32, 1, 1
+rule i64x2.extmul_low_i32x4_s  => wl.iv_extend t.i32, t.u64, 0, 1
+rule i64x2.extmul_high_i32x4_s => wl.iv_extend t.i32, t.u64, 1, 1
+rule i64x2.extmul_low_i32x4_u  => wl.iv_extend t.u32, t.u64, 0, 1
+rule i64x2.extmul_high_i32x4_u => wl.iv_extend t.u32, t.u64, 1, 1
+
+@says "Sum each adjacent pair of widened lanes. For a dot product, multiply by the corresponding lanes of the right vector first."
+rule wl.iv_sum src, dst, dot
+    if dot
+        wl.iv_pop
+    end
+    wl.iv_pop
+    mov r5, s0
+    mov r6, s0
+    add r6, 16
+.more:
+    load.tid r0, r5, 0, src
+    load.tid r1, r5, ty_size[src], src
+    if dot
+        load.tid r2, r5, 16, src
+        load.tid r3, r5, 16 + ty_size[src], src
+        mul r0, r2
+        mul r1, r3
+    end
+    add r0, r1
+    store.tid r5, 0, r0, dst
+    add r5, ty_size[dst]
+    jne r5, r6, .more
+    wl.iv_put
+end
+
+rule i16x8.extadd_pairwise_i8x16_s => wl.iv_sum t.i8, t.u16, 0
+rule i16x8.extadd_pairwise_i8x16_u => wl.iv_sum t.u8, t.u16, 0
+rule i32x4.extadd_pairwise_i16x8_s => wl.iv_sum t.i16, t.u32, 0
+rule i32x4.extadd_pairwise_i16x8_u => wl.iv_sum t.u16, t.u32, 0
+rule i32x4.dot_i16x8_s             => wl.iv_sum t.i16, t.u32, 1
+
+@says "Pop the count once and keep it in r1 across the lane loop. Signed loads give SAR the original lane sign."
+rule wl.iv_shift tid, operation
+    wl.pop_ty i32
+    sub s0, 8
+    ld4 r1, [s0 + 0]
+    and r1, 8 * ty_size[tid] - 1
+    wl.iv_map tid, 0, wl.iv_two, operation
+end
+
+rule i8x16.shl   => wl.iv_shift t.u8, shlv
+rule i8x16.shr_s => wl.iv_shift t.i8, sarv
+rule i8x16.shr_u => wl.iv_shift t.u8, shrv
+rule i16x8.shl   => wl.iv_shift t.u16, shlv
+rule i16x8.shr_s => wl.iv_shift t.i16, sarv
+rule i16x8.shr_u => wl.iv_shift t.u16, shrv
+rule i32x4.shl   => wl.iv_shift t.u32, shlv
+rule i32x4.shr_s => wl.iv_shift t.i32, sarv
+rule i32x4.shr_u => wl.iv_shift t.u32, shrv
+rule i64x2.shl   => wl.iv_shift t.u64, shlv
+rule i64x2.shr_s => wl.iv_shift t.i64, sarv
+rule i64x2.shr_u => wl.iv_shift t.u64, shrv
