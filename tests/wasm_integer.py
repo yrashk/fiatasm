@@ -12,8 +12,8 @@ from wasm_suite import inventory
 INTEGER = ('i32', 'i64', 'int_literals', 'int_exprs')
 
 
-def library():
-    lib = c.CDLL(str(Path(__file__).resolve().parents[1] / 'build/libfiatwasm.so'))
+def library(path=None):
+    lib = c.CDLL(str(path or Path(__file__).resolve().parents[1] / 'build/libfiatwasm.so'))
     ptr = c.c_void_p
     size = c.c_size_t
     word = c.c_uint64

@@ -74,7 +74,14 @@ static void emit_entry(Reader *r, uint32_t extra) {
         l->nargs = v->params.n;
         l->params = v->params.p;
         l->locals = locals;
-        emit_line(r, "include \"lib/lira-%s.fi\"\ninclude \"lib/wasm-entry.fi\"\n", l->arch);
+        /* The register rules use one slot per local and live operand.
+         * Reject imports (their host shim has no guest instruction stream). */
+        l->register_leaf = !strcmp(l->arch, "x64") && locals < 7 &&
+            result.n == 1 && *result.p == I32 && !v->globals.n &&
+            (!l->module || l->target >= l->module->nimports);
+        for (size_t i = 0; l->register_leaf && i < count; ++i)
+            if (local_at(r, (uint32_t)i) != I32) l->register_leaf = 0;
+        emit_line(r, "include \"lib/lira-%s.fi\"\ninclude \"lib/wasm-selected.fi\"\n", l->arch);
         emit_line(r, "wl.entry %zu, %s, %d\n", locals, ty, l->module != NULL);
         if (l->module) {
             for (size_t i = 0; i < v->globals.n; ++i) {
@@ -135,6 +142,23 @@ static void emit_indirect(Reader *r, uint32_t type, uint32_t table) {
     emit_types(r, sig.out);
 }
 
+/* Keep the entire function on the regular lowering if any edge needs
+ * argument shuffling or any reachable operation lacks a register rule. */
+static int register_op(const char *name, Signature block, size_t depth, uint64_t value) {
+    if (!strcmp(name, "block") || !strcmp(name, "loop"))
+        return !block.in.n && !block.out.n;
+    if (!strcmp(name, "br") || !strcmp(name, "br_if"))
+        return value < depth - 1; /* Exclude the implicit function result. */
+    static const char *const names[] = {
+        "finish", "local.get", "local.set", "local.tee", "i32.const",
+        "i32.add", "i32.sub", "i32.mul", "i32.and", "i32.or", "i32.xor",
+        "i32.eqz", "i32.eq", "i32.load", "i32.store"
+    };
+    for (size_t i = 0; i < sizeof names / sizeof *names; ++i)
+        if (!strcmp(name, names[i])) return 1;
+    return 0;
+}
+
 static void emit_instruction(Reader *r, const struct opcode *op, uint64_t value,
                              uint32_t second, Signature block, Types vector,
                              unsigned lane, int vector_drop) {
@@ -152,6 +176,11 @@ static void emit_instruction(Reader *r, const struct opcode *op, uint64_t value,
             return;
     }
     size_t height = r->v->values.n + r->v->vectors;
+    if (l->register_leaf) {
+        if (!strcmp(name, "loop")) l->has_loop = 1;
+        if (l->locals + height > 7 || !register_op(name, block, depth, value))
+            l->register_leaf = 0;
+    }
     if (height > l->body_peak) l->body_peak = height;
     if (!l->nested) l->peak = l->body_peak;
     if (op >= ops + 0x200) {

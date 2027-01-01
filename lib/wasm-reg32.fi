@@ -1,0 +1,190 @@
+; Register-resident i32 leaves. Validation guarantees one result, no
+; callees and only empty block signatures. Each local and stack position
+; has the same physical register at every incoming edge. Keep s1 for the
+; result pointer, s2 for addresses and s3/s4 for memory base and length.
+let i32 = 0x7F
+let void = 0x40
+
+rule wl.entry slots, ty, stateful
+    assert ty == i32, "register leaf must return i32"
+    ghost wr_reg[0] = r0
+    ghost wr_reg[1] = r1
+    ghost wr_reg[2] = r2
+    ghost wr_reg[3] = r3
+    ghost wr_reg[4] = r4
+    ghost wr_reg[5] = r5
+    ghost wr_reg[6] = r6
+    ghost wr_sp[0] = slots
+    ghost wr_depth[0] = 0
+    ghost wr_id[0] = 0
+    ghost wr_state[0] = stateful
+    ghost wr_compare[0] = 0
+    push s1
+    mov s1, r0
+    if stateful
+        push s2
+        push s3
+        push s4
+        ld s3, [r1 + 0]
+        ld s4, [r1 + 8]
+        ld s4, [s4 + 0]
+    end
+end
+
+rule wl.local slot, ty
+    assert ty == i32, "expected i32 local"
+    let .d : reg = wr_reg[slot]
+    ld4 .d, [s1 + slot * 8]
+end
+
+rule wl.exit
+    wr.materialize
+    let .result : reg = wr_reg[wr_sp[0]-1]
+    st [s1 + 0], .result
+    set r6, 0
+    if wr_state[0]
+        jmp .return
+wasm.trap_oob:
+        set r6, 14
+.return:
+        pop s4
+        pop s3
+        pop s2
+    end
+    pop s1
+    mov r0, r6
+    return
+end
+
+rule local.get slot
+    wr.materialize
+    let .d : reg = wr_reg[wr_sp[0]]
+    let .s : reg = wr_reg[slot]
+    mov .d, .s
+    ghost wr_sp[0] = wr_sp[0] + 1
+end
+rule local.tee slot
+    wr.materialize
+    let .d : reg = wr_reg[slot]
+    let .s : reg = wr_reg[wr_sp[0]-1]
+    mov .d, .s
+end
+rule local.set slot
+    local.tee slot
+    ghost wr_sp[0] = wr_sp[0] - 1
+end
+rule i32.const v
+    wr.materialize
+    let .d : reg = wr_reg[wr_sp[0]]
+    set .d, v & 0xFFFFFFFF
+    ghost wr_sp[0] = wr_sp[0] + 1
+end
+
+; A write to the x64 reg32 slice also zero-extends the result.
+rule wr.binary op
+    wr.materialize
+    let .d : reg32 = wr_reg[wr_sp[0]-2]
+    let .s : reg32 = wr_reg[wr_sp[0]-1]
+    op .d, .s
+    ghost wr_sp[0] = wr_sp[0] - 1
+end
+rule i32.add => wr.binary add
+rule i32.sub => wr.binary sub
+rule i32.mul => wr.binary imul
+rule i32.and => wr.binary and
+rule i32.or => wr.binary or
+rule i32.xor => wr.binary xor
+; Keep both inputs live until the next instruction. A conditional
+; branch can consume them directly. Other uses need a canonical i32.
+rule wr.materialize
+    if wr_compare[0]
+        let .d : reg = wr_reg[wr_sp[0]-1]
+        if wr_compare[0] == 1
+            cset.eq .d, .d, 0
+        else
+            let .s : reg = wr_reg[wr_sp[0]]
+            cset.eq .d, .d, .s
+        end
+        ghost wr_compare[0] = 0
+    end
+end
+rule i32.eqz
+    wr.materialize
+    ghost wr_compare[0] = 1
+end
+rule i32.eq
+    wr.materialize
+    ghost wr_sp[0] = wr_sp[0] - 1
+    ghost wr_compare[0] = 2
+end
+
+; Compute the exclusive end in 64 bits, including the unsigned offset.
+rule wr.address index:reg, offset
+    set s2, offset + 4
+    add s2, index
+    jb s4, s2, wasm.trap_oob
+    add s2, s3
+end
+rule i32.load a, offset
+    wr.materialize
+    let .d : reg = wr_reg[wr_sp[0]-1]
+    wr.address .d, offset
+    ld4 .d, [s2 + -4]
+end
+rule i32.store a, offset
+    wr.materialize
+    let .addr : reg = wr_reg[wr_sp[0]-2]
+    let .s : reg = wr_reg[wr_sp[0]-1]
+    wr.address .addr, offset
+    st4 [s2 + -4], .s
+    ghost wr_sp[0] = wr_sp[0] - 2
+end
+
+rule wr.open back
+    wr.materialize
+    let .d = wr_depth[0]
+    let .id = wr_id[0]
+    ghost wr_label[.d] = .id
+    ghost wr_back[.d] = back
+    ghost wr_height[.d] = wr_sp[0]
+    ghost wr_depth[0] = .d + 1
+    ghost wr_id[0] = .id + 1
+.head:
+    if back
+        ghost wr_target[.id] = .head
+    end
+end
+rule block ty => wr.open 0
+rule loop ty => wr.open 1
+rule finish
+    wr.materialize
+    let .d = wr_depth[0] - 1
+    ghost wr_sp[0] = wr_height[.d]
+    ghost wr_depth[0] = .d
+.end:
+    if !wr_back[.d]
+        ghost wr_target[wr_label[.d]] = .end
+    end
+end
+rule br n
+    wr.materialize
+    let .d = wr_depth[0] - 1 - n
+    jmp last(wr_target[wr_label[.d]])
+end
+rule br_if n
+    let .d = wr_depth[0] - 1 - n
+    let .c : reg = wr_reg[wr_sp[0]-1]
+    let .target = last(wr_target[wr_label[.d]])
+    if wr_compare[0] == 2
+        let .s : reg = wr_reg[wr_sp[0]]
+        jeq .c, .s, .target
+    else
+        if wr_compare[0] == 1
+            jeq .c, 0, .target
+        else
+            jne .c, 0, .target
+        end
+    end
+    ghost wr_compare[0] = 0
+    ghost wr_sp[0] = wr_sp[0] - 1
+end

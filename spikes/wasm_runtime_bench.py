@@ -158,22 +158,24 @@ def summarize(rows):
     return result
 
 
-def benchmark(wat, lib, engine, args):
+def benchmark(wat, lib, engine, args, baseline):
     wasm = bytes(wt.wat2wasm(wat))
     wt.Module.validate(engine, wasm)
     error = lib.fw_validate(wasm, len(wasm), None)
     if error:
         raise ValueError(error.decode())
-    runtimes = [(fiat, lib), (wasmtime, engine)]
-    results = {fn.__name__: {'samples': []} for fn, _ in runtimes}
+    runtimes = [('fiat', fiat, lib), ('wasmtime', wasmtime, engine)]
+    if baseline is not None:
+        runtimes.append(('baseline', fiat, baseline))
+    results = {name: {'samples': []} for name, _, _ in runtimes}
     for i in range(args.samples):
-        for fn, api in runtimes:
+        for name, fn, api in runtimes:
             row, size = sample(fn, api, wasm, args.iterations, i == args.samples - 1)
-            result = results[fn.__name__]
+            result = results[name]
             result['samples'].append(row)
             if size:
                 result['size'] = size
-        runtimes.reverse()
+        runtimes.append(runtimes.pop(0))
     for result in results.values():
         result['summary'] = summarize(result['samples'])
     return dict(wasm_bytes=len(wasm), wasm_sha256=sha256(wasm).hexdigest(), runtimes=results)
@@ -185,6 +187,7 @@ def main():
     parser.add_argument('--iterations', type=int, default=1_000_000)
     parser.add_argument('--workload', choices=['all', *WORKLOADS], default='all')
     parser.add_argument('--output', type=Path, help='write JSON here instead of stdout')
+    parser.add_argument('--baseline', type=Path, help='also measure another libfiatwasm.so')
     args = parser.parse_args()
     if args.samples < 2 or not 1 <= args.iterations < 2**31:
         parser.error('need at least two samples and 1..2147483647 iterations')
@@ -210,16 +213,20 @@ def main():
                   fiat_library_sha256=sha256(Path(lib._name).read_bytes()).hexdigest(),
                   iterations=args.iterations, samples=args.samples, workloads={},
                   method=['Wall time plus calling thread CPU time (cpu_ prefix).',
-                          'Alternating runtime order, Fiat first on even zero-based samples.',
+                          'Rotate the first runtime to the end after each sample, starting with Fiat.',
                           'Compile includes validation and code generation for the sole export.',
                           'Instantiation includes Wasmtime Store creation and export lookup.',
                           'Cold total sums compilation, instantiation and first call on a fresh module.',
                           'Engine and libraries reused. One extra call before each warm sample.',
                           'Each checked call includes ctypes and runs the loop in native guest code.'])
+    baseline = None
+    if args.baseline:
+        baseline = state_api(args.baseline.resolve())
+        report['baseline_library_sha256'] = sha256(args.baseline.read_bytes()).hexdigest()
     with wt.Engine(config) as engine:
         for name, wat in WORKLOADS.items():
             if args.workload in ('all', name):
-                report['workloads'][name] = benchmark(wat, lib, engine, args)
+                report['workloads'][name] = benchmark(wat, lib, engine, args, baseline)
     data = json.dumps(report, indent=2, allow_nan=False) + '\n'
     if args.output:
         args.output.write_text(data)

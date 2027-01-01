@@ -78,7 +78,7 @@ typedef struct {
     int found, active, finished, nested, start, fp;
     size_t extra, body_peak;
     size_t *local_slots;
-    int simd;
+    int simd, register_leaf, has_loop;
     char *text;
     size_t len, cap;
     const uint8_t *params;

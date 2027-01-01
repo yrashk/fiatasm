@@ -1,0 +1,86 @@
+; The first two loops fit seven register slots. The last uses eight.
+include "../lib/wasm-mod.fi"
+wasm.module
+    wasm.types
+        wasm.sig11 i32, i32
+    wasm.types_end
+    wasm.funcs
+        wasm.func 0
+        wasm.func 0
+        wasm.func 0
+        wasm.func 0
+    wasm.funcs_end
+    wasm.memories
+        wasm.memory_bounded 1, 1
+    wasm.memories_end
+    wasm.exports
+        wasm.export_func "mix", 0
+        wasm.export_func "write", 1
+        wasm.export_func "wide", 2
+        wasm.export_func "spill", 3
+    wasm.exports_end
+    wasm.codes
+        wasm.body
+            wasm.locals
+                wasm.local 2, i32
+            wasm.locals_end
+            i32.const 5
+            local.set 1
+            block void
+                loop void
+                    local.get 1
+                    i32.const 0
+                    i32.eq
+                    br_if 1
+                    local.get 0
+                    local.get 1
+                    i32.xor
+                    i32.const -3
+                    i32.mul
+                    local.get 0
+                    local.get 1
+                    i32.eq
+                    i32.eqz
+                    i32.or
+                    local.tee 0
+                    local.get 2
+                    i32.add
+                    local.set 2
+                    local.get 1
+                    i32.const 1
+                    i32.sub
+                    local.set 1
+                    br 0
+                finish
+            finish
+            local.get 2
+        wasm.body_end
+        wasm.body0
+            loop void
+                local.get 0
+                i32.const -1
+                i32.store 0, 1
+            finish
+            local.get 0
+            i32.load 0, 1
+        wasm.body_end
+        wasm.body0
+            loop void
+            finish
+            local.get 0
+            i32.load 0, 0xffffffff
+        wasm.body_end
+        wasm.body
+            wasm.locals
+                wasm.local 5, i32
+            wasm.locals_end
+            loop void
+                local.get 0
+                i32.const 1
+                i32.add
+                local.set 5
+            finish
+            local.get 5
+        wasm.body_end
+    wasm.codes_end
+wasm.endmodule

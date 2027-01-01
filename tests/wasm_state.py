@@ -24,8 +24,8 @@ STATE = ('memory_size', 'float_memory', 'address', 'store', 'align',
          'left-to-right')
 
 
-def state_api():
-    lib = library()
+def state_api(path=None):
+    lib = library(path)
     ptr = c.c_void_p
     size = c.c_size_t
     out = c.POINTER(ptr)
@@ -158,6 +158,28 @@ def smoke(lib):
         other = Module(lib, stack, path.read_bytes()).instance()
         module.check(other, 'read', [0], None, -1)
         print('state: instance isolation, data, globals, growth and trap recovery passed')
+
+
+def registers(lib):
+    with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+        path = Path(tmp) / 'registers.wasm'
+        subprocess.run(['build/fiat0', 'tests/wasm_registers.fi', path], check=True)
+        module = Module(lib, stack, path.read_bytes())
+        module.link(['mix', 'write', 'wide', 'spill'])
+        guest = module.instance()
+        mask = (1 << 32) - 1
+        for value in [*range(256), 1 << 31, mask - 1, mask]:
+            x, total = value, 0
+            for i in range(5, 0, -1):
+                x = (((x ^ i) * -3) | int(x != i)) & mask
+                total = (total + x) & mask
+            module.check(guest, 'mix', [value], total)
+            module.check(guest, 'spill', [value], (value + 1) & mask)
+        for address in [0, 65531, 65532, mask, 3]:
+            valid = address <= 65531
+            module.check(guest, 'write', [address], mask if valid else None, 0 if valid else 14)
+            module.check(guest, 'wide', [address], None, 14)
+        print('registers: comparisons, wrapping, unaligned memory, traps and fallback passed')
 
 
 def calls(lib):
@@ -350,6 +372,7 @@ if __name__ == '__main__':
     args = parser.parse_args()
     lib = state_api()
     smoke(lib)
+    registers(lib)
     calls(lib)
     vectors(lib)
     if args.suite:

@@ -196,6 +196,10 @@ static const char *compile(const fw_module *m, const char *arch, const uint8_t *
             for (size_t i = 0; i < sizeof rules / sizeof *rules; ++i)
                 if (fiat_put(f, rules[i].path, rules[i].data, rules[i].size))
                     error = "cannot load Fiat rules";
+            const char *selection = l.register_leaf && l.has_loop
+                ? "include \"wasm-reg32.fi\"\n" : "include \"wasm-entry.fi\"\n";
+            if (fiat_put(f, "lib/wasm-selected.fi", selection, strlen(selection)))
+                error = "cannot select Wasm rules";
             if (!error && (fiat_put(f, path, l.text, (int64_t)l.len) || fiat_build(f, path)))
                 error = "libfiat rejected Wasm lowering";
             if (!error)
