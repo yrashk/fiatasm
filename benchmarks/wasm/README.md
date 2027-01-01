@@ -6,6 +6,67 @@ frequency varied, so compare engines within each run. Each section links the
 raw samples for that experiment. Fiat uses the default C99 `-O2` build.
 Wasmtime 36.0.0 uses Cranelift's speed setting.
 
+## Profiling the register cache and address checks
+
+The [first cost report](costs-8208a9a.json) and the
+[second report](costs-6733c21.json) group sampled program counters by
+the x64 instruction at that address. Both used the 4.5 ms thread CPU
+timer described below. The first used CPU 3 and the second CPU 1.
+The categories are shares of samples inside the image. They can include
+stalls from earlier instructions, and the timer missed intervals on both
+runs. Use them to choose regions to inspect.
+
+| Assembler instruction | [Before](profile-assembler-8208a9a.json) | [After](profile-assembler-6733c21.json) |
+|---|---:|---:|
+| Local frame access | 4,618 (18.4%) | 414 (2.6%) |
+| Address calculation | 4,581 (18.3%) | 4,252 (26.6%) |
+| Indirect jump | 3,501 (14.0%) | 2,074 (13.0%) |
+| Memory base addition | 2,101 (8.4%) | 671 (4.2%) |
+| In-image samples | 25,034 | 15,986 |
+
+The [Clang profiles before](profile-clang-8208a9a.json) and
+[after](profile-clang-6733c21.json) still show substantial frame traffic.
+The interpreter and sort spend over half their samples on frame
+accesses in the second run. The guest batch harness calls the original
+functions as nested callees. The current register pin applies only to
+the entry function. Extending it to callees would require preserving the
+caller's value on normal returns and on traps.
+
+To group fresh profiles, pass the image directory saved with
+`--dump-dir` alongside the profiles from a single build. The tool checks
+the image hash, size, sample offsets and totals before reporting counts.
+
+```sh
+python3 spikes/wasm_profile_costs.py build/images \
+    build/profile-clang.json build/profile-assembler.json
+```
+
+### Changes to the generated assembler
+
+| Revision | Standalone entry bytes | Change |
+|---|---:|---|
+| `8208a9a` | 8,860 | Previous peepholes and register cache |
+| `3b99af1` | 7,967 | Pin a frequently used entry local in r15 and address from it |
+| `2f8df06` | 7,967 | Direct branches and forwarding, byte-identical assembler entry |
+| `6733c21` | 6,757 | Fold 54 scaled loads into first-page accesses |
+| `3279d16` | 6,412 | Preserve the address bound across 23 store value computations |
+
+The [pinning comparison](selfhost-pin.json) ran three rotated rounds
+against `8208a9a` on CPU 3. In each round the pinned build finished
+faster. Baseline/current CPU ratios were 1.07×, 2.26× and 1.17×. The
+large variation makes a ratio of independent medians misleading here.
+
+### Direct branches and forwarding
+
+The [45-sample Clang comparison](clang-x64-branches.json) on CPU 2
+compares `8208a9a` with `2f8df06`. The later first-page rules produced
+identical standalone bytes for all five exports. Every batch result
+matched Node. All five batch images shrank. Across the five workloads
+the geometric mean of median paired speedups was 1.04×, while the
+geometric mean of ratios of medians was 0.99×. This run does not
+establish a throughput win. Fiat used 1.46× Wasmtime's time using ratios
+of medians.
+
 ## Profile-guided rule experiments
 
 [Assembler samples](profile-assembler-v3.json) place 5,772 of 14,024

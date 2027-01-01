@@ -1,0 +1,107 @@
+{
+  "_start": {
+    "profile": "profile-assembler-6733c21.json",
+    "image_sha256": "2d628c4a71a32ce7c87db2d866844ae2bbbd01829d96f8e2f5aa168153fe73ef",
+    "in_image": 15986,
+    "samples": {
+      "address calculation": 4252,
+      "other memory operand": 3189,
+      "indirect jump": 2074,
+      "other": 1955,
+      "memory end comparison": 1789,
+      "memory base addition": 671,
+      "register or immediate move": 582,
+      "other comparison": 569,
+      "local frame": 414,
+      "direct jump": 355,
+      "operand stack": 136
+    }
+  },
+  "string_search": {
+    "profile": "profile-clang-6733c21.json",
+    "image_sha256": "c4aa7fda0685676cc6d8a8fbad786bc80f24bcb130269d5b9002df3bce93b002",
+    "in_image": 1138,
+    "samples": {
+      "other": 380,
+      "local frame": 293,
+      "address calculation": 247,
+      "memory base addition": 61,
+      "other comparison": 58,
+      "other memory operand": 43,
+      "memory end comparison": 28,
+      "register or immediate move": 19,
+      "operand stack": 6,
+      "direct jump": 2,
+      "conditional jump": 1
+    }
+  },
+  "sort": {
+    "profile": "profile-clang-6733c21.json",
+    "image_sha256": "16131bc33b9e6f5fc065d0437a2a46adba87b22792ac5dd4e5f1ae2d69456777",
+    "in_image": 802,
+    "samples": {
+      "local frame": 412,
+      "other": 122,
+      "address calculation": 73,
+      "other comparison": 54,
+      "memory base addition": 34,
+      "other memory operand": 31,
+      "register or immediate move": 25,
+      "memory end comparison": 24,
+      "conditional jump": 21,
+      "operand stack": 6
+    }
+  },
+  "djb2": {
+    "profile": "profile-clang-6733c21.json",
+    "image_sha256": "0b948f71cc380dd266003da1119b69dd3b19e25c927c49ec781a541a58285a55",
+    "in_image": 1028,
+    "samples": {
+      "other": 361,
+      "local frame": 333,
+      "other comparison": 135,
+      "register or immediate move": 107,
+      "other memory operand": 31,
+      "memory end comparison": 24,
+      "address calculation": 16,
+      "memory base addition": 16,
+      "operand stack": 4,
+      "conditional jump": 1
+    }
+  },
+  "adler32": {
+    "profile": "profile-clang-6733c21.json",
+    "image_sha256": "036027909330021cc61c918bce7b87a97316c412fbcfe3d28fcfcc5271c1c0a9",
+    "in_image": 1030,
+    "samples": {
+      "other": 413,
+      "local frame": 410,
+      "register or immediate move": 55,
+      "other memory operand": 41,
+      "address calculation": 37,
+      "memory base addition": 31,
+      "memory end comparison": 19,
+      "other comparison": 18,
+      "operand stack": 5,
+      "conditional jump": 1
+    }
+  },
+  "interpreter": {
+    "profile": "profile-clang-6733c21.json",
+    "image_sha256": "8301c73d2a297e41094d8c6b4c53e1ffac264a9f83c02a67d22b73a4101e0881",
+    "in_image": 1052,
+    "samples": {
+      "local frame": 586,
+      "other": 218,
+      "indirect jump": 90,
+      "memory base addition": 31,
+      "operand stack": 29,
+      "register or immediate move": 28,
+      "other memory operand": 24,
+      "other comparison": 15,
+      "address calculation": 13,
+      "direct jump": 11,
+      "memory end comparison": 7
+    }
+  }
+}

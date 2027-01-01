@@ -308,6 +308,33 @@ addressing rule to add the displacement directly to the table base.
 A cached zero-extended index can stay in its register unless that register
 is needed for the base. The bounds check remains in both cases.
 
+When the operand stack already matches the target height, a conditional
+branch can jump directly to the target. Other branches still move results
+and discard extra operands on the taken path. A local stored just before
+a comparison can remain in its register on the fallthrough path.
+
+The [pinned local rules](../lib/wasm-pin-x64.fi) reserve r15 for one
+frequently accessed i32 local of a stateful entry. The compiler counts
+references to the first 32 slots, choosing the most used eligible slot
+with at least 32 references. Any access through the ordinary stack rules
+disqualifies that slot. The local then stays in r15 across branches.
+C callbacks preserve r15 under the SysV ABI. Nested Wasm functions use
+their own frame slots. The host epilogue restores r15 on success and on
+traps. Two pushes preserve the existing call alignment.
+
+A successful unsigned byte load proves the presence of a complete
+64 KiB page. For a byte index scaled by 1, 2, 4 or 8, the next i64 load
+fits that page if `offset + 255 * scale + 8 <= 65536`. In that case a
+single indexed load suffices. The byte load retains its original check.
+For i64 stores the allocator carries the maximum byte-derived address
+with the cached word while the value is computed. A constant left shift
+scales that maximum in 64 bits. An unrelated arithmetic operation,
+a shift exceeding the first page or a cache flush discards the bound.
+The rule checks the maximum plus displacement and width before
+selecting the indexed store.
+[Boundary tests](../tests/wasm_pin.fi) cover the exact limit, an access
+one byte past it, a bad byte address and the pinned and ordinary paths.
+
 Build with `make -B CC="cc -DFW_NO_WASM_PEEPHOLES" build/libfiatwasm.so`
 to disable the peepholes for comparison. This keeps register allocation
 and signed byte extension enabled. Rebuild with `-B` and the usual compiler
