@@ -165,6 +165,15 @@ It lowers the Wasm assembler's `_start` export, implements `env.dev` in
 Python and checks the bytes assembled from `src/fiat-x64.fi` against the
 native assembler in both execution modes.
 
+After building the same artifacts, run
+`python3 tests/wasm_selfhost_cross.py` with the cross compilers and QEMU
+described below. The [C device](../tests/wasm_selfhost_cross.c) serves
+a read-only snapshot of the Fiat sources and collects the result in
+memory. The driver compares the entire output with `build/fiat-x64`.
+Use `--arch a64` or `--arch rv64` to run a single target. Both linked
+targets produced the same 32,472 bytes as the native assembler. Each
+emulated run can take tens of minutes.
+
 [The C command example](../examples/wasm/wasi.c) supplies a subset of
 WASI Preview 1. It implements `args_sizes_get`, `args_get`, `fd_write` for
 stdout and stderr, and `proc_exit`. There is no guest filesystem access.
