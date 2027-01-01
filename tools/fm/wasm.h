@@ -67,6 +67,10 @@ const char *fw_instance_link(const fw_module *, const fw_binding *, size_t count
  * every access. Growth returns the old page count or -1 on failure. */
 uint8_t *fw_instance_memory(fw_instance *, size_t *size);
 int fw_instance_grow(fw_instance *, uint32_t delta);
+/* Read the current bits of an exported scalar global, including a mutable
+ * global changed by an earlier call. Names may contain embedded NUL bytes. */
+const char *fw_global_get(const fw_instance *, const uint8_t *name, size_t length,
+                          uint64_t *value);
 const char *fw_export(const fw_module *, const uint8_t *field, size_t field_size,
                       fw_program **out);
 /* The AOT version of fw_export uses an explicit instance argument.

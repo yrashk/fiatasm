@@ -172,6 +172,23 @@ int fw_instance_grow(fw_instance *instance, uint32_t delta) {
     return (int)(old >> 16);
 }
 
+static const struct export_plan *lookup(const fw_module *m, const uint8_t *name, size_t n) {
+    for (size_t i = 0; i < m->nexports; ++i) {
+        const struct export_plan *e = m->exports + i;
+        if (e->size == n && (!n || !memcmp(e->name, name, n))) return e;
+    }
+    return NULL;
+}
+
+const char *fw_global_get(const fw_instance *instance, const uint8_t *name, size_t n,
+                          uint64_t *value) {
+    if (!instance || (!name && n) || !value) return "missing global argument";
+    const struct export_plan *e = lookup(instance->module, name, n);
+    if (!e || e->kind != 3) return "unknown global export";
+    *value = instance->state[5 + e->index];
+    return NULL;
+}
+
 static int matches(const uint8_t *bytes, size_t size, const char *name) {
     return name && strlen(name) == size && !memcmp(bytes, name, size);
 }

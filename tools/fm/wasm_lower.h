@@ -29,6 +29,13 @@ struct fw_module {
         uint32_t table, offset, size, mode;
     } *elements;
     size_t nelements;
+    struct export_plan {
+        const uint8_t *name;
+        size_t size;
+        uint32_t index;
+        unsigned kind;
+    } *exports;
+    size_t nexports;
     int has_start;
     uint32_t start;
 };

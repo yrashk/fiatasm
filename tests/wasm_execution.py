@@ -27,7 +27,7 @@ def main():
     runners = dict.fromkeys(INTEGER, run)
     runners.update(dict.fromkeys(STATE, script))
     runners['start'] = starts
-    runners.update(dict.fromkeys(('table_copy', 'table_init'), registered))
+    runners.update(dict.fromkeys(('table_copy', 'table_init', 'ref_func'), registered))
     for path in inventory(args.suite):
         pending = 0
         for cmd in json.loads(path.read_bytes())['commands']:

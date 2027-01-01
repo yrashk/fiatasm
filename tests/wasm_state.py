@@ -20,7 +20,7 @@ STATE = ('memory_size', 'float_memory', 'address', 'store', 'align',
          'f32_bitwise', 'f64_bitwise', 'f32', 'f64', 'conversions', 'float_misc',
          'float_literals', 'memory', 'local_get', 'local_set', 'local_tee', 'func',
          'traps', 'br', 'br_if', 'block', 'loop', 'if', 'call', 'float_exprs',
-         'forward', 'switch', 'comments', 'unreached-valid', 'call_indirect', 'func_ptrs',
+         'forward', 'switch', 'comments', 'unreached-valid', 'call_indirect', 'func_ptrs', 'names', 'exports',
          'left-to-right')
 
 
@@ -37,6 +37,8 @@ def state_api():
     for release in (lib.fw_module_free, lib.fw_instance_free):
         release.argtypes = [ptr]
         release.restype = None
+    lib.fw_global_get.argtypes = [ptr, ptr, size, c.POINTER(c.c_uint64)]
+    lib.fw_global_get.restype = c.c_char_p
     lib.fw_invoke.argtypes = [ptr, *lib.fw_call.argtypes]
     lib.fw_invoke.restype = c.c_int
     lib.fw_export_aot.argtypes = lib.fw_export.argtypes
@@ -214,28 +216,52 @@ class Spectest(Module):
 
 def script(lib, path):
     count = 0
-    with ExitStack() as stack:
+    named = {}
+    with ExitStack() as stack, ExitStack() as keep:
         commands = json.loads(path.read_text())['commands']
         for pos, cmd in enumerate(commands):
             kind = cmd['type']
             if kind == 'module':
                 stack.close()
                 cls = Spectest if path.stem in ('names', 'func_ptrs') else Module
-                module = cls(lib, stack, (path.parent / cmd['filename']).read_bytes())
-                instance = module.instance()
+                key = cmd.get('name')
+                current = cls(lib, keep if key else stack, (path.parent / cmd['filename']).read_bytes())
+                active = current.instance()
+                if key:
+                    named[key] = current, active
                 names = {}
+                local = True
                 for item in commands[pos+1:]:
                     if item['type'] == 'module':
-                        break
-                    if 'action' in item:
-                        names[item['action']['field']] = None
+                        if not key:
+                            break
+                        local = False
+                    if 'action' not in item:
+                        continue
+                    action = item['action']
+                    if action.get('module', key if local else None) == key and action['type'] == 'invoke':
+                        names[action['field']] = None
                 if names:
-                    module.link(names)
+                    current.link(names)
+                else:
+                    current.aot = current.instance()
             elif kind in ('assert_invalid', 'assert_malformed'):
                 continue
             elif kind in ('assert_return', 'assert_trap', 'assert_exhaustion', 'action'):
                 action = cmd['action']
-                if action['type'] != 'invoke' or 'module' in action:
+                module, instance = (named[action['module']] if 'module' in action
+                                    else (current, active))
+                if action['type'] == 'get' and kind == 'assert_return':
+                    field = action['field'].encode()
+                    expected = scalar(cmd['expected'][0])
+                    for state in (instance, module.aot):
+                        value = c.c_uint64()
+                        error = lib.fw_global_get(state, field, len(field), c.byref(value))
+                        if error or not matches(value.value, expected):
+                            raise AssertionError(f'{field}: got {error or value.value}, expected {expected}')
+                    count += 1
+                    continue
+                if action['type'] != 'invoke':
                     raise ValueError(action)
                 args = [scalar(arg) for arg in action['args']]
                 if kind in ('assert_trap', 'assert_exhaustion'):

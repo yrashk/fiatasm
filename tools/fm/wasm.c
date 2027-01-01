@@ -433,7 +433,7 @@ static void section(Reader *r, unsigned id) {
     if (r->lower && n && id == 11 && !r->lower->module && !r->lower->init)
         fail(r, "data segments require an instance");
     if (r->lower && r->lower->init && n &&
-        (id == 2 || id == 4 || id == 6 || id == 9 || id == 11)) {
+        (id == 2 || id == 4 || id == 6 || id == 7 || id == 9 || id == 11)) {
         fw_module *m = r->lower->init;
         if (n > r->end - r->pos) fail(r, "length out of bounds");
         if (id == 2) {
@@ -442,6 +442,9 @@ static void section(Reader *r, unsigned id) {
         } else if (id == 4) {
             m->tables = calloc(n, sizeof *m->tables);
             if (!m->tables) fail(r, "out of memory");
+        } else if (id == 7) {
+            m->exports = calloc(n, sizeof *m->exports);
+            if (!m->exports) fail(r, "out of memory");
         } else if (id == 9) {
             m->elements = calloc(n, sizeof *m->elements);
             if (!m->elements) fail(r, "out of memory");
@@ -519,6 +522,10 @@ static void section(Reader *r, unsigned id) {
             uint32_t index = u32(r);
             if (r->v) check_export(r, field, kind, index);
             Lower *l = r->lower;
+            if (l && l->init) {
+                fw_module *m = l->init;
+                m->exports[m->nexports++] = (struct export_plan){field.p, field.n, index, kind};
+            }
             if (l && !l->init && !l->start && !kind && field.n == l->field_size &&
                 (!field.n || !memcmp(field.p, l->field, field.n))) {
                 l->found = 1;
@@ -621,6 +628,7 @@ void fw_module_free(fw_module *m) {
     if (!m) return;
     for (size_t i = 0; i < m->nelements; ++i) free(m->elements[i].refs);
     free(m->elements);
+    free(m->exports);
     free(m->tables);
     free(m->imports);
     free(m->segments);

@@ -1,4 +1,4 @@
-"""Run Core 2.0 table_copy and table_init with their registered Wasm provider."""
+"""Run Core 2.0 table_copy, table_init and ref_func with their registered Wasm provider."""
 
 from contextlib import ExitStack
 import ctypes as c
@@ -12,8 +12,8 @@ FIELDS = tuple(f'ef{i}' for i in range(5))
 TRAPS = {'out of bounds table access': 16, 'uninitialized element': 18}
 
 
-def bindings(provider, instance, linked, calls):
-    """Bind a.ef0 through a.ef4, each () -> i32, to one provider instance."""
+def bindings(provider, instance, linked, calls, namespace, fields, nargs):
+    """Bind a.ef0 through a.ef4 or M.f, all returning i32."""
     result = (c.c_uint8 * 1)(0x7f)
 
     def bind(name):
@@ -26,17 +26,18 @@ def bindings(provider, instance, linked, calls):
         @Host
         def invoke(context, slots, memory, size):
             try:
-                calls.append(name)
+                calls.append((name, tuple(slots[:nargs])))
                 # The provider has its own stack and state. Its one result
                 # goes directly into the consumer's import result slot.
-                return provider.lib.fw_invoke_many(instance, program, entry, None, 0, slots, 1)
+                return provider.lib.fw_invoke_many(instance, program, entry, slots, nargs, slots, 1)
             except BaseException:
                 # Never let ctypes discard a Python exception as a success.
                 return 101
 
-        return Binding(b'a', name.encode(), None, result, 0, 1, invoke, None)
+        return Binding(namespace.encode(), name.encode(), result if nargs else None,
+                       result, nargs, 1, invoke, None)
 
-    return (Binding * len(FIELDS))(*(bind(name) for name in FIELDS))
+    return (Binding * len(fields))(*(bind(name) for name in fields))
 
 
 class Consumer(Module):
@@ -52,8 +53,9 @@ def registered(lib, path):
     lib.fw_instance_link.argtypes = [ptr, c.POINTER(Binding), c.c_size_t, c.POINTER(ptr)]
     lib.fw_instance_link.restype = c.c_char_p
     source, registration, *commands = json.loads(path.read_bytes())['commands']
-    if source['type'] != 'module' or registration['type'] != 'register' or registration['as'] != 'a':
-        raise ValueError('expected the Core table script provider registered as a')
+    namespace, fields, nargs = ('M', ('f',), 1) if path.stem == 'ref_func' else ('a', FIELDS, 0)
+    if source['type'] != 'module' or registration['type'] != 'register' or registration['as'] != namespace:
+        raise ValueError(f'expected provider registered as {namespace}')
 
     count = 0
     jit_calls, aot_calls = [], []
@@ -61,15 +63,15 @@ def registered(lib, path):
     with ExitStack() as providers, ExitStack() as consumers:
         provider = Module(lib, providers, (path.parent / source['filename']).read_bytes())
         jit = provider.instance()
-        provider.link(FIELDS)
-        for name in FIELDS:
+        provider.link(fields)
+        for name in fields:
             field = name.encode()
             program = own(providers, lib.fw_free, lib.fw_export, provider.handle, field, len(field))
             if image(lib, program) != image(lib, provider.linked[name][0]):
                 raise AssertionError(f'provider {name}: AOT and JIT images differ')
             provider.programs[name] = program
-        jit_imports = bindings(provider, jit, False, jit_calls)
-        aot_imports = bindings(provider, provider.aot, True, aot_calls)
+        jit_imports = bindings(provider, jit, False, jit_calls, namespace, fields, nargs)
+        aot_imports = bindings(provider, provider.aot, True, aot_calls, namespace, fields, nargs)
 
         for pos, cmd in enumerate(commands):
             kind = cmd['type']
