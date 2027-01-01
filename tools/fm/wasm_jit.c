@@ -35,6 +35,8 @@ struct fw_instance {
     const fw_module *module;
     uint64_t length;
     int bounded;
+    uint64_t *scratch;
+    size_t capacity;
     struct registration *references;
     fw_instance *self;
     int (*dispatch)(fw_instance *, uint64_t *, uint64_t, uint32_t);
@@ -45,7 +47,7 @@ struct fw_instance {
 struct fw_program {
     const fw_module *module;
     void *code;
-    size_t size, slots, nargs;
+    size_t size, slots, locals, nargs;
     size_t nresults, param_count, result_count;
     uint32_t index;
     uint8_t executable, start, fp, indexed, params[];
@@ -84,6 +86,7 @@ static const char *describe(const Lower *l, fw_program **out) {
         size_t *n = i < l->nargs ? &p->nargs : &p->nresults;
         *n += 1 + (t == 0x7b);
     }
+    p->locals = l->locals;
     p->slots = l->locals + l->peak;
     if (!p->slots) p->slots = 1;
     if (l->nested) p->slots += 131072;
@@ -249,6 +252,7 @@ static int dispatch(fw_instance *caller, uint64_t *slots, uint64_t ref, uint32_t
 
 void fw_instance_free(fw_instance *instance) {
     if (!instance) return;
+    free(instance->scratch);
     while (instance->references) {
         struct registration *r = instance->references;
         instance->references = r->next;
@@ -611,8 +615,25 @@ static int invoke(fw_instance *instance, const fw_program *p, fw_entry linked,
      * same instance. Bound nested native entries across the whole thread. */
     static __thread unsigned entries;
     if (entries >= 32) return 15;
-    uint64_t *slots = calloc(p->slots, sizeof *slots);
-    if (!slots) return -2;
+    /* An active caller can still be using this instance's frame while a
+     * callback reenters it. Give nested calls independent storage. */
+    int reusable = instance && !instance->state[3];
+    uint64_t *slots;
+    if (reusable) {
+        if (instance->capacity < p->slots) {
+            slots = realloc(instance->scratch, p->slots * sizeof *slots);
+            if (!slots) return -2;
+            instance->scratch = slots;
+            instance->capacity = p->slots;
+        }
+        slots = instance->scratch;
+    } else {
+        slots = malloc(p->slots * sizeof *slots);
+        if (!slots) return -2;
+    }
+    /* The validator guarantees that each operand is written before use.
+     * Callee prologues zero their own locals. Only the root needs help. */
+    memset(slots + nargs, 0, (p->locals - nargs) * sizeof *slots);
     const uint8_t *physical = p->params + p->param_count + p->result_count;
     for (size_t i = 0; i < nargs; ++i)
         slots[i] = (physical[i] == 0x7f || physical[i] == 0x7d) ? (uint32_t)args[i] : args[i];
@@ -624,7 +645,7 @@ static int invoke(fw_instance *instance, const fw_program *p, fw_entry linked,
     if (p->fp) {
         if ((p->fp == 2 && !__builtin_cpu_supports("sse4.1")) ||
             (p->fp == 3 && !__builtin_cpu_supports("sse4.2"))) {
-            free(slots);
+            if (!reusable) free(slots);
             return -3;
         }
         previous = _mm_getcsr();
@@ -666,7 +687,7 @@ static int invoke(fw_instance *instance, const fw_program *p, fw_entry linked,
             result[i] = (type == 0x7f || type == 0x7d) ? (uint32_t)slots[i] : slots[i];
         }
     }
-    free(slots);
+    if (!reusable) free(slots);
     return status;
 }
 

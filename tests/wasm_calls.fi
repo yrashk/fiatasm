@@ -19,11 +19,13 @@ wasm.module
         wasm.func 0
         wasm.func 0
         wasm.func 1
+        wasm.func 0
     wasm.funcs_end
     wasm.exports
         wasm.export_func "outer", 0
         wasm.export_func "recur", 2
         wasm.export_func "pair", 3
+        wasm.export_func "fresh", 4
     wasm.exports_end
     wasm.codes
         wasm.body0
@@ -61,6 +63,21 @@ wasm.module
             w.else
                 i64.extend_i32_u
                 i32.const -1
+            finish
+        wasm.body_end
+        wasm.body
+            wasm.locals
+                wasm.local 1, i32
+            wasm.locals_end
+            local.get 1
+            local.get 0
+            local.set 1
+            local.get 0
+            i32.eqz
+            w.if void
+                i32.const 77
+                local.set 1
+                unreachable
             finish
         wasm.body_end
     wasm.codes_end

@@ -89,7 +89,10 @@ The linked runtime also runs on AArch64 and RV64.
    image includes the reachable callees in discovery order. The caller
    reserves 131,072 extra words for locals and operands if the export makes
    calls. Status 15 signals exhaustion of that space or the limit of 512
-   nested calls. The next invocation gets a fresh budget.
+   nested calls. The next invocation gets a fresh budget. Each
+   instance keeps its largest top-level frame until release. The runtime
+   resets local variables on entry and allocates a separate frame when a
+   callback reenters the same instance.
 6. Serialize access to each instance. Release the programs with `fw_free`
    and instances with `fw_instance_free` before `fw_module_free`.
 
@@ -208,6 +211,8 @@ Run these from Linux x86-64 with Clang, wasm-ld, ld.lld and the
 python3 tests/wasm_cross.py build/wasm-suite
 python3 tests/wasm_clang.py --cross
 python3 tests/wasm_linked.py --cross
+python3 tests/wasm_workloads.py
+python3 tests/wasm_linked.py --cross --workloads
 ```
 
 The first command links the AArch64 and RV64 images with a freestanding
@@ -219,6 +224,12 @@ and comparisons. The third builds static executables that use the C
 instance API. It requires Linux cross compilers and static libc for both
 targets. Override the compiler commands with `WASM_CC_A64` and
 `WASM_CC_RV64` when using a custom sysroot.
+
+The last two commands use [five memory-dependent functions](../tests/wasm_workloads.c)
+compiled with Clang at `-O2`. A seeded argument reconstructs the inputs
+for string search, insertion sort, djb2, Adler-32 and a small interpreter.
+Each export runs on the same 10,000 seeds in Node, the x64 JIT and the
+three linked targets. Each instance handles the whole sequence of calls.
 
 ## Direct selection experiment
 
