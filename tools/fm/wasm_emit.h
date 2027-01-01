@@ -19,6 +19,8 @@ static void emit_line(Reader *r, const char *fmt, ...) {
     l->len += (size_t)n;
 }
 
+#include "wasm_cache.h"
+
 /* Keep the two halves of a vector adjacent through Lira control joins,
  * local slots and calls. The validator still sees a single v128. */
 static size_t words(Types t) {
@@ -66,6 +68,7 @@ static void emit_entry(Reader *r, uint32_t extra) {
     extra = (uint32_t)(locals - words(v->params));
     l->dead_depth = l->body_peak = 0;
     l->extra = extra;
+    cache_reset(l);
     if (l->nested) {
         emit_line(r, "wl.fn_begin %u, %zu, %u, %s\n", l->target, words(v->params), extra, ty);
     } else {
@@ -183,6 +186,10 @@ static void emit_instruction(Reader *r, const struct opcode *op, uint64_t value,
     }
     if (height > l->body_peak) l->body_peak = height;
     if (!l->nested) l->peak = l->body_peak;
+    if (!l->register_leaf && !strcmp(l->arch, "x64")) {
+        if (cache_instruction(r, op, value, second)) return;
+        cache_flush(r);
+    }
     if (op >= ops + 0x200) {
         if (!l->simd) {
             if (!l->fp)

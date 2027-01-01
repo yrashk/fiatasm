@@ -234,7 +234,19 @@ static void expression(Reader *r) {
         case W_LABELS: {
             uint32_t n = u32(r);
             int emit = r->lower && r->lower->active && !r->lower->dead_depth;
-            if (emit) emit_line(r, "wl.switch\n");
+            uint32_t targets[256];
+            int table = emit && !strcmp(r->lower->arch, "x64") && n >= 6 && n <= 256;
+            if (emit) {
+                Lower *l = r->lower;
+                if (l->cached) {
+                    unsigned reg = l->cache[--l->cached].reg;
+                    cache_flush(r);
+                    if (reg != 5) emit_line(r, "mov r5, r%u\n", reg);
+                } else {
+                    cache_flush(r);
+                    emit_line(r, "wl.switch\n");
+                }
+            }
             if (r->v) pop(r, I32);
             size_t arity = 0;
             for (uint32_t i = 0; ; ++i) {
@@ -248,7 +260,20 @@ static void expression(Reader *r) {
                     r->v->values.n = saved;
                 }
                 if (i == n) break;
-                if (emit) emit_line(r, "wl.case %u, %u\n", i, a);
+                if (table) {
+                    targets[i] = a;
+                    if (arity || frame(r, a)->height != r->v->values.n) {
+                        table = 0;
+                        for (uint32_t j = 0; j < i; ++j)
+                            emit_line(r, "wl.case %u, %u\n", j, targets[j]);
+                    }
+                }
+                if (emit && !table) emit_line(r, "wl.case %u, %u\n", i, a);
+            }
+            if (table) {
+                emit_line(r, "wc.table %u\n", n);
+                for (uint32_t i = 0; i < n; ++i)
+                    emit_line(r, "wc.target %u\n", targets[i]);
             }
             break;
         }
@@ -403,6 +428,7 @@ static void function_body(Reader *r) {
     if (l && l->found && v->next_body - 1 == l->target) emit_entry(r, locals);
     expression(r);
     if (l && l->active) {
+        cache_flush(r);
         /* Portable SIMD uses two temporary words above the operand stack
          * while applying a scalar operation to an individual lane. */
         size_t scratch = l->simd && strcmp(l->arch, "x64") ? 2 : 0;

@@ -1,0 +1,206 @@
+; x64 Wasm register stack for straight-line integer code. Each live word
+; occupies a distinct Lira register. i32 values have clear upper halves.
+; r3 is scratch. s0..s4 retain the stack, locals, globals, memory and limit
+; conventions of wasm-on-lira.fi. Spill before control or host transfers.
+
+@says "commit one previously validated operand at its stack offset"
+rule wc.spill src:reg, slot, ty
+    st [s0 + slot * 8], src
+    wl.push_ty ty
+end
+
+rule wc.get d:reg, slot, ty
+    if ty == i32
+        ld4 d, [s1 + slot * 8]
+    else
+        ld d, [s1 + slot * 8]
+    end
+end
+rule wc.set slot, src:reg => st [s1 + slot * 8], src
+
+@says "the cached condition was never written to the operand stack"
+rule wc.br_if cond:reg, depth
+    jeq cond, 0, .fallthrough
+    br depth
+.fallthrough:
+end
+
+@says "zero-extended i32 index plus unsigned offset plus width fits in 33 bits"
+rule wc.addr index:reg, offset, width
+    if fits(32, offset + width)
+        lea r3, [index + offset + width]
+    else
+        set r3, offset + width
+        add r3, index
+    end
+    jb s4, r3, wasm.trap_oob
+    add r3, s3
+end
+rule wc.load1 d:reg, o
+    wc.addr d, o, 1
+    ld1 d, [r3 + -1]
+end
+rule wc.load2 d:reg, o
+    wc.addr d, o, 2
+    let .w : reg32 = d
+    movzx2 .w, [r3 + -2]
+end
+rule wc.load4 d:reg, o
+    wc.addr d, o, 4
+    ld4 d, [r3 + -4]
+end
+rule wc.load8 d:reg, o
+    wc.addr d, o, 8
+    ld d, [r3 + -8]
+end
+rule wc.store1 a:reg, v:reg, o
+    wc.addr a, o, 1
+    st1 [r3 + -1], v
+end
+rule wc.store2 a:reg, v:reg, o
+    wc.addr a, o, 2
+    let .w : reg16 = v
+    mov [r3 + -2], .w
+end
+rule wc.store4 a:reg, v:reg, o
+    wc.addr a, o, 4
+    st4 [r3 + -4], v
+end
+rule wc.store8 a:reg, v:reg, o
+    wc.addr a, o, 8
+    st [r3 + -8], v
+end
+
+@says "an x64 write to reg32 clears the high half without a mask"
+rule wc.op32 op, d:reg, s:reg
+    let .d : reg32 = d
+    let .s : reg32 = s
+    op .d, .s
+end
+rule wc.i32.add d:reg, s:reg => wc.op32 add, d, s
+rule wc.i32.sub d:reg, s:reg => wc.op32 sub, d, s
+rule wc.i32.mul d:reg, s:reg => wc.op32 imul, d, s
+rule wc.i32.and d:reg, s:reg => wc.op32 and, d, s
+rule wc.i32.or d:reg, s:reg => wc.op32 or, d, s
+rule wc.i32.xor d:reg, s:reg => wc.op32 xor, d, s
+rule wc.i64.add d:reg, s:reg => add d, s
+rule wc.i64.sub d:reg, s:reg => sub d, s
+rule wc.i64.mul d:reg, s:reg => mul d, s
+rule wc.i64.and d:reg, s:reg => and d, s
+rule wc.i64.or d:reg, s:reg => or d, s
+rule wc.i64.xor d:reg, s:reg => xor d, s
+rule wc.i32.wrap_i64 d:reg => wc.op32 mov, d, d
+rule wc.i64.extend_i32_u d:reg => fill 0
+
+@says "only the low five bits select an i32 shift count"
+rule wc.i32.shl d:reg, s:reg
+    mov r3, s
+    and r3, 31
+    shl d, cl
+    wc.i32.wrap_i64 d
+end
+rule wc.i32.shr_u d:reg, s:reg
+    mov r3, s
+    and r3, 31
+    shr d, cl
+end
+rule wc.i64.shl d:reg, s:reg
+    mov r3, s
+    shl d, cl
+end
+rule wc.i64.shr_u d:reg, s:reg
+    mov r3, s
+    shr d, cl
+end
+rule wc.i32.eqz d:reg => cset.eq d, d, 0
+rule wc.i32.eq d:reg, s:reg => cset.eq d, d, s
+rule wc.i32.ne d:reg, s:reg => cset.ne d, d, s
+rule wc.i32.lt_u d:reg, s:reg => cset.b d, d, s
+rule wc.i32.ge_u d:reg, s:reg => cset.ae d, d, s
+rule wc.i32.le_u d:reg, s:reg => cset.ae d, s, d
+rule wc.i32.gt_u d:reg, s:reg => cset.b d, s, d
+rule wc.i64.eqz d:reg => cset.eq d, d, 0
+rule wc.i64.eq d:reg, s:reg => cset.eq d, d, s
+rule wc.i64.ne d:reg, s:reg => cset.ne d, d, s
+rule wc.i64.lt_u d:reg, s:reg => cset.b d, d, s
+rule wc.i64.ge_u d:reg, s:reg => cset.ae d, d, s
+rule wc.i64.le_u d:reg, s:reg => cset.ae d, s, d
+rule wc.i64.gt_u d:reg, s:reg => cset.b d, s, d
+
+@says "constant shift counts are reduced modulo the operand width"
+rule wc.i32.shl_imm d:reg, n
+    shl d, n & 31
+    wc.i32.wrap_i64 d
+end
+rule wc.i32.shr_u_imm d:reg, n => shr d, n & 31
+rule wc.i64.shl_imm d:reg, n => shl d, n & 63
+rule wc.i64.shr_u_imm d:reg, n => shr d, n & 63
+
+; Only zero-arity targets already at the right stack height can use
+; this table. The default still goes through the normal br rule.
+@from "Intel SDM vol 2A, JMP r/m64: FF /4, ModRM 11 100 000 selects rax"
+@says "r6 holds an address selected from a read-only relative jump table"
+rule wc.jump_rax => emit 1, 0xff, 0xe0
+
+@says "bound the unsigned index before loading a relative offset"
+rule wc.table count
+    wc.i32.wrap_i64 r5
+    jae r5, count, .default
+    lea r6, .base
+    lea r0, [r6 + r5 * 8 + 0]
+    ld r0, [r0 + 0]
+    add r6, r0
+    wc.jump_rax
+.base:
+    ghost wc_base[0] = .base
+    let .default = .base + count * 8
+end
+
+@says "offsets are relative to the table so the image can move"
+rule wc.target n
+    let .d = w_blk_depth[0] - 1 - n
+    let .id = w_blk_id[.d]
+    assert w_arity[.d] == 0, "table edge carries results"
+    assert w_blk_sp[.d] == w_sp[0], "table edge discards operands"
+    if w_blk_kind[.d] == 2
+        emit 8, last(w_blk_start[.id]) - wc_base[0]
+    else
+        emit 8, last(w_blk_end[.id]) - wc_base[0]
+    end
+end
+
+@says "the hardware quotient fits because the dividend is a single unsigned word"
+rule wc.i64.div_u d:reg, s:reg
+    jeq s, 0, wasm.trap_div0
+    div d, s
+end
+rule wc.i64.rem_u d:reg, s:reg
+    jeq s, 0, wasm.trap_div0
+    rem d, s
+end
+rule wc.i32.div_u d:reg, s:reg => wc.i64.div_u d, s
+rule wc.i32.rem_u d:reg, s:reg => wc.i64.rem_u d, s
+
+; For x < 2^32, floor(x * floor(2^32 / n) / 2^32) underestimates
+; floor(x / n) by at most one. The 64-bit product cannot overflow.
+@says "subtract the approximate quotient times the divisor and correct once"
+rule wc.i32.rem_u_imm d:reg, n
+    if n == 0
+        jmp wasm.trap_div0
+    else
+        if (n & (n - 1)) == 0
+            and d, n - 1
+        else
+            if n < 0x80000000
+                set r3, 0x100000000 / n
+                mul r3, d
+                shr r3, 32
+                mul r3, n
+                sub d, r3
+            end
+            jb d, n, .done
+            sub d, n
+.done:
+        end
+    end
+end

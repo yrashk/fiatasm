@@ -79,6 +79,13 @@ typedef struct {
     size_t extra, body_peak;
     size_t *local_slots;
     int simd, register_leaf, has_loop;
+    unsigned cached;
+    size_t constant_at;
+    uint64_t constant_value;
+    struct cached_word {
+        unsigned reg, local;
+        uint8_t type;
+    } cache[6];
     char *text;
     size_t len, cap;
     const uint8_t *params;

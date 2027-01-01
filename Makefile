@@ -312,7 +312,7 @@ LIBFIAT_ARCH ?= x64
 WASM_SRC = tools/fm/wasm.c tools/fm/wasm_jit.c
 WASM_RULES = lib/wasm-simd.fi lib/wasm-simd-int.fi lib/wasm-simd-fp.fi \
              lib/wasm-simd-int-lira.fi lib/wasm-simd-fp-lira.fi \
-             lib/wasm-entry.fi lib/wasm-reg32.fi lib/wasm-tables.fi lib/wasm-float.fi lib/wasm-fp.fi \
+             lib/wasm-entry.fi lib/wasm-reg32.fi lib/wasm-cache-x64.fi lib/wasm-tables.fi lib/wasm-float.fi lib/wasm-fp.fi \
              lib/wasm-trunc.fi $(foreach arch,x64 a64 rv64,lib/wasm-fp-$(arch).fi) lib/gen/x64-sse.fi \
              lib/std.fi lib/types.fi lib/wasm-on-lira.fi \
              $(foreach arch,x64 a64 rv64,lib/lira-$(arch).fi lib/$(arch).fi lib/gen/$(arch)-ext.fi)
