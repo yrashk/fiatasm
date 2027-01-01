@@ -302,34 +302,62 @@ rule finish
     ghost w_blk_depth[0] = .depth
 end
 
-@says "Wasm br n: unconditional branch to enclosing label n (0 = innermost)"
+@says "A taken branch discards excess slots. Preserve the top result for a block or function. Parameterless loops take no branch arguments."
 rule br n
     let .target_depth = w_blk_depth[0] - 1 - n
     assert .target_depth >= 0, "Wasm br depth out of range"
     let .id = w_blk_id[.target_depth]
     let .kind = w_blk_kind[.target_depth]
+    let .extra = w_sp[0] - w_blk_sp[.target_depth]
     if .kind == 2
+        assert .extra >= 0, "Wasm branch stack underflow"
+        if .extra > 0
+            sub s0, .extra * 8
+        end
         jmp last(w_blk_start[.id])
     else
+        if w_blk_res[.target_depth] != void
+            assert .extra >= 1, "Wasm branch result missing"
+            assert w_ty[w_sp[0] - 1] == w_blk_res[.target_depth], "Wasm branch result type mismatch"
+            if .extra > 1
+                ld r0, [s0 + -8]
+                sub s0, (.extra - 1) * 8
+                st [s0 + -8], r0
+            end
+        else
+            assert .extra >= 0, "Wasm branch stack underflow"
+            if .extra > 0
+                sub s0, .extra * 8
+            end
+        end
         jmp last(w_blk_end[.id])
     end
 end
 
-@says "Wasm br_if n: pop i32 condition and branch to enclosing label n when nonzero"
+@says "Consume the condition on both paths. Only the taken edge unwinds the operand stack."
 rule br_if n
     wl.pop_ty i32
-    let .target_depth = w_blk_depth[0] - 1 - n
-    assert .target_depth >= 0, "Wasm br_if depth out of range"
-    let .id = w_blk_id[.target_depth]
-    let .kind = w_blk_kind[.target_depth]
     ld r0, [s0 + -8]
     sub s0, 8
     wl.mask32
-    if .kind == 2
-        jne r0, 0, last(w_blk_start[.id])
-    else
-        jne r0, 0, last(w_blk_end[.id])
-    end
+    jeq r0, 0, .fallthrough
+    br n
+.fallthrough:
+end
+
+@says "Read a br_table selector into r5. Each case keeps the same abstract stack for the next test."
+rule wl.switch
+    wl.pop_ty i32
+    ld r5, [s0 + -8]
+    sub s0, 8
+end
+
+@says "Dispatch one br_table index. The caller emits an unconditional br for the default."
+rule wl.case index, depth
+    set r0, index
+    jne r5, r0, .next
+    br depth
+.next:
 end
 
 @says "Wasm return: jump to current function epilogue"
@@ -799,72 +827,71 @@ rule i32.rem_u
     wl.put_top i32
 end
 
-rule i32.div_s
-    wl.pop2 i32
-    wl.sext32 r0
-    wl.sext32 r1
-    jeq r1, 0, wasm.trap_div0
-    set r2, -2147483648
-    jne r0, r2, .no_ovf
-    set r2, -1
-    jeq r1, r2, wasm.trap_overflow
-.no_ovf:
-    ; sign = (r0 < 0) ^ (r1 < 0)
-    cset.lt r3, r0, 0
-    cset.lt r4, r1, 0
-    xor r3, r4
-    jge r0, 0, .a_pos
-    set r5, 0
-    sub r5, r0
-    mov r0, r5
-.a_pos:
-    jge r1, 0, .b_pos
-    set r5, 0
-    sub r5, r1
-    mov r1, r5
-.b_pos:
-    div r0, r1
-    jeq r3, 0, .done
-    set r5, 0
-    sub r5, r0
-    mov r0, r5
-.done:
-    wl.mask32
-    wl.put_top i32
+@says "For a sign mask of 0 or -1, (x xor mask) - mask conditionally negates x modulo 2^64. The unsigned magnitude of INT_MIN fits."
+rule wl.apply_sign value:reg, mask:reg
+    xor value, mask
+    sub value, mask
 end
 
-rule i32.rem_s
-    wl.pop2 i32
-    wl.sext32 r0
-    wl.sext32 r1
+@says "Divide unsigned magnitudes and restore the quotient sign or the dividend sign for remainder. Only the quotient traps on INT_MIN / -1."
+rule wl.signed_div ty, quotient
+    wl.pop2 ty
+    if ty == i32
+        wl.sext32 r0
+        wl.sext32 r1
+    end
     jeq r1, 0, wasm.trap_div0
-    set r2, -2147483648
-    jne r0, r2, .no_ovf
-    set r2, -1
-    jne r1, r2, .no_ovf
-    set r0, 0
-    jmp .done
+    if quotient
+        if ty == i32
+            set r2, -2147483648
+        else
+            set r2, 0x8000000000000000
+        end
+        jne r0, r2, .no_ovf
+        jeq r1, -1, wasm.trap_overflow
 .no_ovf:
-    cset.lt r3, r0, 0
-    jge r0, 0, .a_pos
-    set r5, 0
-    sub r5, r0
-    mov r0, r5
-.a_pos:
-    jge r1, 0, .b_pos
-    set r5, 0
-    sub r5, r1
-    mov r1, r5
-.b_pos:
-    rem r0, r1
-    jeq r3, 0, .done
-    set r5, 0
-    sub r5, r0
-    mov r0, r5
-.done:
-    wl.mask32
-    wl.put_top i32
+    end
+    mov r3, r0
+    sar r3, 63
+    mov r4, r1
+    sar r4, 63
+    wl.apply_sign r0, r3
+    wl.apply_sign r1, r4
+    if quotient
+        div r0, r1
+        xor r3, r4
+    else
+        rem r0, r1
+    end
+    wl.apply_sign r0, r3
+    if ty == i32
+        wl.mask32
+    end
+    wl.put_top ty
 end
+
+rule i32.div_s => wl.signed_div i32, 1
+rule i32.rem_s => wl.signed_div i32, 0
+rule i64.div_s => wl.signed_div i64, 1
+rule i64.rem_s => wl.signed_div i64, 0
+
+@says "Shift the selected sign bit to bit 63, replicate it, then zero the high half of an i32 slot"
+rule wl.extend_signed ty, bits
+    wl.pop_ty ty
+    ld r0, [s0 + -8]
+    shl r0, 64 - bits
+    sar r0, 64 - bits
+    if ty == i32
+        wl.mask32
+    end
+    wl.put_top ty
+end
+
+rule i32.extend8_s => wl.extend_signed i32, 8
+rule i32.extend16_s => wl.extend_signed i32, 16
+rule i64.extend8_s => wl.extend_signed i64, 8
+rule i64.extend16_s => wl.extend_signed i64, 16
+rule i64.extend32_s => wl.extend_signed i64, 32
 
 ; ---- i64 comparisons, arithmetic & conversions ----
 

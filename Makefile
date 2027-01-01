@@ -306,14 +306,29 @@ blockdump: build/blockdump-x64 build/blockdump-a64
 embed: build/embed-x64.bin build/embed-a64.bin
 	gcc -O2 -w -o build/embed-x64 spikes/embed.c && build/embed-x64 build/embed-x64.bin
 	aarch64-linux-gnu-gcc -O2 -w -static -o build/embed-a64 spikes/embed.c && $(QA) build/embed-a64 build/embed-a64.bin
-build/libfiatwasm.so: tools/fm/wasm.c tools/fm/wasm.h tools/fm/wasm_ops.h tools/fm/wasm_check.h
+LIBFIAT_ARCH ?= x64
+WASM_SRC = tools/fm/wasm.c tools/fm/wasm_jit.c
+WASM_RULES = lib/wasm-entry-x64.fi lib/std.fi lib/lira-x64.fi lib/x64.fi lib/gen/x64-ext.fi lib/wasm-on-lira.fi
+build/wasm_rules.h: $(WASM_RULES)
 	@mkdir -p build
-	$(CC) -std=c99 -O2 -Wall -Wextra -fPIC -shared -o $@ $<
+	@{ for f in $^; do \
+		printf '{ "%s", %s, (const unsigned char[]){\n' "$$f" "$$(wc -c < "$$f")"; \
+		od -An -tx1 -v "$$f" | awk '{for(i=1;i<=NF;i++) printf "0x%s,", $$i; print ""}'; \
+		echo '} },'; done; } > $@
+build/libfiatwasm.so: $(WASM_SRC) build/wasm_rules.h $(wildcard tools/fm/wasm*.h) src/libfiat.c include/fiat.h build/libfiat_blob_$(LIBFIAT_ARCH).h
+	$(CC) -std=c99 -O2 -Wall -Wextra -fPIC -shared -Ibuild -DFIAT_BLOB_HEADER=\"libfiat_blob_$(LIBFIAT_ARCH).h\" -o $@ $(WASM_SRC) src/libfiat.c
 .PHONY: wasm-binary-check
 wasm-binary-check: build/libfiatwasm.so
 	python3 tools/gen_wasm_decode.py --check
 	python3 tests/wasm_binary.py $(WASM_SUITE)
 	python3 spikes/wasm_leb_check.py
+.PHONY: wasm-integer-check
+wasm-integer-check: wasm-binary-check build/fiat0
+	$(CC) -std=c99 -Wall -Wextra -O2 tests/wasm_embed.c -Lbuild -lfiatwasm -Wl,-rpath,'$$ORIGIN' -o build/wasm_embed
+	build/wasm_embed
+	python3 spikes/wasm_bits_check.py
+	python3 spikes/wasm_signed_check.py
+	python3 tests/wasm_integer.py $(WASM_SUITE)
 wasm: build/fiat0
 	$(F) spikes/wasm.fi build/sum.wasm
 	node -e 'const m=require("fs").readFileSync("build/sum.wasm");WebAssembly.instantiate(m).then(x=>process.exit(x.instance.exports.sum(100)==5050?0:1))'
@@ -408,7 +423,6 @@ FM_SRC = tools/fm/fiatm.c tools/fm/means.c tools/fm/vm.c tools/fm/sim.c tools/fm
 build/fiatm: $(FM_SRC) $(MEANING_DEPS)
 	@mkdir -p build
 	$(CC) -std=c99 -O2 -Wall -Wextra -o $@ $(FM_SRC) -lm
-LIBFIAT_ARCH ?= x64
 build/libfiat.a: src/libfiat.c include/fiat.h build/libfiat_blob_$(LIBFIAT_ARCH).h
 	$(CC) -std=c99 -O2 -Wall -Wextra -Ibuild -DFIAT_BLOB_HEADER=\"libfiat_blob_$(LIBFIAT_ARCH).h\" -c src/libfiat.c -o build/libfiat-$(LIBFIAT_ARCH).o
 	ar rcs $@ build/libfiat-$(LIBFIAT_ARCH).o

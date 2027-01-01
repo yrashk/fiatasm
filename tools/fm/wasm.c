@@ -1,7 +1,7 @@
 /* WebAssembly Core 2.0, chapter 5. Parse each region within its declared
  * byte limit. Never expand local counts, allocate section sizes or recurse
  * on guest control flow. Opcode and operand forms come from Fiat rules. */
-#include "wasm.h"
+#include "wasm_lower.h"
 #include <setjmp.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,6 +24,7 @@ static const struct opcode {
 typedef struct Validator Validator;
 typedef struct {
     Validator *v;
+    Lower *lower;
     const uint8_t *bytes;
     size_t pos, end;
     uint32_t functions, bodies, segments, data_count;
@@ -40,6 +41,7 @@ static void fail(Reader *r, const char *reason) {
 }
 
 #include "wasm_check.h"
+#include "wasm_emit.h"
 
 static const uint8_t *take(Reader *r, size_t n) {
     if (n > r->end - r->pos) fail(r, "unexpected end of section or function");
@@ -173,6 +175,7 @@ static void expression(Reader *r) {
         const struct opcode *op = &ops[code];
         if (!op->name) fail(r, "illegal opcode");
         uint32_t a = 0, b = 0;
+        uint64_t bits = 0;
         unsigned lane = 0;
         Types vector = {0};
         Signature block = {0};
@@ -214,6 +217,8 @@ static void expression(Reader *r) {
         case W_PAIR: a = u32(r); b = u32(r); break;
         case W_LABELS: {
             uint32_t n = u32(r);
+            int emit = r->lower && r->lower->active && !r->lower->dead_depth;
+            if (emit) emit_line(r, "wl.switch\n");
             if (r->v) pop(r, I32);
             size_t arity = 0;
             for (uint32_t i = 0; ; ++i) {
@@ -227,6 +232,7 @@ static void expression(Reader *r) {
                     r->v->values.n = saved;
                 }
                 if (i == n) break;
+                if (emit) emit_line(r, "wl.case %u, %u\n", i, a);
             }
             break;
         }
@@ -246,13 +252,15 @@ static void expression(Reader *r) {
             if (op->imm == W_MEM_LANE) lane = byte(r);
             break;
         case W_LANE: lane = byte(r); break;
-        case W_I32: leb(r, 32, 1); break;
-        case W_I64: leb(r, 64, 1); break;
+        case W_I32: bits = leb(r, 32, 1); break;
+        case W_I64: bits = leb(r, 64, 1); break;
         case W_B4: take(r, 4); break;
         case W_B8: take(r, 8); break;
         case W_B16: vector = (Types){take(r, 16), 16}; break;
         }
         if (r->v) instruction(r, op, a, b, lane, vector, block);
+        if (r->lower && r->lower->active)
+            emit_instruction(r, op, (op->imm == W_INDEX || op->imm == W_LABELS) ? a : bits, block);
     }
 }
 
@@ -323,7 +331,14 @@ static void function_body(Reader *r) {
             APPEND(v->locals, g);
         }
     }
+    Lower *l = r->lower;
+    if (l && l->found && v->next_body - 1 == l->target) emit_entry(r, locals);
     expression(r);
+    if (l && l->active) {
+        emit_line(r, "wl.exit\n");
+        l->active = 0;
+        l->finished = 1;
+    }
     leave(r, outer);
 }
 
@@ -352,6 +367,8 @@ static void section(Reader *r, unsigned id) {
         return;
     }
     uint32_t n = u32(r);
+    if (r->lower && ((n && (id == 2 || id == 9 || id == 11)) || id == 8))
+        fail(r, "integer leaves require no imports, start or segments");
     switch (id) {
     case 3: r->functions = n; break;
     case 8:
@@ -398,6 +415,12 @@ static void section(Reader *r, unsigned id) {
             if (kind > 3) fail(r, "malformed export kind");
             uint32_t index = u32(r);
             if (r->v) check_export(r, field, kind, index);
+            Lower *l = r->lower;
+            if (l && !kind && field.n == l->field_size &&
+                (!field.n || !memcmp(field.p, l->field, field.n))) {
+                l->found = 1;
+                l->target = index;
+            }
             break;
         }
         case 9: element(r); break;
@@ -433,8 +456,8 @@ static void module(Reader *r) {
         fail(r, "data count and data section have inconsistent lengths");
 }
 
-static const char *read_module(const uint8_t *bytes, size_t size, size_t *offset, Validator *v) {
-    Reader reader = {.bytes = bytes, .end = size, .v = v};
+static const char *read_module(const uint8_t *bytes, size_t size, size_t *offset, Validator *v, Lower *lower) {
+    Reader reader = {.bytes = bytes, .end = size, .v = v, .lower = lower};
     if (!bytes) return "null input";
     module(&reader);
     free(reader.can_else);
@@ -443,12 +466,22 @@ static const char *read_module(const uint8_t *bytes, size_t size, size_t *offset
 }
 
 const char *fw_decode(const uint8_t *bytes, size_t size, size_t *offset) {
-    return read_module(bytes, size, offset, NULL);
+    return read_module(bytes, size, offset, NULL, NULL);
 }
 
 const char *fw_validate(const uint8_t *bytes, size_t size, size_t *offset) {
     Validator v = {0};
-    const char *result = read_module(bytes, size, offset, &v);
+    const char *result = read_module(bytes, size, offset, &v, NULL);
     release(&v);
+    return result;
+}
+
+const char *fw_lower(const uint8_t *bytes, size_t size, Lower *lower) {
+    const char *result = fw_validate(bytes, size, NULL);
+    if (result) return result;
+    Validator v = {0};
+    result = read_module(bytes, size, NULL, &v, lower);
+    release(&v);
+    if (!result && !lower->finished) return "unknown function export";
     return result;
 }
