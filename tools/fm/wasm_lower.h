@@ -79,6 +79,9 @@ typedef struct {
     size_t extra, body_peak;
     size_t *local_slots;
     int simd, register_leaf, has_loop;
+    /* Static use counts for entry i32 locals. A stack-rule access
+     * disqualifies the slot because that rule reads or writes the frame. */
+    unsigned char local_uses[32];
     unsigned cached;
     size_t constant_at;
     uint64_t constant_value;

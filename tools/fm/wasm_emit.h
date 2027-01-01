@@ -180,6 +180,10 @@ static void emit_instruction(Reader *r, const struct opcode *op, uint64_t value,
     }
     size_t height = r->v->values.n + r->v->vectors;
     if (l->register_leaf) {
+        if (!strncmp(name, "local.", 6)) {
+            size_t slot = l->local_slots[value];
+            if (slot < sizeof l->local_uses) l->local_uses[slot] = 255;
+        }
         if (!strcmp(name, "loop")) l->has_loop = 1;
         if (l->locals + height > 7 || !register_op(name, block, depth, value))
             l->register_leaf = 0;
@@ -187,7 +191,17 @@ static void emit_instruction(Reader *r, const struct opcode *op, uint64_t value,
     if (height > l->body_peak) l->body_peak = height;
     if (!l->nested) l->peak = l->body_peak;
     if (!l->register_leaf && !strcmp(l->arch, "x64")) {
-        if (cache_instruction(r, op, value, second)) return;
+        int handled = cache_instruction(r, op, value, second);
+        if (!l->nested && l->module && !strncmp(name, "local.", 6) &&
+            local_at(r, (uint32_t)value) == I32) {
+            size_t slot = l->local_slots[value];
+            if (slot < sizeof l->local_uses) {
+                unsigned char *uses = &l->local_uses[slot];
+                if (!handled) *uses = 255;
+                else if (*uses < 254) ++*uses;
+            }
+        }
+        if (handled) return;
         cache_flush(r);
     }
     if (op >= ops + 0x200) {

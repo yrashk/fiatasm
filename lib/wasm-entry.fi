@@ -11,6 +11,10 @@ include "wasm-tables.fi"
 include "wasm-float.fi"
 include "wasm-trunc.fi"
 
+; Target overlays may reserve an extra preserved register for the entry.
+rule wl.save_extra => fill 0
+rule wl.restore_extra => fill 0
+
 @says "the host zeroes locals after arguments and reserves the operand stack"
 rule wl.entry slots, ty, stateful
     wl.init
@@ -35,6 +39,7 @@ rule wl.entry slots, ty, stateful
         add s2, 40
     end
     mov s1, r0
+    wl.save_extra
     mov s0, s1
     if slots > 0
         add s0, slots * 8
@@ -97,6 +102,7 @@ wasm.propagate:
 .host:
         ld r2, [s2 + -32]
         st [r2 + 0], s4
+        wl.restore_extra
         pop s4
         pop s3
         pop s2

@@ -209,6 +209,23 @@ def cached_operands(lib):
         print('register cache: spills, local snapshots, table bounds and remainders passed')
 
 
+def pinned_local(lib):
+    with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+        path = Path(tmp) / 'pinned.wasm'
+        subprocess.run(['build/fiat0', 'tests/wasm_pin.fi', path], check=True)
+        module = Module(lib, stack, path.read_bytes())
+        module.link(['pinned', 'fallback'])
+        guest = module.instance()
+        for x in [0, 65519, 65520, 0xffffffff, 0xfffffff0, 5]:
+            index = (x + 16) & 0xffffffff
+            if index >= 65536:
+                module.check(guest, 'pinned', [x], None, 14)
+            else:
+                module.check(guest, 'pinned', [x], 2 * index)
+            module.check(guest, 'fallback', [x], 17)
+        print('pinned local: calls, wraparound, trap recovery and stack fallback passed')
+
+
 def calls(lib):
     with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
         path = Path(tmp) / 'calls.wasm'
@@ -401,6 +418,7 @@ if __name__ == '__main__':
     smoke(lib)
     registers(lib)
     cached_operands(lib)
+    pinned_local(lib)
     calls(lib)
     vectors(lib)
     if args.suite:

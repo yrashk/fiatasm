@@ -10,7 +10,8 @@ rule wc.spill src:reg, slot, ty
 end
 
 rule wc.const d:reg, v => set d, v
-rule wc.get d:reg, slot, ty
+rule wc.get d:reg, slot, ty => wc.frame_get d, slot, ty
+rule wc.frame_get d:reg, slot, ty
     if ty == i32
         ld4 d, [s1 + slot * 8]
     else
@@ -27,7 +28,7 @@ rule wc.br_if cond:reg, depth
 end
 
 @says "check the exclusive end in 64 bits before adding the memory base"
-rule wc.addr index:reg, offset, width
+rule wc.check index:reg, offset, width
     if fits(32, offset + width)
         lea r3, [index + offset + width]
     else
@@ -35,6 +36,9 @@ rule wc.addr index:reg, offset, width
         add r3, index
     end
     jb s4, r3, wasm.trap_oob
+end
+rule wc.addr index:reg, offset, width
+    wc.check index, offset, width
     add r3, s3
 end
 rule wc.load1 d:reg, o

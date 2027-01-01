@@ -1,0 +1,76 @@
+; Only stateful x64 entries with all accesses to the selected i32 local
+; handled by wc.get and wc.set. Nested functions use their own frames.
+; No Wasm rule uses the Lira device table. Host calls preserve r15.
+
+@says "save r15 and one padding word to maintain SysV stack alignment"
+rule wl.save_extra
+    assert w_stateful[0], "pinned local requires stateful entry"
+    push ctx
+    push ctx
+    ld4 ctx, [s1 + wc_slot * 8]
+end
+
+@says "both return and trap unwind through the host epilogue"
+rule wl.restore_extra
+    pop ctx
+    pop ctx
+end
+
+@says "block zero identifies the entry, even across back edges"
+rule wc.get d:reg, slot, ty
+    if (w_blk_id[0] == 0) & (slot == wc_slot)
+        mov d, ctx
+    else
+        wc.frame_get d, slot, ty
+    end
+end
+rule wc.set slot, src:reg
+    if (w_blk_id[0] == 0) & (slot == wc_slot)
+        mov ctx, src
+    else
+        st [s1 + slot * 8], src
+    end
+end
+
+@says "the branch sees a committed stack, so the updated local needs no temporary copy"
+rule
+    wc.get d:reg, slot, i32
+    wc.const t:reg, v
+    wc.i32.add d, t
+    wc.set slot, d
+    br depth
+=> if (w_blk_id[0] == 0) & (slot == wc_slot) & (d != t)
+    wc.imm32 0, ctx, v
+    br depth
+end
+
+@from "Intel SDM vol 2B, MOVZX r32,r/m8 (0F B6 /r), REX.XB for r15 and r13"
+@says "use the pinned unsigned index directly after checking the exclusive end"
+rule
+    wc.get d:reg, slot, i32
+    wc.load1 d, o
+=> if (w_blk_id[0] == 0) & (slot == wc_slot) & fits(32, o)
+    wc.check ctx, o, 1
+    emit 1, 0x43 | ((d >> 3) << 2), 0x0f, 0xb6
+    x.sib_mod d, s3, ctx, 1, o
+end
+
+@from "Intel SDM vol 2B, MOV r32,r/m32 (8B /r)"
+@says "combine the base and pinned index in the checked load"
+rule
+    wc.get d:reg, slot, i32
+    wc.load4 d, o
+=> if (w_blk_id[0] == 0) & (slot == wc_slot) & fits(32, o)
+    wc.check ctx, o, 4
+    x.sib_rm 0x40, 0x8b, d, s3, ctx, 1, o
+end
+
+@from "Intel SDM vol 2B, MOV r64,r/m64 (REX.W 8B /r)"
+@says "the address is still an i32 when the loaded value is an i64"
+rule
+    wc.get d:reg, slot, i32
+    wc.load8 d, o
+=> if (w_blk_id[0] == 0) & (slot == wc_slot) & fits(32, o)
+    wc.check ctx, o, 8
+    x.sib_rm 0x48, 0x8b, d, s3, ctx, 1, o
+end

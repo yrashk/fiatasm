@@ -1,0 +1,57 @@
+; Force a frequently accessed i32 local across a call, a branch and a trap.
+include "../lib/wasm-mod.fi"
+@says "the repeated additions keep the local live across basic blocks"
+rule advance n
+    if n > 0
+        block void
+            local.get 0
+            i32.const 1
+            i32.add
+            local.set 0
+            br 0
+        finish
+        advance n - 1
+    end
+end
+
+wasm.module
+    wasm.types
+        wasm.sig11 i32, i32
+    wasm.types_end
+    wasm.funcs
+        wasm.func 0
+        wasm.func 0
+        wasm.func 0
+    wasm.funcs_end
+    wasm.memories
+        wasm.memory_bounded 1, 1
+    wasm.memories_end
+    wasm.globals
+        wasm.global_i32 0, 17
+    wasm.globals_end
+    wasm.exports
+        wasm.export_func "pinned", 0
+        wasm.export_func "fallback", 2
+    wasm.exports_end
+    wasm.codes
+        wasm.body0
+            advance 16
+            local.get 0
+            w.call 1
+            local.get 0
+            i32.add
+        wasm.body_end
+        wasm.body0
+            local.get 0
+            i32.load8_u 0, 0
+            local.get 0
+            i32.add
+        wasm.body_end
+        wasm.body0
+            advance 16
+            global.get 0
+            local.set 0
+            local.get 0
+        wasm.body_end
+    wasm.codes_end
+wasm.endmodule
