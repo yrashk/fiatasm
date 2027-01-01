@@ -330,10 +330,12 @@ static void data(Reader *r) {
 }
 
 static void function_body(Reader *r) {
+    size_t offset = r->pos;
     size_t outer = enter(r);
     Validator *v = r->v;
     if (v) {
         if (v->next_body >= v->funcs.n) fail(r, "unexpected function body");
+        v->funcs.p[v->next_body].offset = offset;
         Signature sig = v->funcs.p[v->next_body++].sig;
         v->params = sig.in;
         v->locals.n = 0;
@@ -354,7 +356,13 @@ static void function_body(Reader *r) {
     if (l && l->found && v->next_body - 1 == l->target) emit_entry(r, locals);
     expression(r);
     if (l && l->active) {
-        emit_line(r, "wl.exit\n");
+        if (l->nested) {
+            size_t need = l->extra + l->body_peak;
+            if (need > 131072) fail(r, "callee exceeds stack limit");
+            emit_line(r, "wl.callee_end %u, %zu\n", l->target, need);
+        } else {
+            emit_line(r, "wl.exit\n");
+        }
         l->active = 0;
         l->finished = 1;
     }
@@ -364,7 +372,7 @@ static void function_body(Reader *r) {
 static void function(Reader *r, int imported) {
     uint32_t index = u32(r);
     if (r->v) {
-        Function fn = {type_at(r, index), 0};
+        Function fn = {.sig = type_at(r, index)};
         APPEND(r->v->funcs, fn);
         if (imported) r->v->next_body++;
     }
@@ -491,6 +499,19 @@ static void module(Reader *r) {
         fail(r, "function and code section have inconsistent lengths");
     if (r->has_count && r->data_count != r->segments)
         fail(r, "data count and data section have inconsistent lengths");
+    /* Emit reachable callees once in discovery order. Validation has already
+     * established each body boundary. Recursion never recurses in the reader. */
+    if (r->lower && r->v->callees.n) {
+        Validator *v = r->v;
+        r->lower->nested = 1;
+        for (size_t i = 0; i < v->callees.n; ++i) {
+            uint32_t target = v->callees.p[i];
+            r->pos = v->funcs.p[target].offset;
+            v->next_body = r->lower->target = target;
+            function_body(r);
+        }
+        r->pos = r->end;
+    }
 }
 
 static const char *read_module(const uint8_t *bytes, size_t size, size_t *offset, Validator *v, Lower *lower) {

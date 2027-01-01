@@ -12,7 +12,8 @@ from wasm_integer import image, library
 from wasm_suite import inventory
 
 STATE = ('memory_size', 'float_memory', 'address', 'store', 'align',
-         'memory_init', 'memory_fill', 'memory_copy')
+         'memory_init', 'memory_fill', 'memory_copy', 'memory_redundancy',
+         'memory_trap', 'endianness', 'stack', 'skip-stack-guard-page')
 
 
 def state_api():
@@ -130,6 +131,21 @@ def smoke(lib):
         print('state: instance isolation, data, globals, growth and trap recovery passed')
 
 
+def calls(lib):
+    with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+        path = Path(tmp) / 'calls.wasm'
+        subprocess.run(['build/fiat0', 'tests/wasm_calls.fi', path], check=True)
+        module = Module(lib, stack, path.read_bytes())
+        instance = module.instance()
+        module.link(['outer', 'recur'])
+        module.check(instance, 'outer', [3], 48)
+        module.check(instance, 'outer', [0], None, 12)
+        module.check(instance, 'recur', [20], 20)
+        module.check(instance, 'recur', [10000], None, 15)
+        module.check(instance, 'outer', [2], 51)
+        print('calls: nested traps, recursion, exhaustion and recovery passed')
+
+
 def script(lib, path):
     count = 0
     with ExitStack() as stack:
@@ -150,11 +166,13 @@ def script(lib, path):
                     module.link(names)
             elif kind in ('assert_invalid', 'assert_malformed'):
                 continue
-            elif kind in ('assert_return', 'assert_trap', 'action'):
+            elif kind in ('assert_return', 'assert_trap', 'assert_exhaustion', 'action'):
                 action = cmd['action']
                 args = [int(arg['value']) for arg in action['args']]
-                if kind == 'assert_trap':
-                    trap = {'out of bounds memory access': 14}[cmd['text']]
+                if kind in ('assert_trap', 'assert_exhaustion'):
+                    trap = {'unreachable': 11, 'integer divide by zero': 12,
+                            'integer overflow': 13, 'out of bounds memory access': 14,
+                            'call stack exhausted': 15}[cmd['text']]
                     expected = None
                 else:
                     trap = 0
@@ -173,6 +191,7 @@ if __name__ == '__main__':
     args = parser.parse_args()
     lib = state_api()
     smoke(lib)
+    calls(lib)
     if args.suite:
         inventory(args.suite)
         for name in STATE:

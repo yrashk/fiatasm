@@ -1,0 +1,44 @@
+; wasm_calls.fi – Stateful x64 call tests. Each export takes one i32.
+; A call must preserve operands below its arguments, return traps through
+; every caller and release the call budget on return to the host.
+include "../lib/wasm-mod.fi"
+wasm.module
+    wasm.types
+        wasm.sig11 i32, i32
+    wasm.types_end
+    wasm.funcs
+        wasm.func 0
+        wasm.func 0
+        wasm.func 0
+    wasm.funcs_end
+    wasm.exports
+        wasm.export_func "outer", 0
+        wasm.export_func "recur", 2
+    wasm.exports_end
+    wasm.codes
+        wasm.body0
+            i32.const 42
+            local.get 0
+            w.call 1
+            i32.add
+        wasm.body_end
+        wasm.body0
+            i32.const 18
+            local.get 0
+            i32.div_u
+        wasm.body_end
+        wasm.body0
+            local.get 0
+            w.if i32
+                local.get 0
+                i32.const 1
+                i32.sub
+                w.call 2
+                i32.const 1
+                i32.add
+            w.else
+                i32.const 0
+            finish
+        wasm.body_end
+    wasm.codes_end
+wasm.endmodule

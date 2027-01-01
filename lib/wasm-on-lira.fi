@@ -163,8 +163,14 @@ end
 @says "zero count consecutive 8-byte local slots starting at slot base_idx"
 rule wl.zero_locals base_idx, count
     if count > 0
-        st [s1 + base_idx * 8], r0
-        wl.zero_locals base_idx + 1, count - 1
+        mov r1, s1
+        add r1, base_idx * 8
+        set r2, count
+.again:
+        st [r1 + 0], r0
+        add r1, 8
+        sub r2, 1
+        jne r2, 0, .again
     end
 end
 
@@ -183,6 +189,7 @@ rule wl.fn_end
     else
         mov s0, s1
     end
+    set r6, 0
     pop s1
     return
     ghost w_blk_depth[0] = 0

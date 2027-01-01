@@ -24,7 +24,8 @@ typedef struct {
     const uint8_t *field;
     size_t field_size;
     uint32_t target;
-    int found, active, finished;
+    int found, active, finished, nested;
+    size_t extra, body_peak;
     char *text;
     size_t len, cap;
     const uint8_t *params;

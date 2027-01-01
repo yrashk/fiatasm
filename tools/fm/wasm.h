@@ -58,7 +58,8 @@ const char *fw_export_aot(const fw_module *, const uint8_t *field, size_t field_
                           fw_program **out);
 int fw_linked(fw_instance *, const fw_program *, fw_entry,
               const uint64_t *, size_t, uint64_t *);
-/* Same statuses as fw_call, plus 14 for out-of-bounds memory access.
+/* Same statuses as fw_call, plus 14 for out-of-bounds memory access
+ * and 15 for call stack exhaustion.
  * Trap effects on instance state are retained. Void results leave the
  * result pointer untouched. */
 int fw_invoke(fw_instance *, const fw_program *, const uint64_t *, size_t, uint64_t *);

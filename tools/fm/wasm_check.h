@@ -3,7 +3,7 @@
  * All allocations belong to the validator, including on parse failure. */
 typedef struct { const uint8_t *p; size_t n; } Types;
 typedef struct { Types in, out; } Signature;
-typedef struct { Signature sig; int declared; } Function;
+typedef struct { Signature sig; int declared, queued; size_t offset; } Function;
 typedef struct { uint64_t end; uint8_t type; } LocalGroup;
 typedef struct { uint8_t type, mut; } Global;
 typedef struct {
@@ -19,6 +19,7 @@ enum { ANY = 0, I32 = 0x7f, I64 = 0x7e, F32 = 0x7d, F64 = 0x7c,
 struct Validator {
     VECTOR(Signature) types;
     VECTOR(Function) funcs;
+    VECTOR(uint32_t) callees;
     VECTOR(uint8_t) tables, elements, values;
     VECTOR(Global) globals;
     VECTOR(LocalGroup) locals;
@@ -32,6 +33,7 @@ struct Validator {
 static void release(Validator *v) {
     free(v->types.p);
     free(v->funcs.p);
+    free(v->callees.p);
     free(v->tables.p);
     free(v->elements.p);
     free(v->globals.p);

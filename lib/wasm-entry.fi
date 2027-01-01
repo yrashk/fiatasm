@@ -1,6 +1,6 @@
 ; wasm-entry.fi – SysV AMD64, AAPCS64 and RV64 adapter for checked integer leaves.
 ; Input r0 points to zeroed 8-byte slots with arguments at the start.
-; Stateful calls pass r1 = [memory base, size, maximum, globals...], all
+; Stateful calls pass r1 = [memory base, size, maximum, stack end, depth, globals...], all
 ; 8-byte words. s2 points to globals, s3 to memory, s4 holds the byte size.
 ; s1 holds locals, s0 the next free operand. The host sizes both areas
 ; from validation. Preserve all nonvolatile registers. Return status
@@ -27,7 +27,7 @@ rule wl.entry slots, ty, stateful
         mov s2, r1
         ld s3, [s2 + 0]
         ld s4, [s2 + 8]
-        add s2, 24
+        add s2, 40
     end
     mov s1, r0
     mov s0, s1
@@ -59,10 +59,19 @@ wasm.trap_overflow:
         jmp .done
 wasm.trap_oob:
         set r6, 14
+        jmp .done
+wasm.trap_stack:
+        set r6, 15
     end
 .done:
     if w_stateful[0]
-        st [s2 + -16], s4
+wasm.propagate:
+        ld r0, [s2 + -8]
+        jeq r0, 0, .host
+        pop s1
+        return
+.host:
+        st [s2 + -32], s4
         pop s4
         pop s3
         pop s2
@@ -80,7 +89,7 @@ rule memory.grow
     wl.mask32
     shl r0, 16
     add r0, s4
-    ld r1, [s2 + -8]
+    ld r1, [s2 + -24]
     jb r1, r0, .failed
     mov r1, s4
     shr r1, 16
@@ -121,4 +130,35 @@ rule memory.init slot
     sub r2, 1
     jne r2, 0, .copy
 .done:
+end
+
+; Direct calls reuse argument slots as the callee's first locals.
+; s0 carries the stack top, s1 is saved by wl.fn_begin. s2..s4 remain
+; live across calls, including memory growth. r6 carries trap status.
+@says "Check both the native call depth and the validated operand high-water mark before entering a callee"
+rule wl.invoke n, nargs, ty
+    assert w_sp[0] >= nargs, "call argument stack underflow"
+    ghost w_sp[0] = w_sp[0] - nargs
+    ld r0, [s2 + -8]
+    jae r0, 512, wasm.trap_stack
+    mov r1, s0
+    add r1, last(w_need[n]) * 8
+    ld r2, [s2 + -16]
+    jb r2, r1, wasm.trap_stack
+    add r0, 1
+    st [s2 + -8], r0
+    call last(w_fn_addr[n])
+    ld r0, [s2 + -8]
+    sub r0, 1
+    st [s2 + -8], r0
+    jne r6, 0, wasm.propagate
+    if ty != void
+        wl.push_ty ty
+    end
+end
+
+@says "Bound each call by its non-parameter locals plus its maximum operand depth"
+rule wl.callee_end n, need
+    ghost w_need[n] = need
+    wl.fn_end
 end

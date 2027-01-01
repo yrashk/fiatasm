@@ -52,6 +52,7 @@ static const char *publish(const Lower *l, fiat_bytes image, int execute, fw_pro
     if (l->nargs) memcpy(p->params, l->params, l->nargs);
     p->slots = l->locals + l->peak;
     if (!p->slots) p->slots = 1;
+    if (l->nested) p->slots += 131072;
     p->size = (size_t)image.size;
     p->code = mmap(NULL, p->size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (p->code == MAP_FAILED) {
@@ -142,17 +143,17 @@ const char *fw_instance_new(const fw_module *m, fw_instance **out) {
         if (!seg->passive && (uint64_t)seg->offset + seg->size > m->minimum)
             return "out of bounds memory access";
     }
-    size_t limit = (SIZE_MAX - sizeof(fw_instance)) / 8 - 3;
+    size_t limit = (SIZE_MAX - sizeof(fw_instance)) / 8 - 5;
     if (m->nglobals > limit || m->nsegments > (limit - m->nglobals) / 2)
         return "instance too large";
-    size_t words = 3 + m->nglobals + 2 * m->nsegments;
+    size_t words = 5 + m->nglobals + 2 * m->nsegments;
     fw_instance *instance = calloc(1, sizeof *instance + words * 8);
     if (!instance) return "out of memory";
     instance->module = m;
-    if (m->nglobals) memcpy(instance->state + 3, m->globals, m->nglobals * 8);
+    if (m->nglobals) memcpy(instance->state + 5, m->globals, m->nglobals * 8);
     /* Active segments are dropped at instantiation. Passive bytes belong
      * to the module, but each instance can drop its own view. */
-    uint64_t *data = instance->state + 3 + m->nglobals;
+    uint64_t *data = instance->state + 5 + m->nglobals;
     for (size_t i = 0; i < m->nsegments; ++i) {
         const struct segment *seg = &m->segments[i];
         if (seg->passive) {
@@ -192,9 +193,12 @@ static int invoke(fw_instance *instance, const fw_program *p, fw_entry linked,
         slots[i] = (p->params[i] == 0x7f || p->params[i] == 0x7d) ? (uint32_t)args[i] : args[i];
     int status;
     if (instance) {
+        instance->state[3] = (uintptr_t)(slots + p->slots);
+        instance->state[4] = 0;
         fw_entry entry = linked;
         if (!entry) memcpy(&entry, &p->code, sizeof entry);
         status = entry(slots, instance->state);
+        instance->state[3] = 0;
     } else {
         int (*entry)(uint64_t *);
         memcpy(&entry, &p->code, sizeof entry);

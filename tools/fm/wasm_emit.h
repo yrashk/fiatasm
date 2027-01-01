@@ -34,21 +34,26 @@ static void emit_entry(Reader *r, uint32_t extra) {
     Types result = frame(r, 0)->sig.out;
     if (result.n > 1) fail(r, "unsupported multiple results");
     const char *ty = result.n ? slot_type(r, result.p[0]) : "void";
-    l->result = result.n ? result.p[0] : 0;
-    l->nargs = v->params.n;
-    l->params = v->params.p;
-    /* Keep all byte offsets in the signed 32-bit displacement range.
-     * Bound expansion of compressed local groups in the assembly input. */
-    if (l->nargs > 65536 || extra > 65536 - l->nargs)
-        fail(r, "integer leaf exceeds 65536 local slots");
-    l->locals = l->nargs + extra;
-    emit_line(r, "include \"lib/lira-%s.fi\"\ninclude \"lib/wasm-entry.fi\"\n", l->arch);
-    emit_line(r, "wl.entry %zu, %s, %d\n", l->locals, ty, l->module != NULL);
-    if (l->module) {
-        for (size_t i = 0; i < v->globals.n; ++i)
-            emit_line(r, "wl.global %zu, %s\n", i, slot_type(r, v->globals.p[i].type));
+    if (v->params.n > 65536 || extra > 65536 - v->params.n)
+        fail(r, "function exceeds 65536 local slots");
+    size_t locals = v->params.n + extra;
+    l->dead_depth = l->body_peak = 0;
+    l->extra = extra;
+    if (l->nested) {
+        emit_line(r, "wl.fn_begin %u, %zu, %u, %s\n", l->target, v->params.n, extra, ty);
+    } else {
+        l->result = result.n ? result.p[0] : 0;
+        l->nargs = v->params.n;
+        l->params = v->params.p;
+        l->locals = locals;
+        emit_line(r, "include \"lib/lira-%s.fi\"\ninclude \"lib/wasm-entry.fi\"\n", l->arch);
+        emit_line(r, "wl.entry %zu, %s, %d\n", locals, ty, l->module != NULL);
+        if (l->module) {
+            for (size_t i = 0; i < v->globals.n; ++i)
+                emit_line(r, "wl.global %zu, %s\n", i, slot_type(r, v->globals.p[i].type));
+        }
     }
-    for (size_t i = 0; i < l->locals; ++i)
+    for (size_t i = 0; i < locals; ++i)
         emit_line(r, "wl.local %zu, %s\n", i, slot_type(r, local_at(r, (uint32_t)i)));
     l->active = 1;
 }
@@ -68,7 +73,8 @@ static void emit_instruction(Reader *r, const struct opcode *op, uint64_t value,
         else
             return;
     }
-    if (r->v->values.n > l->peak) l->peak = r->v->values.n;
+    if (r->v->values.n > l->body_peak) l->body_peak = r->v->values.n;
+    if (!l->nested) l->peak = l->body_peak;
     if (op->imm == W_BLOCK) {
         if (block.in.n || block.out.n > 1) fail(r, "unsupported block signature");
         const char *ty = block.out.n ? slot_type(r, block.out.p[0]) : "void";
@@ -97,6 +103,16 @@ static void emit_instruction(Reader *r, const struct opcode *op, uint64_t value,
         uint64_t slot = l->module->nglobals + 2 * value;
         if (slot >= INT32_MAX / 8) fail(r, "too many data segments");
         emit_line(r, "%s %" PRIu64 "\n", name, slot);
+    } else if (l->module && !strcmp(name, "w.call")) {
+        uint32_t index = (uint32_t)value;
+        Function *fn = function_at(r, index);
+        if (fn->sig.out.n > 1) fail(r, "unsupported multiple results");
+        const char *ty = fn->sig.out.n ? slot_type(r, fn->sig.out.p[0]) : "void";
+        if (!fn->queued) {
+            APPEND(r->v->callees, index);
+            fn->queued = 1;
+        }
+        emit_line(r, "wl.invoke %u, %zu, %s\n", index, fn->sig.in.n, ty);
     } else if (!strncmp(name, "local.", 6) || (l->module && !strncmp(name, "global.", 7)))
         emit_line(r, "%s %" PRIu64 "\n", name, value);
     else if (op->imm == W_NONE &&
