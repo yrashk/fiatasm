@@ -87,6 +87,9 @@ typedef struct {
     uint64_t constant_value;
     struct cached_word {
         unsigned reg, local;
+        /* Nonzero only for a successful unsigned byte load and its
+         * constant left shifts whose maximum still fits in one page. */
+        uint16_t byte_max;
         uint8_t type;
     } cache[6];
     char *text;

@@ -71,6 +71,7 @@ rule wc.store4 a:reg, v:reg, o
     wc.addr a, o, 4
     st4 [r3 + -4], v
 end
+rule wc.byte_store8 a:reg, v:reg, o, bound => wc.store8 a, v, o
 rule wc.store8 a:reg, v:reg, o
     wc.addr a, o, 8
     st [r3 + -8], v

@@ -10,6 +10,7 @@ static void cache_reset(Lower *l) {
     for (unsigned i = 0; i < 6; ++i) {
         l->cache[i].reg = pool[i];
         l->cache[i].local = 0;
+        l->cache[i].byte_max = 0;
     }
 }
 
@@ -48,6 +49,7 @@ static int cache_instruction(Reader *r, const struct opcode *op, uint64_t value,
                 return 1;
             }
             emit_line(r, "wc.get r%u, %u, %s\n", words[n].reg, slot, type == I32 ? "i32" : "i64");
+            words[n].byte_max = 0;
             words[n].type = type;
             words[n].local = slot + 1;
             ++l->cached;
@@ -65,6 +67,7 @@ static int cache_instruction(Reader *r, const struct opcode *op, uint64_t value,
     }
     if (op->imm == W_I32 || op->imm == W_I64) {
         if (n == 6) { cache_flush(r); n = 0; }
+        words[n].byte_max = 0;
         words[n].type = op->imm == W_I32 ? I32 : I64;
         words[n].local = 0;
         if (op->imm == W_I32) value = (uint32_t)value;
@@ -87,12 +90,18 @@ static int cache_instruction(Reader *r, const struct opcode *op, uint64_t value,
         int store = !strncmp(suffix, "store", 5);
         if (strstr(suffix, "_s") || (store && n < 2)) return 0;
         if (store) {
-            emit_line(r, "wc.store%u r%u, r%u, %u\n", 1u << op->alignment,
-                      words[n-2].reg, words[n-1].reg, offset);
+            const struct cached_word *addr = &words[n-2];
+            if (op->alignment == 3 && addr->byte_max)
+                emit_line(r, "wc.byte_store8 r%u, r%u, %u, %u\n", addr->reg,
+                          words[n-1].reg, offset, (unsigned)addr->byte_max);
+            else
+                emit_line(r, "wc.store%u r%u, r%u, %u\n", 1u << op->alignment,
+                          addr->reg, words[n-1].reg, offset);
             l->cached -= 2;
         } else {
             emit_line(r, "wc.load%u r%u, %u\n", 1u << op->alignment, words[n-1].reg, offset);
             words[n-1].local = 0;
+            words[n-1].byte_max = !strcmp(name, "i32.load8_u") ? 255 : 0;
             words[n-1].type = name[1] == '3' ? I32 : I64;
         }
         return 1;
@@ -101,6 +110,7 @@ static int cache_instruction(Reader *r, const struct opcode *op, uint64_t value,
     if (!strcmp(name, "i64.extend_i32_u") || !strcmp(name, "i32.wrap_i64") ||
         !strcmp(name, "i32.extend8_s") || !strcmp(suffix, "eqz")) {
         emit_line(r, "wc.%s r%u\n", name, words[n-1].reg);
+        words[n-1].byte_max = 0;
         words[n-1].type = *op->out == 'i' ? I32 : I64;
         words[n-1].local = 0;
         return 1;
@@ -122,6 +132,10 @@ static int cache_instruction(Reader *r, const struct opcode *op, uint64_t value,
         } else {
             emit_line(r, "wc.%s r%u, r%u\n", name, words[n-2].reg, words[n-1].reg);
         }
+        uint64_t bound = 0;
+        if (constant_at && !strcmp(name, "i32.shl"))
+            bound = (uint64_t)words[n-2].byte_max << (l->constant_value & 31);
+        words[n-2].byte_max = bound <= UINT16_MAX ? (uint16_t)bound : 0;
         words[n-2].type = *op->out == 'i' ? I32 : I64;
         words[n-2].local = 0;
         --l->cached;

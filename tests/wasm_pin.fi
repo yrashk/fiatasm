@@ -35,6 +35,10 @@ wasm.module
         wasm.func 0
         wasm.func 0
         wasm.func 0
+        wasm.func 0
+        wasm.func 0
+        wasm.func 0
+        wasm.func 0
     wasm.funcs_end
     wasm.memories
         wasm.memory_bounded 1, 1
@@ -48,6 +52,10 @@ wasm.module
         wasm.export_func "edge", 3
         wasm.export_func "past", 4
         wasm.export_func "pinned_edge", 5
+        wasm.export_func "store_edge", 6
+        wasm.export_func "store_past", 7
+        wasm.export_func "store_add", 8
+        wasm.export_func "store_shift", 9
     wasm.exports_end
     wasm.codes
         wasm.body0
@@ -78,6 +86,45 @@ wasm.module
         wasm.body0
             advance 16
             byte_table 63488
+        wasm.body_end
+        wasm.body0
+            local.get 0
+            i32.load8_u 0, 0
+            i32.const 35
+            i32.shl
+            i64.const 40
+            i64.const 3
+            i64.add
+            i64.store 3, 63488
+            i32.const 65528
+            i32.load 2, 0
+        wasm.body_end
+        wasm.body0
+            local.get 0
+            i32.load8_u 0, 0
+            i32.const 3
+            i32.shl
+            i64.const 7
+            i64.store 3, 63489
+            i32.const 0
+        wasm.body_end
+        wasm.body0
+            local.get 0
+            i32.load8_u 0, 0
+            i32.const 65536
+            i32.add
+            i64.const 7
+            i64.store 3, 0
+            i32.const 0
+        wasm.body_end
+        wasm.body0
+            local.get 0
+            i32.load8_u 0, 0
+            i32.const 9
+            i32.shl
+            i64.const 7
+            i64.store 3, 0
+            i32.const 0
         wasm.body_end
     wasm.codes_end
     wasm.datas

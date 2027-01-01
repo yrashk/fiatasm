@@ -255,3 +255,15 @@ rule
     wc.load1 d, source
     x.sib_rm 0x48, 0x8b, d, s3, d, 1 << (shift & 31), offset
 end
+
+; The address can stay live under the expression computing the value.
+; Only the address operand carries the bound from the earlier byte load.
+@from "Intel SDM vol 2B, MOV r/m64,r64 (REX.W 89 /r)"
+@says "a byte-derived offset can address the first page until the end of this basic block"
+rule wc.byte_store8 a:reg, v:reg, o, bound
+    if (bound > 0) & (bound + o + 8 <= 65536)
+        x.sib_rm 0x48, 0x89, v, s3, a, 1, o
+    else
+        wc.store8 a, v, o
+    end
+end

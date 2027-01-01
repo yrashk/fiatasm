@@ -214,7 +214,8 @@ def pinned_local(lib):
         path = Path(tmp) / 'pinned.wasm'
         subprocess.run(['build/fiat0', 'tests/wasm_pin.fi', path], check=True)
         module = Module(lib, stack, path.read_bytes())
-        module.link(['pinned', 'fallback', 'edge', 'past', 'pinned_edge'])
+        module.link(['pinned', 'fallback', 'edge', 'past', 'pinned_edge',
+                     'store_edge', 'store_past', 'store_add', 'store_shift'])
         guest = module.instance()
         for x in [0, 65519, 65520, 0xffffffff, 0xfffffff0, 5]:
             index = (x + 16) & 0xffffffff
@@ -228,6 +229,11 @@ def pinned_local(lib):
         module.check(guest, 'edge', [65536], None, 14)
         module.check(guest, 'pinned_edge', [0xfffffff1], 42)
         module.check(guest, 'pinned_edge', [65520], None, 14)
+        module.check(guest, 'store_edge', [1], 43)
+        module.check(guest, 'store_edge', [65536], None, 14)
+        for name in ('store_past', 'store_add', 'store_shift'):
+            module.check(guest, name, [1], None, 14)
+            module.check(guest, 'edge', [1], 43)
         if platform.machine() == 'x86_64':
             # The two pushes save r15 with padding. Each remaining exclusive
             # end check compares r14 (memory length) against rcx (end).
@@ -235,7 +241,9 @@ def pinned_local(lib):
                 return image(lib, module.programs[name])[0]
             assert bytes.fromhex('41574157') in code('pinned')
             assert bytes.fromhex('41574157') not in code('fallback')
-            for name, checks in [('edge', 1), ('pinned_edge', 1), ('past', 2)]:
+            for name, checks in [('edge', 1), ('pinned_edge', 1), ('past', 2),
+                                 ('store_edge', 2), ('store_past', 2),
+                                 ('store_add', 2), ('store_shift', 2)]:
                 assert code(name).count(bytes.fromhex('4939ce')) == checks, name
         print('pinned local: calls, wraparound, trap recovery and stack fallback passed')
 
