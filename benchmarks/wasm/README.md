@@ -34,6 +34,27 @@ function symbols occupy 35 and 85 bytes respectively, with 177 bytes of
 trampolines in each artifact. Serialized module size also includes
 metadata and padding. These sizes measure different packaging choices.
 
+## Native JIT revision
+
+[Revision e2fc840](x64-runtime-e2fc840.json) used the same workloads,
+configuration and sample count on logical CPU 2. The full repository
+and Wasm checks were sharing the machine. These medians include both
+wall time and thread CPU time for the warm loop. Compare engines
+within this run. CPU contention differed between runs.
+
+| Workload | Runtime | Compile ms | Instance µs | First call ms | Cold total ms | Warm wall ns/iteration | Warm CPU ns/iteration | Wall M iterations/s |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Sum | Fiat | 394.81 | 37.0 | 25.95 | 418.59 | 24.99 | 12.52 | 40.0 |
+| Sum | Wasmtime | 7.25 | 213.9 | 0.88 | 10.95 | 2.47 | 1.45 | 404.5 |
+| Memory | Fiat | 219.06 | 55.1 | 49.65 | 254.61 | 53.28 | 32.12 | 18.8 |
+| Memory | Wasmtime | 3.95 | 397.7 | 8.65 | 14.89 | 7.82 | 6.08 | 128.0 |
+
+Fiat emitted 416 and 856 bytes. Wasmtime's function and trampoline sizes
+were unchanged. Compilation dominated Fiat's cold time. Median thread
+CPU times for compilation were 158.65 and 161.27 ms for Fiat versus 3.26
+and 3.53 ms for Wasmtime. Fiat still spent more CPU time per iteration
+after amortizing compilation across calls.
+
 ## Direct x64 experiment
 
 [Raw samples and synthesized expressions](x64-direct.txt) from `5691f38`
