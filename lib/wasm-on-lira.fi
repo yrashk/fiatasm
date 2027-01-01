@@ -652,6 +652,106 @@ rule i32.xor
     wl.put_top i32
 end
 
+@says "Count set bits in r0 in parallel by pairs, nibbles and bytes. The high byte of the product sums all eight byte counts."
+rule wl.popcount64
+    mov r1, r0
+    shr r1, 1
+    set r2, 0x5555555555555555
+    and r1, r2
+    sub r0, r1
+    mov r1, r0
+    shr r1, 2
+    set r2, 0x3333333333333333
+    and r0, r2
+    and r1, r2
+    add r0, r1
+    mov r1, r0
+    shr r1, 4
+    add r0, r1
+    set r2, 0x0F0F0F0F0F0F0F0F
+    and r0, r2
+    set r2, 0x0101010101010101
+    mul r0, r2
+    shr r0, 56
+end
+
+@says "Propagate each one bit to all lower positions by doubling its span"
+rule wl.spread span, width
+    mov r1, r0
+    shr r1, span
+    or r0, r1
+    if span * 2 < width
+        wl.spread span * 2, width
+    end
+end
+
+@says "Count the complement of the propagated bits for clz, or the low ones of (x - 1) & ~x for ctz. Both give the full width on zero."
+rule wl.count ty, width, leading, trailing
+    wl.pop_ty ty
+    ld r0, [s0 + -8]
+    if width == 32
+        wl.mask32
+    end
+    if leading
+        wl.spread 1, width
+    end
+    if trailing
+        mov r1, r0
+        sub r1, 1
+        xor r0, -1
+        and r0, r1
+        if width == 32
+            wl.mask32
+        end
+    end
+    wl.popcount64
+    if leading
+        set r1, width
+        sub r1, r0
+        mov r0, r1
+    end
+    wl.put_top ty
+end
+
+rule i32.clz => wl.count i32, 32, 1, 0
+rule i32.ctz => wl.count i32, 32, 0, 1
+rule i32.popcnt => wl.count i32, 32, 0, 0
+rule i64.clz => wl.count i64, 64, 1, 0
+rule i64.ctz => wl.count i64, 64, 0, 1
+rule i64.popcnt => wl.count i64, 64, 0, 0
+
+@says "OR opposite shifts by n and -n modulo the operand width. Multiples of the width shift both copies by zero."
+rule wl.rotate ty, width, leftward
+    wl.pop2 ty
+    if width == 32
+        wl.mask32
+        and r1, 31
+    end
+    mov r2, r0
+    set r3, 0
+    sub r3, r1
+    if width == 32
+        and r3, 31
+    end
+    if leftward
+        shlv r0, r1
+        shrv r2, r3
+    else
+        shrv r0, r1
+        shlv r2, r3
+    end
+    or r0, r2
+    if width == 32
+        wl.mask32
+    end
+    wl.put_top ty
+end
+
+rule i32.rotl => wl.rotate i32, 32, 1
+rule i32.rotr => wl.rotate i32, 32, 0
+rule i64.rotl => wl.rotate i64, 64, 1
+rule i64.rotr => wl.rotate i64, 64, 0
+
 rule i32.shl
     wl.pop2 i32
     and r1, 31

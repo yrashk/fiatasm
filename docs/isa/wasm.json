@@ -37,6 +37,9 @@
     ],
     "br_table.hdr": [
       "br_table"
+    ],
+    "select.typed": [
+      "select"
     ]
   },
   "spec_source": {

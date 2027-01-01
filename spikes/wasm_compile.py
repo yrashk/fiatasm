@@ -23,28 +23,32 @@ FIAT0 = os.path.join(ROOT, 'build', 'fiat0')
 VALTYPE_NAMES = {0x7F: 'i32', 0x7E: 'i64', 0x7D: 'f32', 0x7C: 'f64', 0x40: 'void'}
 
 
-def read_uleb(buf, pos):
-    val, shift = 0, 0
-    while True:
+def _read_leb(buf, pos, bits, signed):
+    """Core 2.0 §5.2.2 allows padding within the width limit."""
+    val = 0
+    for shift in range(0, bits, 7):
+        if pos >= len(buf):
+            raise ValueError('unexpected end of integer')
         b = buf[pos]
         pos += 1
         val |= (b & 0x7F) << shift
-        if (b & 0x80) == 0:
+        if not b & 0x80:
+            # Sign-extend from the encoded width, even for 5/10-byte values.
+            if signed and b & 0x40:
+                val -= 1 << (shift + 7)
+            limit = 1 << (bits - 1 if signed else bits)
+            if not (-limit if signed else 0) <= val < limit:
+                raise ValueError('integer too large')
             return val, pos
-        shift += 7
+    raise ValueError('integer representation too long')
+
+
+def read_uleb(buf, pos):
+    return _read_leb(buf, pos, 32, False)
 
 
 def read_sleb(buf, pos, bits=32):
-    val, shift = 0, 0
-    while True:
-        b = buf[pos]
-        pos += 1
-        val |= (b & 0x7F) << shift
-        shift += 7
-        if (b & 0x80) == 0:
-            if shift < bits and (b & 0x40):
-                val |= -(1 << shift)
-            return val, pos
+    return _read_leb(buf, pos, bits, True)
 
 
 def load_wasm_opcode_table():

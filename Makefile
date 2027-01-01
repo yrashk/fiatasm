@@ -306,6 +306,14 @@ blockdump: build/blockdump-x64 build/blockdump-a64
 embed: build/embed-x64.bin build/embed-a64.bin
 	gcc -O2 -w -o build/embed-x64 spikes/embed.c && build/embed-x64 build/embed-x64.bin
 	aarch64-linux-gnu-gcc -O2 -w -static -o build/embed-a64 spikes/embed.c && $(QA) build/embed-a64 build/embed-a64.bin
+build/libfiatwasm.so: tools/fm/wasm.c tools/fm/wasm.h tools/fm/wasm_ops.h
+	@mkdir -p build
+	$(CC) -std=c99 -O2 -Wall -Wextra -fPIC -shared -o $@ $<
+.PHONY: wasm-binary-check
+wasm-binary-check: build/libfiatwasm.so
+	python3 tools/gen_wasm_decode.py --check
+	python3 tests/wasm_binary.py $(WASM_SUITE)
+	python3 spikes/wasm_leb_check.py
 wasm: build/fiat0
 	$(F) spikes/wasm.fi build/sum.wasm
 	node -e 'const m=require("fs").readFileSync("build/sum.wasm");WebAssembly.instantiate(m).then(x=>process.exit(x.instance.exports.sum(100)==5050?0:1))'

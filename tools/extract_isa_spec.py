@@ -528,6 +528,9 @@ def extract_wasm():
     found = set()
     for m in re.finditer(r'\|\s*"([a-z][a-z0-9_.]*)"\s*->', txt):
         tok = m.group(1)
+        # Script-only reference literals are not instruction mnemonics.
+        if tok in {'ref.array', 'ref.exn', 'ref.extern', 'ref.host', 'ref.struct'}:
+            continue
         if tok in core_ctrl or ('.' in tok and tok.split('.', 1)[0] in (
             'local', 'global', 'table', 'elem', 'memory', 'data', 'ref',
             'i32', 'i64', 'f32', 'f64', 'v128',
@@ -586,7 +589,7 @@ def extract_wasm():
         'library': 'lib/wasm.fi',
         'lira_library': 'lib/lira-wasm.fi',
         'internal_prefixes': [],
-        'internal_rules': ['w.mem'],
+        'internal_rules': ['w.mem', 'w.memarg'],
         'pseudo_rules': ['wasm', 'section', 'name', 'uleb', 'sleb', 'sleb64'],
         'mnemonic_aliases': {
             'w.if': ['if'],
@@ -595,6 +598,7 @@ def extract_wasm():
             'w.return': ['return'],
             'w.call': ['call'],
             'br_table.hdr': ['br_table'],
+            'select.typed': ['select'],
         },
         'spec_source': {
             'extractor': 'tools/extract_isa_spec.py wasm',

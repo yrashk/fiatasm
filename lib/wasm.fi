@@ -156,6 +156,18 @@ end
 
 ; ---- Parametric & variable instructions ----
 
+@from "WebAssembly Core Spec 2.0, §5.4.3 Parametric Instructions (typed select)"
+@says "select one value of the declared type. Core 2.0 requires exactly one result type"
+@property typed_select bytes
+@operand ty in 127, 126, 125, 124, 123, 112, 111
+@when select.typed ty
+@ensure size == 3
+@ensure byte(0) == 28
+@ensure byte(1) == 1
+@ensure byte(2) == ty
+rule select.typed t => emit 1, 0x1C, 0x01, t
+
+
 
 ; ---- Memory instructions ----
 
