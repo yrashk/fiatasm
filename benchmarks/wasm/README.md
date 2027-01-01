@@ -50,6 +50,30 @@ search, 6,144 to 1,770 for sort, 3,149 to 1,215 for djb2, 4,804 to
 1,504 for Adler-32 and 3,052 to 1,101 for the interpreter. The benchmark
 JSON reports sizes for the batch entries including callees.
 
+### Assembling the x64 compiler with fiat.wasm
+
+The [sequential comparison](selfhost-paired.json) ran the same
+`build/fiat.wasm` under each JIT on logical CPU 3. Each run read
+`src/fiat-x64.fi` through the same Python device implementation. All
+nine outputs matched the native assembler's 32,472 bytes. The order
+rotated over three rounds. The execution timer includes guest startup,
+device callbacks and source reads. It excludes compilation, instantiation,
+verification and teardown.
+
+| Engine | Execution CPU seconds by round | Median CPU s | Median wall s | Median compile CPU s |
+|---|---|---:|---:|---:|
+| Previous Fiat | 144.20, 101.24, 145.81 | 144.20 | 147.56 | 0.977 |
+| New Fiat | 41.25, 40.60, 79.54 | 41.25 | 42.42 | 0.420 |
+| Wasmtime | 24.43, 25.33, 23.79 | 24.43 | 24.82 | 0.007 |
+
+The ratio of median execution times was **3.50×** in favor of the new
+Fiat compiler. It still used **1.69×** Wasmtime's CPU time. Each round
+had the same ranking, but the third optimized run took nearly twice
+as long as the first. The magnitude of the speedup is less certain
+than the ordering. Earlier overlapping pilot runs for [previous Fiat](selfhost-baseline.json),
+[new Fiat](selfhost-optimized.json) and [Wasmtime](selfhost-wasmtime.json)
+are included separately. They do not contribute to this table.
+
 ### Reproduce the program measurements
 
 Use Linux x86-64, Clang and wasm-ld 18, Node and Python package
