@@ -25,7 +25,7 @@ struct Validator {
     VECTOR(LocalGroup) locals;
     VECTOR(Control) frames;
     VECTOR(Types) exports;
-    size_t imported_globals, next_body;
+    size_t imported_globals, next_body, vectors;
     int memory, constant;
     Types params;
 };
@@ -104,6 +104,7 @@ static Control *frame(Reader *r, uint32_t index) {
 
 static void push(Reader *r, uint8_t type) {
     APPEND(r->v->values, type);
+    r->v->vectors += type == V128;
 }
 
 static uint8_t pop(Reader *r, uint8_t want) {
@@ -114,6 +115,7 @@ static uint8_t pop(Reader *r, uint8_t want) {
         fail(r, "type mismatch");
     }
     uint8_t got = v->values.p[--v->values.n];
+    v->vectors -= got == V128;
     if (want && got && want != got) fail(r, "type mismatch");
     return got ? got : want;
 }
@@ -155,7 +157,8 @@ static void close_frame(Reader *r, int at_else) {
 static void unreachable(Reader *r) {
     Control *c = frame(r, 0);
     c->dead = 1;
-    r->v->values.n = c->height;
+    while (r->v->values.n > c->height)
+        r->v->vectors -= r->v->values.p[--r->v->values.n] == V128;
 }
 
 static Types label(Reader *r, uint32_t index) {

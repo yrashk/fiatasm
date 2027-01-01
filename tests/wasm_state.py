@@ -39,6 +39,8 @@ def state_api():
         release.restype = None
     lib.fw_global_get.argtypes = [ptr, ptr, size, c.POINTER(c.c_uint64)]
     lib.fw_global_get.restype = c.c_char_p
+    lib.fw_global_read.argtypes = [*lib.fw_global_get.argtypes, size]
+    lib.fw_global_read.restype = c.c_char_p
     lib.fw_invoke.argtypes = [ptr, *lib.fw_call.argtypes]
     lib.fw_invoke.restype = c.c_int
     lib.fw_function.argtypes = [ptr, c.c_uint32, c.c_int, out]
@@ -187,10 +189,35 @@ def calls(lib):
         print('calls: nested traps, recursion, exhaustion, recovery and multi-value passed')
 
 
+def vectors(lib):
+    with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+        path = Path(tmp) / 'vector.wasm'
+        subprocess.run(['build/fiat0', 'tests/wasm_vector.fi', path], check=True)
+        module = Module(lib, stack, path.read_bytes())
+        instance = module.instance()
+        module.link(['rotate'])
+        pair = (0x123456789abcdef0, 0x8000000000000001)
+        shifted = tuple((word << 8) & ((1 << 64) - 1) for word in pair)
+        module.check(instance, 'rotate', [0, 0, 0], pair)
+        module.check(instance, 'rotate', [*pair, 1], shifted)
+        module.check(instance, 'rotate', [0, 0, 0], shifted)
+        for state in (instance, module.aot):
+            out = (c.c_uint64 * 2)(17, 19)
+            if not lib.fw_global_read(state, b'vector', 6, out, 1) or tuple(out) != (17, 19):
+                raise AssertionError('short global buffer accepted or modified')
+            if lib.fw_global_read(state, b'vector', 6, out, 2) or tuple(out) != shifted:
+                raise AssertionError('wrong vector global')
+        print('vectors: two-word locals, branches, nested calls and globals passed')
+
+
 def matches(bits, expected):
     if not isinstance(expected, tuple):
         return bits == expected
     ty, kind = expected
+    if ty == 'lanes':
+        width, lanes = kind
+        mask = (1 << width) - 1
+        return all(matches((bits >> (i * width)) & mask, lane) for i, lane in enumerate(lanes))
     if ty not in ('f32', 'f64') or kind not in ('nan:canonical', 'nan:arithmetic'):
         raise ValueError(expected)
     quiet = 0x7fc00000 if ty == 'f32' else 0x7ff8000000000000
@@ -205,6 +232,25 @@ def scalar(arg):
     if arg['type'] in ('externref', 'funcref'):
         return 0 if value == 'null' else int(value) + 1
     return int(value)
+
+
+def words(values):
+    """Flatten a vector into little-endian low and high words, retaining NaN predicates."""
+    for value in values:
+        if value['type'] != 'v128':
+            yield scalar(value)
+            continue
+        ty = value['lane_type']
+        width = int(ty[1:])
+        lanes = [scalar({'type': ty, 'value': v}) for v in value['value']]
+        if width * len(lanes) != 128:
+            raise ValueError(value)
+        for begin in (0, 64 // width):
+            chunk = lanes[begin:begin + 64 // width]
+            if any(isinstance(v, tuple) for v in chunk):
+                yield 'lanes', (width, chunk)
+            else:
+                yield sum(v << (width * i) for i, v in enumerate(chunk))
 
 
 class Spectest(Module):
@@ -271,7 +317,7 @@ def script(lib, path):
                     continue
                 if action['type'] != 'invoke':
                     raise ValueError(action)
-                args = [scalar(arg) for arg in action['args']]
+                args = list(words(action['args']))
                 if kind in ('assert_trap', 'assert_exhaustion'):
                     reason = cmd['text']
                     if reason.startswith('uninitialized element '):
@@ -282,10 +328,10 @@ def script(lib, path):
                             'undefined element': 17, 'uninitialized element': 18,
                             'indirect call type mismatch': 19,
                             'invalid conversion to integer': 20}[reason]
-                    expected = None
+                    expected = (123,) * 2 if path.stem.startswith('simd_') else None
                 else:
                     trap = 0
-                    expected = tuple(scalar(arg) for arg in cmd['expected']) or None
+                    expected = tuple(words(cmd['expected'])) or None
                 module.check(instance, action['field'], args, expected, trap)
                 count += kind != 'action'
             else:
@@ -301,6 +347,7 @@ if __name__ == '__main__':
     lib = state_api()
     smoke(lib)
     calls(lib)
+    vectors(lib)
     if args.suite:
         inventory(args.suite)
         for name in STATE:

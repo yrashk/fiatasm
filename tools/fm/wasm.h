@@ -1,4 +1,4 @@
-/* WebAssembly Core 2.0 binary reader. No host dependencies or global state. */
+/* WebAssembly Core 2.0 binary reader and Linux x86-64 runtime. */
 #ifndef FIAT_WASM_H
 #define FIAT_WASM_H
 #include <stddef.h>
@@ -33,9 +33,10 @@ const char *fw_aot_for(const char *target, const uint8_t *bytes, size_t size,
  * Stateful images take a second argument (see fw_entry below). */
 const uint8_t *fw_image(const fw_program *, size_t *size, size_t *slots);
 /* Argument and result slots hold unsigned bit patterns, i32 in the low
- * half. Return 0 on success, 11 unreachable, 12 divide by zero, 13 integer
+ * half. A v128 takes two consecutive words, least significant first.
+ * Return 0 on success, 11 unreachable, 12 divide by zero, 13 integer
  * overflow, 20 invalid conversion to integer. Host errors are -1 invalid
- * arguments, -2 allocation failure, -3 missing SSE4.1. Traps leave the
+ * arguments, -2 allocation failure, -3 missing SSE4.1 or SSE4.2. Traps leave the
  * result unchanged. */
 int fw_call(const fw_program *, const uint64_t *args, size_t nargs, uint64_t *result);
 void fw_free(fw_program *);
@@ -52,7 +53,8 @@ void fw_instance_free(fw_instance *);
 /* Import callbacks see the argument slots and replace them with result
  * bits. Return zero on success, a positive status to unwind to the host.
  * Nested entries are limited to 32 per thread. Keep call and context alive until release.
- * Module and field are NUL-terminated UTF-8. Types use Core binary tags. */
+ * Module and field are NUL-terminated UTF-8. Types use Core binary tags.
+ * Binding counts are Wasm values. Invocation counts are uint64_t words. */
 typedef int (*fw_host)(void *context, uint64_t *slots, uint8_t *memory, size_t size);
 typedef struct {
     const char *module, *field;
@@ -64,7 +66,7 @@ typedef struct {
 const char *fw_instance_link(const fw_module *, const fw_binding *, size_t count,
                              fw_instance **out);
 /* Keep providers and their modules alive until all consumers are released.
- * Serialize calls across aliases of the same memory or mutable global. */
+ * Serialize calls across aliases of the same table, memory or mutable global. */
 typedef struct { const char *name; fw_instance *instance; } fw_provider;
 const char *fw_instance_import(const fw_module *, const fw_provider *, size_t,
                                fw_instance **out);
@@ -76,6 +78,9 @@ int fw_instance_grow(fw_instance *, uint32_t delta);
  * global changed by an earlier call. Names may contain embedded NUL bytes. */
 const char *fw_global_get(const fw_instance *, const uint8_t *name, size_t length,
                           uint64_t *value);
+/* Read a scalar or vector export. Capacity is in uint64_t words. */
+const char *fw_global_read(const fw_instance *, const uint8_t *name, size_t length,
+                           uint64_t *value, size_t capacity);
 const char *fw_export(const fw_module *, const uint8_t *field, size_t field_size,
                       fw_program **out);
 /* The AOT version of fw_export uses an explicit instance argument.

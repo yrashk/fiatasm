@@ -25,7 +25,7 @@ typedef struct Validator Validator;
 typedef struct {
     Validator *v;
     Lower *lower;
-    uint64_t initial;
+    uint64_t initial, initial_high;
     uint32_t initial_global;
     const uint8_t *bytes;
     size_t pos, end;
@@ -280,17 +280,26 @@ static void expression(Reader *r) {
         }
         if (r->lower && r->lower->active && (op->imm == W_ELSE || op->imm == W_END))
             block = frame(r, 0)->sig;
+        int vector_drop = r->v && !strcmp(op->name, "drop") && r->v->values.n &&
+                          r->v->values.p[r->v->values.n - 1] == V128;
         if (r->v) instruction(r, op, a, b, lane, vector, block);
         if (r->lower && r->v->constant) {
             /* Zero denotes null. A function reference holds index + 1. */
             r->initial_global = !strcmp(op->name, "global.get") ? a + 1 : 0;
-            if (!strcmp(op->name, "ref.func")) r->initial = (uint64_t)a + 1;
+            r->initial_high = 0;
+            if (op->imm == W_B16) {
+                r->initial = 0;
+                for (unsigned i = 0; i < 8; ++i) {
+                    r->initial |= (uint64_t)vector.p[i] << (8*i);
+                    r->initial_high |= (uint64_t)vector.p[i+8] << (8*i);
+                }
+            } else if (!strcmp(op->name, "ref.func")) r->initial = (uint64_t)a + 1;
             else r->initial = op->imm == W_I32 ? (uint32_t)bits : bits;
         }
         if (r->lower && r->lower->active) {
             int literal = op->imm == W_I32 || op->imm == W_I64 ||
                           op->imm == W_B4 || op->imm == W_B8;
-            emit_instruction(r, op, literal ? bits : a, b, block);
+            emit_instruction(r, op, literal ? bits : a, b, block, vector, lane, vector_drop);
         }
     }
 }
@@ -423,11 +432,14 @@ static void global(Reader *r, int imported) {
         fw_module *m = r->lower->init;
         slot_type(r, g.type);
         struct global_plan *plan = &m->globals[m->nglobals++];
+        plan->slot = m->global_words;
+        m->global_words += 1 + (g.type == V128);
         plan->type = g.type;
         plan->mut = g.mut;
         if (imported) m->imported_globals++;
         else {
             plan->bits = r->initial;
+            plan->high = r->initial_high;
             plan->from_global = r->initial_global;
         }
     }
@@ -611,11 +623,11 @@ static void module(Reader *r) {
         r->v->params = sig.in;
         open_frame(r, (Signature){.out = sig.out}, 0, 0);
         emit_entry(r, 0);
-        for (size_t i = 0; i < sig.in.n; ++i)
+        for (size_t i = 0; i < words(sig.in); ++i)
             emit_line(r, "local.get %zu\n", i);
         emit_host(r, l->target, sig);
         emit_line(r, "wl.exit\n");
-        l->peak = sig.in.n > sig.out.n ? sig.in.n : sig.out.n;
+        l->peak = words(sig.in) > words(sig.out) ? words(sig.in) : words(sig.out);
         l->finished = 1;
         l->active = 0;
     }
@@ -659,6 +671,7 @@ const char *fw_lower(const uint8_t *bytes, size_t size, Lower *lower) {
     if (result) return result;
     Validator v = {0};
     result = read_module(bytes, size, NULL, &v, lower);
+    free(lower->local_slots);
     release(&v);
     if (!result && !lower->finished) return "unknown function export";
     return result;

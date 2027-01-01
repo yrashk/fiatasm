@@ -1,0 +1,229 @@
+; wasm-simd-fp.fi – WebAssembly Core 2.0 packed floating-point rules for x64.
+; Include after wasm-on-lira.fi and wasm-fp-x64.fi. Requires SSE4.1 and the
+; same MXCSR as scalar Wasm (nearest even, masked exceptions, FTZ/DAZ off).
+; One v128 occupies two i64 slots, low word first. Replace the top vector
+; or reduce a pair to one. Clobber r0, xmm0..xmm3, flags and MXCSR status.
+; Preserve s1..s4 and ctx. No alignment beyond that of an i64 slot is assumed.
+
+@says "Load one vector from two adjacent slots, without reading a neighbor"
+rule wl.sfp_load d:xmm, offset
+    wl.pop_ty i64
+    wl.pop_ty i64
+    ld r0, [s0 + offset]
+    movq d, r0
+    ld r0, [s0 + offset + 8]
+    pinsrq d, r0, 1
+end
+
+rule wl.sfp_pair
+    wl.sfp_load xmm1, -16
+    wl.sfp_load xmm0, -32
+    sub s0, 16
+end
+
+rule wl.sfp_put src:xmm
+    movq r0, src
+    st [s0 + -16], r0
+    pextrq r0, src, 1
+    st [s0 + -8], r0
+    wl.push_ty i64
+    wl.push_ty i64
+end
+
+@says "Repeat the low 64 bits in both halves"
+rule wl.sfp_repeat d:xmm, bits
+    set r0, bits
+    movq d, r0
+    punpcklqdq d, d
+end
+
+rule wl.sfp_unary op
+    wl.sfp_load xmm0, -16
+    op xmm0, xmm0
+    wl.sfp_put xmm0
+end
+
+rule wl.sfp_binary op
+    wl.sfp_pair
+    op xmm0, xmm1
+    wl.sfp_put xmm0
+end
+
+rule f32x4.add => wl.sfp_binary addps
+rule f32x4.sub => wl.sfp_binary subps
+rule f32x4.mul => wl.sfp_binary mulps
+rule f32x4.div => wl.sfp_binary divps
+rule f32x4.sqrt => wl.sfp_unary sqrtps
+rule f64x2.add => wl.sfp_binary addpd
+rule f64x2.sub => wl.sfp_binary subpd
+rule f64x2.mul => wl.sfp_binary mulpd
+rule f64x2.div => wl.sfp_binary divpd
+rule f64x2.sqrt => wl.sfp_unary sqrtpd
+
+@says "Change only the sign bits, preserving even signaling NaN payloads"
+rule wl.sfp_sign op, mask
+    wl.sfp_load xmm0, -16
+    wl.sfp_repeat xmm1, mask
+    op xmm0, xmm1
+    wl.sfp_put xmm0
+end
+
+rule f32x4.abs => wl.sfp_sign pand, 0x7FFFFFFF7FFFFFFF
+rule f32x4.neg => wl.sfp_sign pxor, 0x8000000080000000
+rule f64x2.abs => wl.sfp_sign pand, 0x7FFFFFFFFFFFFFFF
+rule f64x2.neg => wl.sfp_sign pxor, 0x8000000000000000
+
+@says "Select the rounding mode explicitly and suppress the precision exception"
+rule wl.sfp_round op, mode
+    wl.sfp_load xmm0, -16
+    op xmm0, xmm0, 8 | mode
+    wl.sfp_put xmm0
+end
+
+rule f32x4.nearest => wl.sfp_round roundps, 0
+rule f32x4.floor => wl.sfp_round roundps, 1
+rule f32x4.ceil => wl.sfp_round roundps, 2
+rule f32x4.trunc => wl.sfp_round roundps, 3
+rule f64x2.nearest => wl.sfp_round roundpd, 0
+rule f64x2.floor => wl.sfp_round roundpd, 1
+rule f64x2.ceil => wl.sfp_round roundpd, 2
+rule f64x2.trunc => wl.sfp_round roundpd, 3
+
+@says "Only inequality includes unordered inputs. Reverse operands for ordered greater-than and greater-or-equal."
+rule wl.sfp_compare op, predicate, lhs:xmm, rhs:xmm
+    wl.sfp_pair
+    op lhs, rhs, predicate
+    wl.sfp_put lhs
+end
+
+rule f32x4.eq => wl.sfp_compare cmpps, 0, xmm0, xmm1
+rule f32x4.ne => wl.sfp_compare cmpps, 4, xmm0, xmm1
+rule f32x4.lt => wl.sfp_compare cmpps, 1, xmm0, xmm1
+rule f32x4.le => wl.sfp_compare cmpps, 2, xmm0, xmm1
+rule f32x4.gt => wl.sfp_compare cmpps, 1, xmm1, xmm0
+rule f32x4.ge => wl.sfp_compare cmpps, 2, xmm1, xmm0
+rule f64x2.eq => wl.sfp_compare cmppd, 0, xmm0, xmm1
+rule f64x2.ne => wl.sfp_compare cmppd, 4, xmm0, xmm1
+rule f64x2.lt => wl.sfp_compare cmppd, 1, xmm0, xmm1
+rule f64x2.le => wl.sfp_compare cmppd, 2, xmm0, xmm1
+rule f64x2.gt => wl.sfp_compare cmppd, 1, xmm1, xmm0
+rule f64x2.ge => wl.sfp_compare cmppd, 2, xmm1, xmm0
+
+@says "SSE takes its second operand on ties or unordered comparisons. Wasm pseudo-min/max take the first, so swap operands."
+rule wl.sfp_pseudo op
+    wl.sfp_pair
+    op xmm1, xmm0
+    wl.sfp_put xmm1
+end
+
+rule f32x4.pmin => wl.sfp_pseudo minps
+rule f32x4.pmax => wl.sfp_pseudo maxps
+rule f64x2.pmin => wl.sfp_pseudo minpd
+rule f64x2.pmax => wl.sfp_pseudo maxpd
+
+@says "Combine both operand orders with OR for min and AND for max to select the correct zero sign. In unordered lanes preserve only sign, exponent and quiet bit from an all-ones mask."
+rule wl.sfp_minmax compare, op, combine, shift, count
+    wl.sfp_pair
+    movdqa xmm2, xmm0
+    compare xmm2, xmm1, 3
+    movdqa xmm3, xmm0
+    op xmm0, xmm1
+    op xmm1, xmm3
+    combine xmm0, xmm1
+    por xmm0, xmm2
+    shift xmm2, count
+    pandn xmm2, xmm0
+    wl.sfp_put xmm2
+end
+
+rule f32x4.min => wl.sfp_minmax cmpps, minps, por, psrld, 10
+rule f32x4.max => wl.sfp_minmax cmpps, maxps, pand, psrld, 10
+rule f64x2.min => wl.sfp_minmax cmppd, minpd, por, psrlq, 13
+rule f64x2.max => wl.sfp_minmax cmppd, maxpd, pand, psrlq, 13
+
+rule f32x4.demote_f64x2_zero => wl.sfp_unary cvtpd2ps
+rule f64x2.promote_low_f32x4 => wl.sfp_unary cvtps2pd
+rule f32x4.convert_i32x4_s => wl.sfp_unary cvtdq2ps
+rule f64x2.convert_low_i32x4_s => wl.sfp_unary cvtdq2pd
+
+@says "Convert two unsigned 16-bit halves exactly. Multiplication by 65536 is exact, so only the final addition rounds."
+rule f32x4.convert_i32x4_u
+    wl.sfp_load xmm0, -16
+    movdqa xmm1, xmm0
+    psrld xmm1, 16
+    pslld xmm0, 16
+    psrld xmm0, 16
+    cvtdq2ps xmm0, xmm0
+    cvtdq2ps xmm1, xmm1
+    wl.sfp_repeat xmm2, 0x4780000047800000
+    mulps xmm1, xmm2
+    addps xmm0, xmm1
+    wl.sfp_put xmm0
+end
+
+@says "Insert each unsigned word into the low fraction of 2^52 and subtract the bias exactly"
+rule f64x2.convert_low_i32x4_u
+    wl.sfp_load xmm0, -16
+    pmovzxdq xmm0, xmm0
+    wl.sfp_repeat xmm1, 0x4330000000000000
+    por xmm0, xmm1
+    subpd xmm0, xmm1
+    wl.sfp_put xmm0
+end
+
+@says "Map NaN to zero. CVTTPS2DQ returns INT_MIN for either overflow, so invert all bits on positive overflow."
+rule i32x4.trunc_sat_f32x4_s
+    wl.sfp_load xmm0, -16
+    movdqa xmm1, xmm0
+    cmpps xmm1, xmm1, 7
+    pand xmm0, xmm1
+    wl.sfp_repeat xmm1, 0x4F0000004F000000
+    cmpps xmm1, xmm0, 2
+    cvttps2dq xmm0, xmm0
+    pxor xmm0, xmm1
+    wl.sfp_put xmm0
+end
+
+@says "Clamp NaN and negatives to zero. At 2^31 or above the first conversion supplies the high bit. Saturate the excess at INT_MAX before adding it."
+rule i32x4.trunc_sat_f32x4_u
+    wl.sfp_load xmm0, -16
+    pxor xmm1, xmm1
+    maxps xmm0, xmm1
+    wl.sfp_repeat xmm2, 0x4F0000004F000000
+    movdqa xmm3, xmm0
+    subps xmm3, xmm2
+    maxps xmm3, xmm1
+    cvttps2dq xmm0, xmm0
+    cvttps2dq xmm3, xmm3
+    pcmpgtd xmm1, xmm3
+    pxor xmm3, xmm1
+    paddd xmm0, xmm3
+    wl.sfp_put xmm0
+end
+
+@says "Map NaN to zero and clamp at the exactly representable INT_MAX. Negative overflow already produces INT_MIN. CVTTPD2DQ clears the high half."
+rule i32x4.trunc_sat_f64x2_s_zero
+    wl.sfp_load xmm0, -16
+    movdqa xmm1, xmm0
+    cmppd xmm1, xmm1, 7
+    pand xmm0, xmm1
+    wl.sfp_repeat xmm1, 0x41DFFFFFFFC00000
+    minpd xmm0, xmm1
+    cvttpd2dq xmm0, xmm0
+    wl.sfp_put xmm0
+end
+
+@says "Clamp to [0, UINT_MAX], round toward zero, then add 2^52. Dwords 0 and 2 hold the integer bits."
+rule i32x4.trunc_sat_f64x2_u_zero
+    wl.sfp_load xmm0, -16
+    pxor xmm1, xmm1
+    maxpd xmm0, xmm1
+    wl.sfp_repeat xmm2, 0x41EFFFFFFFE00000
+    minpd xmm0, xmm2
+    roundpd xmm0, xmm0, 11
+    wl.sfp_repeat xmm2, 0x4330000000000000
+    addpd xmm0, xmm2
+    pshufd xmm0, xmm0, 0x88
+    punpcklqdq xmm0, xmm1
+    wl.sfp_put xmm0
+end

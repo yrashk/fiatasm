@@ -79,7 +79,7 @@ def resources(lib, path):
                 if kind == 'module':
                     scratch.close()
                 data = (path.parent / cmd['filename']).read_bytes()
-                lifetime = keep if key or path.stem == 'elem' else scratch
+                lifetime = keep if key or path.stem in ('elem', 'simd_linking') else scratch
                 module = Consumer(lib, lifetime, data)
                 module.providers = providers
                 if kind == 'assert_uninstantiable':
@@ -114,7 +114,7 @@ def resources(lib, path):
                 if 'call_imported_elem' in fields:
                     register_targets(current, named['$module4'], targets['$module4'])
             elif kind == 'register':
-                module, jit = named[cmd['name']]
+                module, jit = named[cmd['name']] if 'name' in cmd else current
                 providers[0][cmd['as']] = jit
                 providers[1][cmd['as']] = module.aot
             elif kind in ('assert_return', 'assert_trap', 'action'):

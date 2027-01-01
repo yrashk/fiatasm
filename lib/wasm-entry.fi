@@ -332,3 +332,18 @@ rule wl.bound_global.set n
     ld r1, [s0 + 0]
     st [r0 + 0], r1
 end
+
+@says "Select both words of a vector with a single i32 condition"
+rule wl.select128
+    wl.pop_ty i32
+    wl.pop_ty i64
+    wl.pop_ty i64
+    ld4 r0, [s0 + -8]
+    sub s0, 24
+    jne r0, 0, .done
+    ld r1, [s0 + 0]
+    ld r2, [s0 + 8]
+    st [s0 + -16], r1
+    st [s0 + -8], r2
+.done:
+end

@@ -1,4 +1,4 @@
-/* SysV AMD64 host for Wasm integer leaves. Compile via libfiat in memory.
+/* SysV AMD64 host for Wasm modules. Compile via libfiat in memory.
  * Guest arguments, locals and operands occupy a fresh bounded frame per call.
  * Code is published only after its mapping transitions from RW to RX. */
 #define _GNU_SOURCE
@@ -41,7 +41,7 @@ struct fw_program {
     const fw_module *module;
     void *code;
     size_t size, slots, nargs;
-    size_t nresults;
+    size_t nresults, param_count, result_count;
     uint32_t index;
     uint8_t executable, start, fp, indexed, params[];
 };
@@ -61,16 +61,26 @@ const uint8_t *fw_image(const fw_program *p, size_t *size, size_t *slots) {
 
 static const char *publish(const Lower *l, fiat_bytes image, int execute, fw_program **out) {
     if (image.size <= 0 || !image.data) return "empty native image";
-    fw_program *p = calloc(1, sizeof *p + l->nargs + l->nresults);
+    fw_program *p = calloc(1, sizeof *p + 2 * (l->nargs + l->nresults));
     if (!p) return "out of memory";
     p->module = l->module;
     p->start = l->start;
     p->fp = l->fp;
     p->executable = execute;
-    p->nargs = l->nargs;
-    p->nresults = l->nresults;
+    p->param_count = l->nargs;
+    p->result_count = l->nresults;
     if (l->nresults) memcpy(p->params + l->nargs, l->results, l->nresults);
     if (l->nargs) memcpy(p->params, l->params, l->nargs);
+    /* Retain the declared signature for indirect calls, followed by
+     * one type per physical word for the public invocation ABI. */
+    uint8_t *physical = p->params + l->nargs + l->nresults;
+    for (size_t i = 0; i < l->nargs + l->nresults; ++i) {
+        uint8_t t = p->params[i];
+        *physical++ = t;
+        if (t == 0x7b) *physical++ = t;
+        size_t *n = i < l->nargs ? &p->nargs : &p->nresults;
+        *n += 1 + (t == 0x7b);
+    }
     p->slots = l->locals + l->peak;
     if (!p->slots) p->slots = 1;
     if (l->nested) p->slots += 131072;
@@ -186,9 +196,9 @@ static int dispatch(fw_instance *caller, uint64_t *slots, uint64_t ref, uint32_t
     for (struct registration *r = caller->references; r; r = r->next) {
         const fw_program *p = r->program;
         if (ref != (r->provider->tag | ((uint64_t)p->index + 1))) continue;
-        if (sig->nargs != p->nargs || sig->nresults != p->nresults ||
-            (p->nargs && memcmp(sig->params, p->params, p->nargs)) ||
-            (p->nresults && memcmp(sig->results, p->params + p->nargs, p->nresults)))
+        if (sig->nargs != p->param_count || sig->nresults != p->result_count ||
+            (p->param_count && memcmp(sig->params, p->params, p->param_count)) ||
+            (p->result_count && memcmp(sig->results, p->params + p->param_count, p->result_count)))
             return 19;
         return fw_invoke_many(r->provider, p, r->linked, slots, p->nargs, slots, p->nresults);
     }
@@ -239,16 +249,23 @@ static const struct export_plan *lookup(const fw_module *m, const uint8_t *name,
 }
 
 static uint64_t *global_slot(const fw_instance *instance, size_t index) {
-    uint64_t *slot = (uint64_t *)instance->state + 5 + index;
+    uint64_t *slot = (uint64_t *)instance->state + 5 + instance->module->globals[index].slot;
     return index < instance->module->imported_globals ? (uint64_t *)(uintptr_t)*slot : slot;
 }
 
 const char *fw_global_get(const fw_instance *instance, const uint8_t *name, size_t n,
                           uint64_t *value) {
+    return fw_global_read(instance, name, n, value, 1);
+}
+
+const char *fw_global_read(const fw_instance *instance, const uint8_t *name, size_t n,
+                           uint64_t *value, size_t capacity) {
     if (!instance || (!name && n) || !value) return "missing global argument";
     const struct export_plan *e = lookup(instance->module, name, n);
     if (!e || e->kind != 3) return "unknown global export";
-    *value = *global_slot(instance, e->index);
+    size_t nwords = instance->module->globals[e->index].type == 0x7b ? 2 : 1;
+    if (capacity < nwords) return "global buffer too small";
+    memcpy(value, global_slot(instance, e->index), nwords * sizeof *value);
     return NULL;
 }
 
@@ -323,17 +340,21 @@ static const char *resources(fw_instance *instance, const fw_provider *providers
     }
     for (size_t i = 0; i < m->nglobals; ++i) {
         const struct global_plan *g = m->globals + i;
+        uint64_t *slot = instance->state + 5 + g->slot;
         if (i < m->imported_globals) {
             const char *err = resolve(&g->source, providers, count, 3, &owner, &index, bindings, nbindings);
             if (err) return err;
             const struct global_plan *actual = owner->module->globals + index;
             if (actual->type != g->type || actual->mut != g->mut) return "incompatible import type";
-            instance->state[5 + i] = (uintptr_t)global_slot(owner, index);
+            uint64_t *origin = global_slot(owner, index);
+            slot[0] = (uintptr_t)origin;
+            if (g->type == 0x7b) slot[1] = (uintptr_t)(origin + 1);
         } else {
-            instance->state[5 + i] = g->from_global ?
-                *global_slot(instance, g->from_global - 1) : g->bits;
+            uint64_t *src = g->from_global ? global_slot(instance, g->from_global - 1) : NULL;
+            slot[0] = src ? src[0] : g->bits;
+            if (g->type == 0x7b) slot[1] = src ? src[1] : g->high;
             if (!g->from_global && g->type == 0x70 && g->bits)
-                instance->state[5 + i] |= instance->tag;
+                slot[0] |= instance->tag;
         }
     }
     /* Length cells survive re-export. The following word points at the
@@ -414,7 +435,7 @@ const char *fw_instance_bind_keep(const fw_module *m, const fw_binding *bindings
     }
     /* Active segments are dropped at instantiation. Passive bytes belong
      * to the module, but each instance can drop its own view. */
-    uint64_t *data = instance->state + 5 + m->nglobals;
+    uint64_t *data = instance->state + 5 + m->global_words;
     for (size_t i = 0; i < m->nsegments; ++i) {
         const struct segment *seg = &m->segments[i];
         if (seg->passive) {
@@ -550,15 +571,17 @@ static int invoke(fw_instance *instance, const fw_program *p, fw_entry linked,
     if (entries >= 32) return 15;
     uint64_t *slots = calloc(p->slots, sizeof *slots);
     if (!slots) return -2;
+    const uint8_t *physical = p->params + p->param_count + p->result_count;
     for (size_t i = 0; i < nargs; ++i)
-        slots[i] = (p->params[i] == 0x7f || p->params[i] == 0x7d) ? (uint32_t)args[i] : args[i];
+        slots[i] = (physical[i] == 0x7f || physical[i] == 0x7d) ? (uint32_t)args[i] : args[i];
     int status;
 #ifdef __x86_64__
     /* Wasm requires nearest-even, gradual underflow and masked exceptions.
      * Preserve the embedding thread's control and exception flags. */
     unsigned previous = 0;
     if (p->fp) {
-        if (p->fp == 2 && !__builtin_cpu_supports("sse4.1")) {
+        if ((p->fp == 2 && !__builtin_cpu_supports("sse4.1")) ||
+            (p->fp == 3 && !__builtin_cpu_supports("sse4.2"))) {
             free(slots);
             return -3;
         }
@@ -587,7 +610,7 @@ static int invoke(fw_instance *instance, const fw_program *p, fw_entry linked,
 #endif
     if (!status) {
         for (size_t i = 0; i < p->nresults; ++i) {
-            uint8_t type = p->params[p->nargs + i];
+            uint8_t type = physical[p->nargs + i];
             result[i] = (type == 0x7f || type == 0x7d) ? (uint32_t)slots[i] : slots[i];
         }
     }

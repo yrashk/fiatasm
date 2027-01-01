@@ -2,6 +2,10 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2027-01-01. Flatten each v128 to two consecutive i64 words after validation (#106). The existing Lira branch and call rules can then move both halves with the rest of the result tuple. Revisit if a target with native vector arguments needs a different internal convention. Preserve the public low-word-first order.
+
+- 2027-01-01. Tag function references with their defining instance (#106). A consumer can overwrite another instance’s table with a private function from its own index space. The caller registers trusted code separately, checks the entire signature and runs it against the defining instance. An explicit store with shared lifetimes could replace these registrations.
+
 - 2027-01-01. Represent Wasm function references as one-based indices within an instance (#106). Each indirect call checks bounds and null before testing IDs with structurally compatible types. This keeps guest words separate from native pointers, at the cost of more code for tables with many possible callees. Revisit dispatch when shared tables need identities across modules. Cap each table at 2²⁴ slots so a grow with a non-null initial value cannot request billions of writes.
 
 - 2027-01-01. Lower scalar integer and float conversions in portable Lira. Discard fractional bits before testing integer limits. Normalize integers once and round ties to even to avoid double rounding. The x64 backend uses SSE for arithmetic with MXCSR saved and restored by the host. Revisit conversion selection once a native path has equivalent range checks and measured gains.

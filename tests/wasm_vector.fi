@@ -1,0 +1,50 @@
+; Exercise both halves through globals, parameterized code and nested calls.
+include "../lib/wasm-mod.fi"
+let vec = 0x7b
+
+@from "WebAssembly Core 2.0 §5.5.9 Global section"
+@says "A mutable vector followed by a scalar tests physical global offsets"
+rule vector_global
+    emit 1, vec, 1
+    v128.const 0x123456789abcdef0, 0x8000000000000001
+    finish
+    ghost wasm_cnt[WASM_SEC_GLOBAL] = wasm_cnt[WASM_SEC_GLOBAL] + 1
+end
+
+wasm.module
+    wasm.types
+        wasm.sig21 vec, i32, vec
+        wasm.sig11 vec, vec
+    wasm.types_end
+    wasm.funcs
+        wasm.func 0
+        wasm.func 1
+    wasm.funcs_end
+    wasm.globals
+        vector_global
+        wasm.global_i32 0, 8
+    wasm.globals_end
+    wasm.exports
+        wasm.export_func "rotate", 0
+        wasm.export_global "vector", 0
+    wasm.exports_end
+    wasm.codes
+        wasm.body0
+            local.get 1
+            w.if vec
+                local.get 0
+                w.call 1
+                local.tee 0
+                global.set 0
+                local.get 0
+            w.else
+                global.get 0
+            finish
+        wasm.body_end
+        wasm.body0
+            local.get 0
+            global.get 1
+            i64x2.shl
+        wasm.body_end
+    wasm.codes_end
+wasm.endmodule

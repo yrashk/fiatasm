@@ -14,11 +14,12 @@ struct fw_module {
     } memory_import;
     struct global_plan {
         struct resource_name source;
-        uint64_t bits;
+        uint64_t bits, high;
+        size_t slot;
         uint32_t from_global;
         uint8_t type, mut;
     } *globals;
-    size_t nglobals, imported_globals;
+    size_t nglobals, imported_globals, global_words;
     struct segment {
         const uint8_t *bytes;
         uint32_t offset, size, from_global;
@@ -60,7 +61,7 @@ struct fw_module {
 /* Word offsets relative to the first global, shared by code and instance.
  * Segment and import pairs precede [base, &length, maximum] table triples. */
 static inline size_t fw_table_slot(const fw_module *m, size_t index) {
-    return m->nglobals + 2 * (m->nsegments + m->nimports) + 3 * index;
+    return m->global_words + 2 * (m->nsegments + m->nimports) + 3 * index;
 }
 
 static inline size_t fw_element_slot(const fw_module *m, size_t index) {
@@ -76,6 +77,8 @@ typedef struct {
     uint32_t target;
     int found, active, finished, nested, start, fp;
     size_t extra, body_peak;
+    size_t *local_slots;
+    int simd;
     char *text;
     size_t len, cap;
     const uint8_t *params;

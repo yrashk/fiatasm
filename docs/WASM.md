@@ -28,7 +28,14 @@ floats requires SSE4.1. The C invocation functions set MXCSR to 0x1f80
 for floating-point arithmetic and restore it on return. Callers entering
 a raw image must provide the same environment.
 
-SIMD execution remains open. Compile trusted inputs only. There is no execution
+The x64 SIMD backend requires SSE4.2. [Lane and memory rules](../lib/wasm-simd.fi)
+use Lira. [Integer](../lib/wasm-simd-int.fi) and [floating-point](../lib/wasm-simd-fp.fi)
+rules use packed x64 operations. Validation treats each vector as one
+value. Lowering assigns two adjacent 64-bit words to it, low word first.
+The same layout applies to calls, branches and mutable globals. The
+[vector test](../tests/wasm_vector.fi) exercises all four together.
+
+Compile trusted inputs only. There is no execution
 time limit or sandbox.
 
 ## Calling an export
@@ -71,10 +78,12 @@ module and runs the same code against both. The stateful API targets x64.
    program to `fw_linked`. Both paths retain writes made before a trap.
    Status 14 signals a memory bounds violation. Bulk operations check the
    entire range before writing. A failed grow returns 0xffffffff.
-4. Use `fw_invoke_many` for multiple results. Pass the linked entry or
-   NULL for JIT and an output buffer with one 64-bit slot per result.
+4. Use `fw_invoke_many` for multiple results or a vector. Pass the linked
+   entry or NULL for JIT. Argument counts and result capacities count
+   64-bit words. Scalars and references take one and vectors take two.
+   Use `fw_global_read` with the same layout to read exported globals.
    The buffer stays unchanged on a trap. The single-result calls reject
-   signatures with multiple results before executing guest code.
+   signatures needing multiple result words before executing guest code.
 5. Stateful exports can call other defined functions directly. Each
    image includes the reachable callees in discovery order. The caller
    reserves 131,072 extra words for locals and operands if the export makes
@@ -140,10 +149,10 @@ the import signatures, argument strings, output bounds and exit paths.
 make wasm-integer-check
 git clone --depth 1 --branch wg-2.0 https://github.com/WebAssembly/spec build/wasm-spec
 python3 tests/wasm_suite.py build/wasm-spec build/wasm-suite
-make wasm-integer-check WASM_SUITE=build/wasm-suite
+make wasm-core-check WASM_SUITE=build/wasm-suite WASM_JOBS=2
 ```
 
-Use WABT 1.0.36 for `wast2json`. The converter checks the source revision
+Use WABT 1.0.36 for `wast2json` and `wat2wasm`. The converter checks the source revision
 and a digest of all 148 command streams and their fixtures. It requires
 an empty output directory. Reuse the converted directory on later runs.
 The runner checks the original WABT output and restores three lost pieces
@@ -153,13 +162,19 @@ in two invalid modules and emits untyped select for `select (result)`.
 The binary check reads all 4,581 modules. The execution check runs
 `i32`, `i64`, `int_literals` and `int_exprs` through the JIT and a separately
 linked library, comparing bytes and checking results and trap codes.
-The [stateful runner](../tests/wasm_state.py) checks scalar results, NaN
-classes, traps, call exhaustion and state changes on separate instances.
+The [stateful runner](../tests/wasm_state.py) checks scalar and SIMD results,
+NaN classes in each lane, traps, call exhaustion and state changes on
+separate instances. The [linking tests](../tests/wasm_linking.py) check
+re-exports, nested calls and shared writes after instantiation traps.
 The start script and the registered providers for `table_copy` and
 `table_init` have their own adapters. The latter run a Wasm provider
 in the same mode as the consumer. The [execution summary](../tests/wasm_execution.py)
-counts unhandled assertions. Run it with `--strict` after the binary
-check to fail on incomplete coverage. The portable checks use Node and
+counts unhandled assertions. The strict target invokes the binary check,
+the [external text parser](../tests/wasm_text.py) and both execution modes.
+It fails on missing coverage. WABT rejects all 1,091 malformed WAT inputs
+with validation disabled. Four invalid integer NaNs produce no diagnostic.
+The test checks their exit status and verifies a corrected literal in each
+case. These results measure WABT. The Fiat API reads binary modules. The portable checks use Node and
 run under QEMU when available.
 
 Regenerate the decoder after editing Wasm encoding rules with
