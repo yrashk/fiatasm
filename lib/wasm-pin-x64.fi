@@ -12,6 +12,7 @@ end
 @says "select a fresh pin after establishing and zeroing this function's frame"
 rule wc.pin slot
     ghost w_pin[0] = slot
+    ghost wc_head[0] = -1
     if slot != 255
         ld4 ctx, [s1 + slot * 8]
     end
@@ -64,15 +65,14 @@ rule
     br depth
 => if (w_pin[0] != 255) & (slot == w_pin[0]) & (d != t)
     wc.imm32 0, ctx, v
-    br depth
+    wc.tail depth
 end
 
 @from "Intel SDM vol 2B, MOVZX r32,r/m8 (0F B6 /r), REX.XB for r15 and r13"
 @says "use the pinned unsigned index directly after checking the exclusive end"
 rule wc.pinned_byte d:reg, o
     wc.check ctx, o, 1
-    emit 1, 0x43 | ((d >> 3) << 2), 0x0f, 0xb6
-    x.sib_mod d, s3, ctx, 1, o
+    wc.fetch_byte d, o
 end
 
 rule
@@ -112,3 +112,5 @@ rule
     wc.check ctx, o, 8
     x.sib_rm 0x48, 0x8b, d, s3, ctx, 1, o
 end
+
+include "wasm-dispatch-x64.fi"
