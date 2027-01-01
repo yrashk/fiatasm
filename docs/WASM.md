@@ -273,7 +273,7 @@ the pinned direct-operation vectors. The SIMD script runner links a static execu
 It replays assertions in order and compares the individual NaN masks.
 Pass `--script simd_i16x8_arith` to isolate one script.
 
-## Register allocation for integer loops
+## Register allocation on x64
 
 On x64 the compiler selects [register rules](../lib/wasm-reg32.fi)
 for single-result i32 leaf loops with at most seven slots for parameters,
@@ -282,11 +282,27 @@ branches. Each operand has a fixed register for its stack depth. Equality
 tests feeding a branch become a single compare and conditional jump.
 Memory operations still check the full effective address before access.
 
-The selector requires empty block signatures and a supported operation
-at every reachable instruction. A call, a branch to the function result,
-more slots or an unsupported operation selects the usual stack rules for
-the whole function. The choice is identical for JIT and AOT. The separate
-meanings experiment below does not participate in this selection.
+The whole-function selector requires empty block signatures and a
+supported operation at every reachable instruction. Larger functions
+can instead use [six registers](../tools/fm/wasm_cache.h) for the top
+of the integer stack within a basic block. A local write updates its
+frame slot. A later read can reuse a clean register by changing its
+place in the free list. This saves both a load and a register move.
+
+When those six registers fill, the allocator commits the live suffix
+to the stack. It also commits live operands before calls, control-flow
+joins and instructions handled by the ordinary stack rules. A branch
+can consume its condition directly. The [x64 rules](../lib/wasm-cache-x64.fi)
+fold constant shifts, reduce unsigned i32 remainders by constants and
+check the end address of each memory access in 64 bits. For a table
+of 6–256 entries, the compiler can use a bounds-checked relative jump
+table when each indexed target has the current stack height and takes
+no values. The default uses the usual branch rule.
+
+JIT and linked AOT use the same selection. The [regression fixture](../tests/wasm_cache.fi)
+exercises spills, overwritten locals, table bounds and zero divisors.
+The [Clang and assembler measurements](../benchmarks/wasm/README.md)
+compare generated code on actual modules.
 
 ## Direct selection experiment
 

@@ -2,9 +2,70 @@
 
 These are exploratory results from a shared Intel Xeon Platinum 8573C
 running Linux. Other repository checks were active. Scheduling and CPU
-frequency varied, so use the [raw timings](x64-runtime.json) to judge
-dispersion. The runtime run used revision `05c088b`, the default C99
-`-O2` library and Wasmtime 36.0.0 with Cranelift's speed setting.
+frequency varied, so compare engines within each run. Each section links the
+raw samples for that experiment. Fiat uses the default C99 `-O2` build.
+Wasmtime 36.0.0 uses Cranelift's speed setting.
+
+## Clang workloads and the Wasm assembler
+
+[The Clang measurements](clang-x64-7186acf.json) compare `1d236b0` with
+`7186acf` and Wasmtime 36.0.0 (Cranelift speed). Keeping integer operands
+in registers within basic blocks improved the geometric mean across
+the first five rows by **2.68×**. The new build still took **1.84×**
+Wasmtime's time on those workloads. The largest remaining relative gaps
+were on short functions, where the call and loop overhead weigh heavily.
+
+The table gives median thread CPU ns per call over 21 timed batches
+on CPU 2. Ratios divide the medians. The raw file also reports medians
+of the paired ratios, median absolute deviations and wall times.
+
+| Clang export | Previous Fiat | New Fiat | Wasmtime | Previous / new | New / Wasmtime |
+|---|---:|---:|---:|---:|---:|
+| `string_search` | 2,726.83 | 942.73 | 483.87 | 2.89× | 1.95× |
+| `sort` | 5,974.85 | 2,076.46 | 1,220.29 | 2.88× | 1.70× |
+| `djb2` | 4,634.24 | 1,829.05 | 616.71 | 2.53× | 2.97× |
+| `adler32` | 4,772.81 | 1,194.02 | 737.87 | 4.00× | 1.62× |
+| `interpreter` | 5,945.85 | 3,642.36 | 2,742.45 | 1.63× | 1.33× |
+| `mul_add64` | 44.34 | 22.00 | 2.93 | 2.02× | 7.51× |
+| `gcd` | 513.73 | 378.67 | 271.04 | 1.36× | 1.40× |
+| `sum` | 52.46 | 19.73 | 7.13 | 2.66× | 2.77× |
+| `popcnt` | 36.14 | 27.99 | 2.41 | 1.29× | 11.60× |
+| `quotient` | 68.98 | 38.64 | 5.50 | 1.79× | 7.02× |
+| `minimum64` | 70.31 | 45.10 | 5.43 | 1.56× | 8.31× |
+
+Clang 18.1.8 compiled the C sources for wasm32 at `-O2`. A second
+translation unit loops over 10,000 seeded inputs. The driver checks that
+the original Wasm function bodies are byte-identical after linking the
+wrapper. The six scalar functions repeat the batch 16 times. Each engine
+runs three warmups before timing. The first engine rotates after each
+sample. Every batch checks all output words against Node 24.22.3.
+Timing includes one call from the host and the guest loop, calls and
+buffer accesses. Compilation, instantiation, input setup and verification
+are outside the timer. There was concurrent work elsewhere on the host.
+
+The assembler's standalone `_start` entry shrank from 27,417 to 9,216
+bytes. Its 46-way dispatch now uses a checked jump table. The original
+five standalone Clang entries shrank from 2,831 to 993 bytes for string
+search, 6,144 to 1,770 for sort, 3,149 to 1,215 for djb2, 4,804 to
+1,504 for Adler-32 and 3,052 to 1,101 for the interpreter. The benchmark
+JSON reports sizes for the batch entries including callees.
+
+### Reproduce the program measurements
+
+Use Linux x86-64, Clang and wasm-ld 18, Node and Python package
+`wasmtime==36.0.0`. Choose an available logical CPU if 2 or 3 is unavailable.
+
+```sh
+base=$(mktemp -d)
+git archive 1d236b0 Makefile tools src include lib seed | tar -x -C "$base"
+make -C "$base" build/libfiatwasm.so
+make build/libfiatwasm.so build/fiat.wasm build/fiat-x64
+python3 spikes/wasm_clang_bench.py --baseline "$base/build/libfiatwasm.so" \
+    --cpu 2 --samples 21 --output build/clang-bench.json
+taskset -c 3 python3 spikes/wasm_selfhost_bench.py \
+    --baseline "$base/build/libfiatwasm.so" --library build/libfiatwasm.so \
+    --revision "$(git rev-parse HEAD)" --samples 3 --output build/selfhost-bench.json
+```
 
 ## Register-resident loops
 
@@ -46,6 +107,8 @@ taskset -c 4 python3 spikes/wasm_runtime_bench.py --iterations 5000000 --samples
 ```
 
 ## Two JITs
+
+[First runtime run](x64-runtime.json) at revision `05c088b`.
 
 Both runtimes compiled the same validated Wasm bytes for each workload.
 Each sample used a fresh module and instance. A checked call ran a million

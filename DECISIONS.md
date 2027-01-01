@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2027-01-01. Cache integer operands within x64 Wasm basic blocks (#106). The seven-slot leaf selector misses larger Clang functions and the assembler's mixed-width interpreter. Six volatile registers hold a suffix of the operand stack. Stores keep locals current. Branches and calls see the ordinary frame layout, so each block can compile independently. Revisit allocation across edges if profiles show that spills at joins dominate.
+
 - 2027-01-01. Keep the meanings-based x64 selector separate from the default Wasm compiler (#106). [Both measured functions](benchmarks/wasm/README.md) ran faster after synthesis. The proof covers only specific integer images and their slot adapter. Revisit automatic selection once it can check new images, account for synthesis cost and preserve trap and memory effects. The runtime always uses the portable lowering.
 
 - 2027-01-01. Flatten each v128 to two consecutive i64 words after validation (#106). The existing Lira branch and call rules can then move both halves with the rest of the result tuple. Revisit if a target with native vector arguments needs a different internal convention. Preserve the public low-word-first order.

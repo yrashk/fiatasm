@@ -25,7 +25,7 @@ rule wc.br_if cond:reg, depth
 .fallthrough:
 end
 
-@says "zero-extended i32 index plus unsigned offset plus width fits in 33 bits"
+@says "check the exclusive end in 64 bits before adding the memory base"
 rule wc.addr index:reg, offset, width
     if fits(32, offset + width)
         lea r3, [index + offset + width]
