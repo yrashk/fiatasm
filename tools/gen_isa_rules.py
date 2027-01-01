@@ -6398,6 +6398,7 @@ def generate_wasm(cache_dir, online=False):
     }
 
     wasm_core_meta = isa_core_meta.WASM_CORE_META
+    wasm_means = isa_core_meta.WASM_MEANS
     buckets = {
         'control': [],
         'i32-i64': [],
@@ -6425,6 +6426,14 @@ def generate_wasm(cache_dir, online=False):
         if rule_lines[0].startswith(f'rule {mnem} a, o'):
             rule_lines.insert(1, f'    w.memarg a, o, {wasm_alignment(mnem)}')
         buckets[bkey].extend(rule_lines)
+        ms = wasm_means.get(mnem)
+        if ms is not None:
+            if '\n' in ms:
+                buckets[bkey].append('means')
+                buckets[bkey].extend('    ' + line for line in ms.splitlines())
+                buckets[bkey].append('end')
+            else:
+                buckets[bkey].append(f'means {ms}')
         mnem_set.add(mnem)
         test_cases.append((mnem, mnem, bkey))
 

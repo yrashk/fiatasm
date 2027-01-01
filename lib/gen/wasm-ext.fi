@@ -13,21 +13,35 @@
 @when unreachable
 @ensure wasm_bytes("unreachable") == 1
 rule unreachable => emit 1, 0x00
+means trap "unreachable"
 @from "WebAssembly Core Spec 2.0, §5.4.1 Control Instructions (nop: 0x01)"
 @property record_nop bytes
 @when nop
 @ensure wasm_bytes("nop") == 1
 rule nop => emit 1, 0x01
+means pc = pc.next
 @from "WebAssembly Core Spec 2.0, §5.4.3 Parametric Instructions (drop: 0x1A)"
 @property record_drop bytes
 @when drop
 @ensure wasm_bytes("drop") == 1
 rule drop => emit 1, 0x1A
+means sp = sp - 8
 @from "WebAssembly Core Spec 2.0, §5.4.3 Parametric Instructions (select: 0x1B)"
 @property record_select bytes
 @when select
 @ensure wasm_bytes("select") == 1
 rule select => emit 1, 0x1B
+means
+    c = zext(32, load(8, sp - 8))
+    v2 = load(8, sp - 16)
+    v1 = load(8, sp - 24)
+    sp = sp - 16
+    if c != 0
+        store(8, sp - 8, v1)
+    else
+        store(8, sp - 8, v2)
+    end
+end
 @from "WebAssembly Core Spec 2.0, §5.4.1 Control Instructions (block: 0x02)"
 @property record_block bytes
 @operand ty in 64, 127, 126, 125, 124
@@ -73,6 +87,11 @@ rule local.get n
     emit 1, 0x20
     uleb n
 end
+means
+    v = load(8, locbase + zext(32, n) * 8)
+    store(8, sp, v)
+    sp = sp + 8
+end
 @from "WebAssembly Core Spec 2.0, §5.4.4 Variable Instructions (local.set: 0x21)"
 @property local_set bytes
 @given n:u32
@@ -83,6 +102,11 @@ end
 rule local.set n
     emit 1, 0x21
     uleb n
+end
+means
+    sp = sp - 8
+    v = load(8, sp)
+    store(8, locbase + zext(32, n) * 8, v)
 end
 @from "WebAssembly Core Spec 2.0, §5.4.4 Variable Instructions (local.tee: 0x22)"
 @property local_tee bytes
@@ -95,6 +119,10 @@ rule local.tee n
     emit 1, 0x22
     uleb n
 end
+means
+    v = load(8, sp - 8)
+    store(8, locbase + zext(32, n) * 8, v)
+end
 @from "WebAssembly Core Spec 2.0, §5.4.4 Variable Instructions (global.get: 0x23)"
 @property global_get bytes
 @given n:u32
@@ -106,6 +134,11 @@ rule global.get n
     emit 1, 0x23
     uleb n
 end
+means
+    v = load(8, globbase + zext(32, n) * 8)
+    store(8, sp, v)
+    sp = sp + 8
+end
 @from "WebAssembly Core Spec 2.0, §5.4.4 Variable Instructions (global.set: 0x24)"
 @property global_set bytes
 @given n:u32
@@ -116,6 +149,11 @@ end
 rule global.set n
     emit 1, 0x24
     uleb n
+end
+means
+    sp = sp - 8
+    v = load(8, sp)
+    store(8, globbase + zext(32, n) * 8, v)
 end
 @from "WebAssembly Core Spec 2.0, §5.4.1 Control Instructions (call_indirect: 0x11)"
 @property record_call_indirect bytes
@@ -139,6 +177,12 @@ end
 @when i32.add
 @ensure result("add", 32)
 rule i32.add => emit 1, 0x6A
+means
+    b = zext(32, load(8, sp - 8))
+    a = zext(32, load(8, sp - 16))
+    sp = sp - 8
+    store(8, sp - 8, zext(32, a + b))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.and: 0x71)"
 @property record_i32_and bytes
 @when i32.and
@@ -148,6 +192,12 @@ rule i32.add => emit 1, 0x6A
 @when i32.and
 @ensure result("and", 32)
 rule i32.and => emit 1, 0x71
+means
+    b = zext(32, load(8, sp - 8))
+    a = zext(32, load(8, sp - 16))
+    sp = sp - 8
+    store(8, sp - 8, a & b)
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.clz: 0x67)"
 @property record_i32_clz bytes
 @when i32.clz
@@ -157,6 +207,10 @@ rule i32.and => emit 1, 0x71
 @when i32.clz
 @ensure result("clz", 32)
 rule i32.clz => emit 1, 0x67
+means
+    a = zext(32, load(8, sp - 8))
+    store(8, sp - 8, clz(a) - 32)
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.ctz: 0x68)"
 @property record_i32_ctz bytes
 @when i32.ctz
@@ -166,6 +220,10 @@ rule i32.clz => emit 1, 0x67
 @when i32.ctz
 @ensure result("ctz", 32)
 rule i32.ctz => emit 1, 0x68
+means
+    a = zext(32, load(8, sp - 8))
+    store(8, sp - 8, ctz(a | (1 << 32)))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.div_s: 0x6D)"
 @property record_i32_div_s bytes
 @when i32.div_s
@@ -175,6 +233,18 @@ rule i32.ctz => emit 1, 0x68
 @when i32.div_s
 @ensure result("div_s", 32)
 rule i32.div_s => emit 1, 0x6D
+means
+    b = zext(32, load(8, sp - 8))
+    a = zext(32, load(8, sp - 16))
+    if b == 0
+        trap "integer divide by zero"
+    end
+    if (a == 0x80000000) & (b == 0xFFFFFFFF)
+        trap "integer overflow"
+    end
+    sp = sp - 8
+    store(8, sp - 8, zext(32, sext(32, a) / sext(32, b)))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.div_u: 0x6E)"
 @property record_i32_div_u bytes
 @when i32.div_u
@@ -184,6 +254,15 @@ rule i32.div_s => emit 1, 0x6D
 @when i32.div_u
 @ensure result("div_u", 32)
 rule i32.div_u => emit 1, 0x6E
+means
+    b = zext(32, load(8, sp - 8))
+    a = zext(32, load(8, sp - 16))
+    if b == 0
+        trap "integer divide by zero"
+    end
+    sp = sp - 8
+    store(8, sp - 8, zext(32, udiv(a, b)))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.eq: 0x46)"
 @property record_i32_eq bytes
 @when i32.eq
@@ -193,6 +272,12 @@ rule i32.div_u => emit 1, 0x6E
 @when i32.eq
 @ensure result("eq", 32)
 rule i32.eq => emit 1, 0x46
+means
+    b = zext(32, load(8, sp - 8))
+    a = zext(32, load(8, sp - 16))
+    sp = sp - 8
+    store(8, sp - 8, a == b)
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.eqz: 0x45)"
 @property record_i32_eqz bytes
 @when i32.eqz
@@ -202,6 +287,10 @@ rule i32.eq => emit 1, 0x46
 @when i32.eqz
 @ensure result("eqz", 32)
 rule i32.eqz => emit 1, 0x45
+means
+    a = zext(32, load(8, sp - 8))
+    store(8, sp - 8, a == 0)
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.extend16_s: 0xC1)"
 @property record_i32_extend16_s bytes
 @when i32.extend16_s
@@ -211,6 +300,10 @@ rule i32.eqz => emit 1, 0x45
 @when i32.extend16_s
 @ensure result("extend16_s", 32)
 rule i32.extend16_s => emit 1, 0xC1
+means
+    a = zext(32, load(8, sp - 8))
+    store(8, sp - 8, zext(32, sext(16, a)))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.extend8_s: 0xC0)"
 @property record_i32_extend8_s bytes
 @when i32.extend8_s
@@ -220,6 +313,10 @@ rule i32.extend16_s => emit 1, 0xC1
 @when i32.extend8_s
 @ensure result("extend8_s", 32)
 rule i32.extend8_s => emit 1, 0xC0
+means
+    a = zext(32, load(8, sp - 8))
+    store(8, sp - 8, zext(32, sext(8, a)))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.ge_s: 0x4E)"
 @property record_i32_ge_s bytes
 @when i32.ge_s
@@ -229,6 +326,12 @@ rule i32.extend8_s => emit 1, 0xC0
 @when i32.ge_s
 @ensure result("ge_s", 32)
 rule i32.ge_s => emit 1, 0x4E
+means
+    b = zext(32, load(8, sp - 8))
+    a = zext(32, load(8, sp - 16))
+    sp = sp - 8
+    store(8, sp - 8, sext(32, a) >= sext(32, b))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.ge_u: 0x4F)"
 @property record_i32_ge_u bytes
 @when i32.ge_u
@@ -238,6 +341,12 @@ rule i32.ge_s => emit 1, 0x4E
 @when i32.ge_u
 @ensure result("ge_u", 32)
 rule i32.ge_u => emit 1, 0x4F
+means
+    b = zext(32, load(8, sp - 8))
+    a = zext(32, load(8, sp - 16))
+    sp = sp - 8
+    store(8, sp - 8, ule(b, a))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.gt_s: 0x4A)"
 @property record_i32_gt_s bytes
 @when i32.gt_s
@@ -247,6 +356,12 @@ rule i32.ge_u => emit 1, 0x4F
 @when i32.gt_s
 @ensure result("gt_s", 32)
 rule i32.gt_s => emit 1, 0x4A
+means
+    b = zext(32, load(8, sp - 8))
+    a = zext(32, load(8, sp - 16))
+    sp = sp - 8
+    store(8, sp - 8, sext(32, a) > sext(32, b))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.gt_u: 0x4B)"
 @property record_i32_gt_u bytes
 @when i32.gt_u
@@ -256,6 +371,12 @@ rule i32.gt_s => emit 1, 0x4A
 @when i32.gt_u
 @ensure result("gt_u", 32)
 rule i32.gt_u => emit 1, 0x4B
+means
+    b = zext(32, load(8, sp - 8))
+    a = zext(32, load(8, sp - 16))
+    sp = sp - 8
+    store(8, sp - 8, ult(b, a))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.le_s: 0x4C)"
 @property record_i32_le_s bytes
 @when i32.le_s
@@ -265,6 +386,12 @@ rule i32.gt_u => emit 1, 0x4B
 @when i32.le_s
 @ensure result("le_s", 32)
 rule i32.le_s => emit 1, 0x4C
+means
+    b = zext(32, load(8, sp - 8))
+    a = zext(32, load(8, sp - 16))
+    sp = sp - 8
+    store(8, sp - 8, sext(32, a) <= sext(32, b))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.le_u: 0x4D)"
 @property record_i32_le_u bytes
 @when i32.le_u
@@ -274,6 +401,12 @@ rule i32.le_s => emit 1, 0x4C
 @when i32.le_u
 @ensure result("le_u", 32)
 rule i32.le_u => emit 1, 0x4D
+means
+    b = zext(32, load(8, sp - 8))
+    a = zext(32, load(8, sp - 16))
+    sp = sp - 8
+    store(8, sp - 8, ule(a, b))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.lt_s: 0x48)"
 @property record_i32_lt_s bytes
 @when i32.lt_s
@@ -283,6 +416,12 @@ rule i32.le_u => emit 1, 0x4D
 @when i32.lt_s
 @ensure result("lt_s", 32)
 rule i32.lt_s => emit 1, 0x48
+means
+    b = zext(32, load(8, sp - 8))
+    a = zext(32, load(8, sp - 16))
+    sp = sp - 8
+    store(8, sp - 8, sext(32, a) < sext(32, b))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.lt_u: 0x49)"
 @property record_i32_lt_u bytes
 @when i32.lt_u
@@ -292,6 +431,12 @@ rule i32.lt_s => emit 1, 0x48
 @when i32.lt_u
 @ensure result("lt_u", 32)
 rule i32.lt_u => emit 1, 0x49
+means
+    b = zext(32, load(8, sp - 8))
+    a = zext(32, load(8, sp - 16))
+    sp = sp - 8
+    store(8, sp - 8, ult(a, b))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.mul: 0x6C)"
 @property record_i32_mul bytes
 @when i32.mul
@@ -301,6 +446,12 @@ rule i32.lt_u => emit 1, 0x49
 @when i32.mul
 @ensure result("mul", 32)
 rule i32.mul => emit 1, 0x6C
+means
+    b = zext(32, load(8, sp - 8))
+    a = zext(32, load(8, sp - 16))
+    sp = sp - 8
+    store(8, sp - 8, zext(32, a * b))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.ne: 0x47)"
 @property record_i32_ne bytes
 @when i32.ne
@@ -310,6 +461,12 @@ rule i32.mul => emit 1, 0x6C
 @when i32.ne
 @ensure result("ne", 32)
 rule i32.ne => emit 1, 0x47
+means
+    b = zext(32, load(8, sp - 8))
+    a = zext(32, load(8, sp - 16))
+    sp = sp - 8
+    store(8, sp - 8, a != b)
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.or: 0x72)"
 @property record_i32_or bytes
 @when i32.or
@@ -319,6 +476,12 @@ rule i32.ne => emit 1, 0x47
 @when i32.or
 @ensure result("or", 32)
 rule i32.or => emit 1, 0x72
+means
+    b = zext(32, load(8, sp - 8))
+    a = zext(32, load(8, sp - 16))
+    sp = sp - 8
+    store(8, sp - 8, a | b)
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.popcnt: 0x69)"
 @property record_i32_popcnt bytes
 @when i32.popcnt
@@ -328,11 +491,19 @@ rule i32.or => emit 1, 0x72
 @when i32.popcnt
 @ensure result("popcnt", 32)
 rule i32.popcnt => emit 1, 0x69
+means
+    a = zext(32, load(8, sp - 8))
+    store(8, sp - 8, cpop(a))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.reinterpret_f32: 0xBC)"
 @property record_i32_reinterpret_f32 bytes
 @when i32.reinterpret_f32
 @ensure wasm_bytes("i32.reinterpret_f32") == 1
 rule i32.reinterpret_f32 => emit 1, 0xBC
+means
+    a = zext(32, load(8, sp - 8))
+    store(8, sp - 8, a)
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.rem_s: 0x6F)"
 @property record_i32_rem_s bytes
 @when i32.rem_s
@@ -342,6 +513,19 @@ rule i32.reinterpret_f32 => emit 1, 0xBC
 @when i32.rem_s
 @ensure result("rem_s", 32)
 rule i32.rem_s => emit 1, 0x6F
+means
+    b = zext(32, load(8, sp - 8))
+    a = zext(32, load(8, sp - 16))
+    if b == 0
+        trap "integer divide by zero"
+    end
+    sp = sp - 8
+    if (a == 0x80000000) & (b == 0xFFFFFFFF)
+        store(8, sp - 8, 0)
+    else
+        store(8, sp - 8, zext(32, sext(32, a) % sext(32, b)))
+    end
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.rem_u: 0x70)"
 @property record_i32_rem_u bytes
 @when i32.rem_u
@@ -351,6 +535,15 @@ rule i32.rem_s => emit 1, 0x6F
 @when i32.rem_u
 @ensure result("rem_u", 32)
 rule i32.rem_u => emit 1, 0x70
+means
+    b = zext(32, load(8, sp - 8))
+    a = zext(32, load(8, sp - 16))
+    if b == 0
+        trap "integer divide by zero"
+    end
+    sp = sp - 8
+    store(8, sp - 8, zext(32, urem(a, b)))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.rotl: 0x77)"
 @property record_i32_rotl bytes
 @when i32.rotl
@@ -360,6 +553,12 @@ rule i32.rem_u => emit 1, 0x70
 @when i32.rotl
 @ensure result("rotl", 32)
 rule i32.rotl => emit 1, 0x77
+means
+    b = zext(32, load(8, sp - 8))
+    a = zext(32, load(8, sp - 16))
+    sp = sp - 8
+    store(8, sp - 8, zext(32, (a << (b & 31)) | lshr(a, (32 - (b & 31)) & 31)))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.rotr: 0x78)"
 @property record_i32_rotr bytes
 @when i32.rotr
@@ -369,6 +568,12 @@ rule i32.rotl => emit 1, 0x77
 @when i32.rotr
 @ensure result("rotr", 32)
 rule i32.rotr => emit 1, 0x78
+means
+    b = zext(32, load(8, sp - 8))
+    a = zext(32, load(8, sp - 16))
+    sp = sp - 8
+    store(8, sp - 8, zext(32, lshr(a, b & 31) | (a << ((32 - (b & 31)) & 31))))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.shl: 0x74)"
 @property record_i32_shl bytes
 @when i32.shl
@@ -378,6 +583,12 @@ rule i32.rotr => emit 1, 0x78
 @when i32.shl
 @ensure result("shl", 32)
 rule i32.shl => emit 1, 0x74
+means
+    b = zext(32, load(8, sp - 8))
+    a = zext(32, load(8, sp - 16))
+    sp = sp - 8
+    store(8, sp - 8, zext(32, a << (b & 31)))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.shr_s: 0x75)"
 @property record_i32_shr_s bytes
 @when i32.shr_s
@@ -387,6 +598,12 @@ rule i32.shl => emit 1, 0x74
 @when i32.shr_s
 @ensure result("shr_s", 32)
 rule i32.shr_s => emit 1, 0x75
+means
+    b = zext(32, load(8, sp - 8))
+    a = zext(32, load(8, sp - 16))
+    sp = sp - 8
+    store(8, sp - 8, zext(32, sext(32, a) >> (b & 31)))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.shr_u: 0x76)"
 @property record_i32_shr_u bytes
 @when i32.shr_u
@@ -396,6 +613,12 @@ rule i32.shr_s => emit 1, 0x75
 @when i32.shr_u
 @ensure result("shr_u", 32)
 rule i32.shr_u => emit 1, 0x76
+means
+    b = zext(32, load(8, sp - 8))
+    a = zext(32, load(8, sp - 16))
+    sp = sp - 8
+    store(8, sp - 8, zext(32, lshr(a, b & 31)))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.sub: 0x6B)"
 @property record_i32_sub bytes
 @when i32.sub
@@ -405,46 +628,112 @@ rule i32.shr_u => emit 1, 0x76
 @when i32.sub
 @ensure result("sub", 32)
 rule i32.sub => emit 1, 0x6B
+means
+    b = zext(32, load(8, sp - 8))
+    a = zext(32, load(8, sp - 16))
+    sp = sp - 8
+    store(8, sp - 8, zext(32, a - b))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.trunc_f32_s: 0xA8)"
 @property record_i32_trunc_f32_s bytes
 @when i32.trunc_f32_s
 @ensure wasm_bytes("i32.trunc_f32_s") == 1
 rule i32.trunc_f32_s => emit 1, 0xA8
+means
+    a = zext(32, load(8, sp - 8))
+    if (fexc(f2i(32, a, 32, 1, 1)) & 16) != 0
+        trap "invalid conversion to integer"
+    end
+    store(8, sp - 8, zext(32, f2i(32, a, 32, 1, 1)))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.trunc_f32_u: 0xA9)"
 @property record_i32_trunc_f32_u bytes
 @when i32.trunc_f32_u
 @ensure wasm_bytes("i32.trunc_f32_u") == 1
 rule i32.trunc_f32_u => emit 1, 0xA9
+means
+    a = zext(32, load(8, sp - 8))
+    if (fexc(f2i(32, a, 32, 0, 1)) & 16) != 0
+        trap "invalid conversion to integer"
+    end
+    store(8, sp - 8, zext(32, f2i(32, a, 32, 0, 1)))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.trunc_f64_s: 0xAA)"
 @property record_i32_trunc_f64_s bytes
 @when i32.trunc_f64_s
 @ensure wasm_bytes("i32.trunc_f64_s") == 1
 rule i32.trunc_f64_s => emit 1, 0xAA
+means
+    a = load(8, sp - 8)
+    if (fexc(f2i(64, a, 32, 1, 1)) & 16) != 0
+        trap "invalid conversion to integer"
+    end
+    store(8, sp - 8, zext(32, f2i(64, a, 32, 1, 1)))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.trunc_f64_u: 0xAB)"
 @property record_i32_trunc_f64_u bytes
 @when i32.trunc_f64_u
 @ensure wasm_bytes("i32.trunc_f64_u") == 1
 rule i32.trunc_f64_u => emit 1, 0xAB
+means
+    a = load(8, sp - 8)
+    if (fexc(f2i(64, a, 32, 0, 1)) & 16) != 0
+        trap "invalid conversion to integer"
+    end
+    store(8, sp - 8, zext(32, f2i(64, a, 32, 0, 1)))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (saturating truncation) (i32.trunc_sat_f32_s: 0xFC 0x00)"
 @property record_i32_trunc_sat_f32_s bytes
 @when i32.trunc_sat_f32_s
 @ensure wasm_bytes("i32.trunc_sat_f32_s") == 1
 rule i32.trunc_sat_f32_s => emit 1, 0xFC, 0x00
+means
+    a = zext(32, load(8, sp - 8))
+    if fisnan(32, a)
+        store(8, sp - 8, 0)
+    else
+        store(8, sp - 8, zext(32, f2i(32, a, 32, 1, 1)))
+    end
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (saturating truncation) (i32.trunc_sat_f32_u: 0xFC 0x01)"
 @property record_i32_trunc_sat_f32_u bytes
 @when i32.trunc_sat_f32_u
 @ensure wasm_bytes("i32.trunc_sat_f32_u") == 1
 rule i32.trunc_sat_f32_u => emit 1, 0xFC, 0x01
+means
+    a = zext(32, load(8, sp - 8))
+    if fisnan(32, a)
+        store(8, sp - 8, 0)
+    else
+        store(8, sp - 8, zext(32, f2i(32, a, 32, 0, 1)))
+    end
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (saturating truncation) (i32.trunc_sat_f64_s: 0xFC 0x02)"
 @property record_i32_trunc_sat_f64_s bytes
 @when i32.trunc_sat_f64_s
 @ensure wasm_bytes("i32.trunc_sat_f64_s") == 1
 rule i32.trunc_sat_f64_s => emit 1, 0xFC, 0x02
+means
+    a = load(8, sp - 8)
+    if fisnan(64, a)
+        store(8, sp - 8, 0)
+    else
+        store(8, sp - 8, zext(32, f2i(64, a, 32, 1, 1)))
+    end
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (saturating truncation) (i32.trunc_sat_f64_u: 0xFC 0x03)"
 @property record_i32_trunc_sat_f64_u bytes
 @when i32.trunc_sat_f64_u
 @ensure wasm_bytes("i32.trunc_sat_f64_u") == 1
 rule i32.trunc_sat_f64_u => emit 1, 0xFC, 0x03
+means
+    a = load(8, sp - 8)
+    if fisnan(64, a)
+        store(8, sp - 8, 0)
+    else
+        store(8, sp - 8, zext(32, f2i(64, a, 32, 0, 1)))
+    end
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.wrap_i64: 0xA7)"
 @property record_i32_wrap_i64 bytes
 @when i32.wrap_i64
@@ -454,6 +743,10 @@ rule i32.trunc_sat_f64_u => emit 1, 0xFC, 0x03
 @when i32.wrap_i64
 @ensure result("wrap_i64", 32)
 rule i32.wrap_i64 => emit 1, 0xA7
+means
+    a = load(8, sp - 8)
+    store(8, sp - 8, zext(32, a))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.xor: 0x73)"
 @property record_i32_xor bytes
 @when i32.xor
@@ -463,6 +756,12 @@ rule i32.wrap_i64 => emit 1, 0xA7
 @when i32.xor
 @ensure result("xor", 32)
 rule i32.xor => emit 1, 0x73
+means
+    b = zext(32, load(8, sp - 8))
+    a = zext(32, load(8, sp - 16))
+    sp = sp - 8
+    store(8, sp - 8, a ^ b)
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.add: 0x7C)"
 @property record_i64_add bytes
 @when i64.add
@@ -472,6 +771,12 @@ rule i32.xor => emit 1, 0x73
 @when i64.add
 @ensure result("add", 64)
 rule i64.add => emit 1, 0x7C
+means
+    b = load(8, sp - 8)
+    a = load(8, sp - 16)
+    sp = sp - 8
+    store(8, sp - 8, a + b)
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.and: 0x83)"
 @property record_i64_and bytes
 @when i64.and
@@ -481,6 +786,12 @@ rule i64.add => emit 1, 0x7C
 @when i64.and
 @ensure result("and", 64)
 rule i64.and => emit 1, 0x83
+means
+    b = load(8, sp - 8)
+    a = load(8, sp - 16)
+    sp = sp - 8
+    store(8, sp - 8, a & b)
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.clz: 0x79)"
 @property record_i64_clz bytes
 @when i64.clz
@@ -490,6 +801,10 @@ rule i64.and => emit 1, 0x83
 @when i64.clz
 @ensure result("clz", 64)
 rule i64.clz => emit 1, 0x79
+means
+    a = load(8, sp - 8)
+    store(8, sp - 8, clz(a))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.ctz: 0x7A)"
 @property record_i64_ctz bytes
 @when i64.ctz
@@ -499,6 +814,10 @@ rule i64.clz => emit 1, 0x79
 @when i64.ctz
 @ensure result("ctz", 64)
 rule i64.ctz => emit 1, 0x7A
+means
+    a = load(8, sp - 8)
+    store(8, sp - 8, ctz(a))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.div_s: 0x7F)"
 @property record_i64_div_s bytes
 @when i64.div_s
@@ -508,6 +827,18 @@ rule i64.ctz => emit 1, 0x7A
 @when i64.div_s
 @ensure result("div_s", 64)
 rule i64.div_s => emit 1, 0x7F
+means
+    b = load(8, sp - 8)
+    a = load(8, sp - 16)
+    if b == 0
+        trap "integer divide by zero"
+    end
+    if (a == 0x8000000000000000) & (b == 0xFFFFFFFFFFFFFFFF)
+        trap "integer overflow"
+    end
+    sp = sp - 8
+    store(8, sp - 8, a / b)
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.div_u: 0x80)"
 @property record_i64_div_u bytes
 @when i64.div_u
@@ -517,6 +848,15 @@ rule i64.div_s => emit 1, 0x7F
 @when i64.div_u
 @ensure result("div_u", 64)
 rule i64.div_u => emit 1, 0x80
+means
+    b = load(8, sp - 8)
+    a = load(8, sp - 16)
+    if b == 0
+        trap "integer divide by zero"
+    end
+    sp = sp - 8
+    store(8, sp - 8, udiv(a, b))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.eq: 0x51)"
 @property record_i64_eq bytes
 @when i64.eq
@@ -526,6 +866,12 @@ rule i64.div_u => emit 1, 0x80
 @when i64.eq
 @ensure result("eq", 64)
 rule i64.eq => emit 1, 0x51
+means
+    b = load(8, sp - 8)
+    a = load(8, sp - 16)
+    sp = sp - 8
+    store(8, sp - 8, a == b)
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.eqz: 0x50)"
 @property record_i64_eqz bytes
 @when i64.eqz
@@ -535,6 +881,10 @@ rule i64.eq => emit 1, 0x51
 @when i64.eqz
 @ensure result("eqz", 64)
 rule i64.eqz => emit 1, 0x50
+means
+    a = load(8, sp - 8)
+    store(8, sp - 8, a == 0)
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.extend16_s: 0xC3)"
 @property record_i64_extend16_s bytes
 @when i64.extend16_s
@@ -544,6 +894,10 @@ rule i64.eqz => emit 1, 0x50
 @when i64.extend16_s
 @ensure result("extend16_s", 64)
 rule i64.extend16_s => emit 1, 0xC3
+means
+    a = load(8, sp - 8)
+    store(8, sp - 8, sext(16, a))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.extend32_s: 0xC4)"
 @property record_i64_extend32_s bytes
 @when i64.extend32_s
@@ -553,6 +907,10 @@ rule i64.extend16_s => emit 1, 0xC3
 @when i64.extend32_s
 @ensure result("extend32_s", 64)
 rule i64.extend32_s => emit 1, 0xC4
+means
+    a = load(8, sp - 8)
+    store(8, sp - 8, sext(32, a))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.extend8_s: 0xC2)"
 @property record_i64_extend8_s bytes
 @when i64.extend8_s
@@ -562,6 +920,10 @@ rule i64.extend32_s => emit 1, 0xC4
 @when i64.extend8_s
 @ensure result("extend8_s", 64)
 rule i64.extend8_s => emit 1, 0xC2
+means
+    a = load(8, sp - 8)
+    store(8, sp - 8, sext(8, a))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.extend_i32_s: 0xAC)"
 @property record_i64_extend_i32_s bytes
 @when i64.extend_i32_s
@@ -571,6 +933,10 @@ rule i64.extend8_s => emit 1, 0xC2
 @when i64.extend_i32_s
 @ensure result("extend_i32_s", 64)
 rule i64.extend_i32_s => emit 1, 0xAC
+means
+    a = zext(32, load(8, sp - 8))
+    store(8, sp - 8, sext(32, a))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.extend_i32_u: 0xAD)"
 @property record_i64_extend_i32_u bytes
 @when i64.extend_i32_u
@@ -580,6 +946,10 @@ rule i64.extend_i32_s => emit 1, 0xAC
 @when i64.extend_i32_u
 @ensure result("extend_i32_u", 64)
 rule i64.extend_i32_u => emit 1, 0xAD
+means
+    a = zext(32, load(8, sp - 8))
+    store(8, sp - 8, a)
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.ge_s: 0x59)"
 @property record_i64_ge_s bytes
 @when i64.ge_s
@@ -589,6 +959,12 @@ rule i64.extend_i32_u => emit 1, 0xAD
 @when i64.ge_s
 @ensure result("ge_s", 64)
 rule i64.ge_s => emit 1, 0x59
+means
+    b = load(8, sp - 8)
+    a = load(8, sp - 16)
+    sp = sp - 8
+    store(8, sp - 8, a >= b)
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.ge_u: 0x5A)"
 @property record_i64_ge_u bytes
 @when i64.ge_u
@@ -598,6 +974,12 @@ rule i64.ge_s => emit 1, 0x59
 @when i64.ge_u
 @ensure result("ge_u", 64)
 rule i64.ge_u => emit 1, 0x5A
+means
+    b = load(8, sp - 8)
+    a = load(8, sp - 16)
+    sp = sp - 8
+    store(8, sp - 8, ule(b, a))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.gt_s: 0x55)"
 @property record_i64_gt_s bytes
 @when i64.gt_s
@@ -607,6 +989,12 @@ rule i64.ge_u => emit 1, 0x5A
 @when i64.gt_s
 @ensure result("gt_s", 64)
 rule i64.gt_s => emit 1, 0x55
+means
+    b = load(8, sp - 8)
+    a = load(8, sp - 16)
+    sp = sp - 8
+    store(8, sp - 8, a > b)
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.gt_u: 0x56)"
 @property record_i64_gt_u bytes
 @when i64.gt_u
@@ -616,6 +1004,12 @@ rule i64.gt_s => emit 1, 0x55
 @when i64.gt_u
 @ensure result("gt_u", 64)
 rule i64.gt_u => emit 1, 0x56
+means
+    b = load(8, sp - 8)
+    a = load(8, sp - 16)
+    sp = sp - 8
+    store(8, sp - 8, ult(b, a))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.le_s: 0x57)"
 @property record_i64_le_s bytes
 @when i64.le_s
@@ -625,6 +1019,12 @@ rule i64.gt_u => emit 1, 0x56
 @when i64.le_s
 @ensure result("le_s", 64)
 rule i64.le_s => emit 1, 0x57
+means
+    b = load(8, sp - 8)
+    a = load(8, sp - 16)
+    sp = sp - 8
+    store(8, sp - 8, a <= b)
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.le_u: 0x58)"
 @property record_i64_le_u bytes
 @when i64.le_u
@@ -634,6 +1034,12 @@ rule i64.le_s => emit 1, 0x57
 @when i64.le_u
 @ensure result("le_u", 64)
 rule i64.le_u => emit 1, 0x58
+means
+    b = load(8, sp - 8)
+    a = load(8, sp - 16)
+    sp = sp - 8
+    store(8, sp - 8, ule(a, b))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.lt_s: 0x53)"
 @property record_i64_lt_s bytes
 @when i64.lt_s
@@ -643,6 +1049,12 @@ rule i64.le_u => emit 1, 0x58
 @when i64.lt_s
 @ensure result("lt_s", 64)
 rule i64.lt_s => emit 1, 0x53
+means
+    b = load(8, sp - 8)
+    a = load(8, sp - 16)
+    sp = sp - 8
+    store(8, sp - 8, a < b)
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.lt_u: 0x54)"
 @property record_i64_lt_u bytes
 @when i64.lt_u
@@ -652,6 +1064,12 @@ rule i64.lt_s => emit 1, 0x53
 @when i64.lt_u
 @ensure result("lt_u", 64)
 rule i64.lt_u => emit 1, 0x54
+means
+    b = load(8, sp - 8)
+    a = load(8, sp - 16)
+    sp = sp - 8
+    store(8, sp - 8, ult(a, b))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.mul: 0x7E)"
 @property record_i64_mul bytes
 @when i64.mul
@@ -661,6 +1079,12 @@ rule i64.lt_u => emit 1, 0x54
 @when i64.mul
 @ensure result("mul", 64)
 rule i64.mul => emit 1, 0x7E
+means
+    b = load(8, sp - 8)
+    a = load(8, sp - 16)
+    sp = sp - 8
+    store(8, sp - 8, a * b)
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.ne: 0x52)"
 @property record_i64_ne bytes
 @when i64.ne
@@ -670,6 +1094,12 @@ rule i64.mul => emit 1, 0x7E
 @when i64.ne
 @ensure result("ne", 64)
 rule i64.ne => emit 1, 0x52
+means
+    b = load(8, sp - 8)
+    a = load(8, sp - 16)
+    sp = sp - 8
+    store(8, sp - 8, a != b)
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.or: 0x84)"
 @property record_i64_or bytes
 @when i64.or
@@ -679,6 +1109,12 @@ rule i64.ne => emit 1, 0x52
 @when i64.or
 @ensure result("or", 64)
 rule i64.or => emit 1, 0x84
+means
+    b = load(8, sp - 8)
+    a = load(8, sp - 16)
+    sp = sp - 8
+    store(8, sp - 8, a | b)
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.popcnt: 0x7B)"
 @property record_i64_popcnt bytes
 @when i64.popcnt
@@ -688,11 +1124,19 @@ rule i64.or => emit 1, 0x84
 @when i64.popcnt
 @ensure result("popcnt", 64)
 rule i64.popcnt => emit 1, 0x7B
+means
+    a = load(8, sp - 8)
+    store(8, sp - 8, cpop(a))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.reinterpret_f64: 0xBD)"
 @property record_i64_reinterpret_f64 bytes
 @when i64.reinterpret_f64
 @ensure wasm_bytes("i64.reinterpret_f64") == 1
 rule i64.reinterpret_f64 => emit 1, 0xBD
+means
+    a = load(8, sp - 8)
+    store(8, sp - 8, a)
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.rem_s: 0x81)"
 @property record_i64_rem_s bytes
 @when i64.rem_s
@@ -702,6 +1146,19 @@ rule i64.reinterpret_f64 => emit 1, 0xBD
 @when i64.rem_s
 @ensure result("rem_s", 64)
 rule i64.rem_s => emit 1, 0x81
+means
+    b = load(8, sp - 8)
+    a = load(8, sp - 16)
+    if b == 0
+        trap "integer divide by zero"
+    end
+    sp = sp - 8
+    if (a == 0x8000000000000000) & (b == 0xFFFFFFFFFFFFFFFF)
+        store(8, sp - 8, 0)
+    else
+        store(8, sp - 8, a % b)
+    end
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.rem_u: 0x82)"
 @property record_i64_rem_u bytes
 @when i64.rem_u
@@ -711,6 +1168,15 @@ rule i64.rem_s => emit 1, 0x81
 @when i64.rem_u
 @ensure result("rem_u", 64)
 rule i64.rem_u => emit 1, 0x82
+means
+    b = load(8, sp - 8)
+    a = load(8, sp - 16)
+    if b == 0
+        trap "integer divide by zero"
+    end
+    sp = sp - 8
+    store(8, sp - 8, urem(a, b))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.rotl: 0x89)"
 @property record_i64_rotl bytes
 @when i64.rotl
@@ -720,6 +1186,12 @@ rule i64.rem_u => emit 1, 0x82
 @when i64.rotl
 @ensure result("rotl", 64)
 rule i64.rotl => emit 1, 0x89
+means
+    b = load(8, sp - 8)
+    a = load(8, sp - 16)
+    sp = sp - 8
+    store(8, sp - 8, (a << (b & 63)) | lshr(a, (64 - (b & 63)) & 63))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.rotr: 0x8A)"
 @property record_i64_rotr bytes
 @when i64.rotr
@@ -729,6 +1201,12 @@ rule i64.rotl => emit 1, 0x89
 @when i64.rotr
 @ensure result("rotr", 64)
 rule i64.rotr => emit 1, 0x8A
+means
+    b = load(8, sp - 8)
+    a = load(8, sp - 16)
+    sp = sp - 8
+    store(8, sp - 8, lshr(a, b & 63) | (a << ((64 - (b & 63)) & 63)))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.shl: 0x86)"
 @property record_i64_shl bytes
 @when i64.shl
@@ -738,6 +1216,12 @@ rule i64.rotr => emit 1, 0x8A
 @when i64.shl
 @ensure result("shl", 64)
 rule i64.shl => emit 1, 0x86
+means
+    b = load(8, sp - 8)
+    a = load(8, sp - 16)
+    sp = sp - 8
+    store(8, sp - 8, a << (b & 63))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.shr_s: 0x87)"
 @property record_i64_shr_s bytes
 @when i64.shr_s
@@ -747,6 +1231,12 @@ rule i64.shl => emit 1, 0x86
 @when i64.shr_s
 @ensure result("shr_s", 64)
 rule i64.shr_s => emit 1, 0x87
+means
+    b = load(8, sp - 8)
+    a = load(8, sp - 16)
+    sp = sp - 8
+    store(8, sp - 8, a >> (b & 63))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.shr_u: 0x88)"
 @property record_i64_shr_u bytes
 @when i64.shr_u
@@ -756,6 +1246,12 @@ rule i64.shr_s => emit 1, 0x87
 @when i64.shr_u
 @ensure result("shr_u", 64)
 rule i64.shr_u => emit 1, 0x88
+means
+    b = load(8, sp - 8)
+    a = load(8, sp - 16)
+    sp = sp - 8
+    store(8, sp - 8, lshr(a, b & 63))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.sub: 0x7D)"
 @property record_i64_sub bytes
 @when i64.sub
@@ -765,46 +1261,112 @@ rule i64.shr_u => emit 1, 0x88
 @when i64.sub
 @ensure result("sub", 64)
 rule i64.sub => emit 1, 0x7D
+means
+    b = load(8, sp - 8)
+    a = load(8, sp - 16)
+    sp = sp - 8
+    store(8, sp - 8, a - b)
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.trunc_f32_s: 0xAE)"
 @property record_i64_trunc_f32_s bytes
 @when i64.trunc_f32_s
 @ensure wasm_bytes("i64.trunc_f32_s") == 1
 rule i64.trunc_f32_s => emit 1, 0xAE
+means
+    a = zext(32, load(8, sp - 8))
+    if (fexc(f2i(32, a, 64, 1, 1)) & 16) != 0
+        trap "invalid conversion to integer"
+    end
+    store(8, sp - 8, f2i(32, a, 64, 1, 1))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.trunc_f32_u: 0xAF)"
 @property record_i64_trunc_f32_u bytes
 @when i64.trunc_f32_u
 @ensure wasm_bytes("i64.trunc_f32_u") == 1
 rule i64.trunc_f32_u => emit 1, 0xAF
+means
+    a = zext(32, load(8, sp - 8))
+    if (fexc(f2i(32, a, 64, 0, 1)) & 16) != 0
+        trap "invalid conversion to integer"
+    end
+    store(8, sp - 8, f2i(32, a, 64, 0, 1))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.trunc_f64_s: 0xB0)"
 @property record_i64_trunc_f64_s bytes
 @when i64.trunc_f64_s
 @ensure wasm_bytes("i64.trunc_f64_s") == 1
 rule i64.trunc_f64_s => emit 1, 0xB0
+means
+    a = load(8, sp - 8)
+    if (fexc(f2i(64, a, 64, 1, 1)) & 16) != 0
+        trap "invalid conversion to integer"
+    end
+    store(8, sp - 8, f2i(64, a, 64, 1, 1))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.trunc_f64_u: 0xB1)"
 @property record_i64_trunc_f64_u bytes
 @when i64.trunc_f64_u
 @ensure wasm_bytes("i64.trunc_f64_u") == 1
 rule i64.trunc_f64_u => emit 1, 0xB1
+means
+    a = load(8, sp - 8)
+    if (fexc(f2i(64, a, 64, 0, 1)) & 16) != 0
+        trap "invalid conversion to integer"
+    end
+    store(8, sp - 8, f2i(64, a, 64, 0, 1))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (saturating truncation) (i64.trunc_sat_f32_s: 0xFC 0x04)"
 @property record_i64_trunc_sat_f32_s bytes
 @when i64.trunc_sat_f32_s
 @ensure wasm_bytes("i64.trunc_sat_f32_s") == 1
 rule i64.trunc_sat_f32_s => emit 1, 0xFC, 0x04
+means
+    a = zext(32, load(8, sp - 8))
+    if fisnan(32, a)
+        store(8, sp - 8, 0)
+    else
+        store(8, sp - 8, f2i(32, a, 64, 1, 1))
+    end
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (saturating truncation) (i64.trunc_sat_f32_u: 0xFC 0x05)"
 @property record_i64_trunc_sat_f32_u bytes
 @when i64.trunc_sat_f32_u
 @ensure wasm_bytes("i64.trunc_sat_f32_u") == 1
 rule i64.trunc_sat_f32_u => emit 1, 0xFC, 0x05
+means
+    a = zext(32, load(8, sp - 8))
+    if fisnan(32, a)
+        store(8, sp - 8, 0)
+    else
+        store(8, sp - 8, f2i(32, a, 64, 0, 1))
+    end
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (saturating truncation) (i64.trunc_sat_f64_s: 0xFC 0x06)"
 @property record_i64_trunc_sat_f64_s bytes
 @when i64.trunc_sat_f64_s
 @ensure wasm_bytes("i64.trunc_sat_f64_s") == 1
 rule i64.trunc_sat_f64_s => emit 1, 0xFC, 0x06
+means
+    a = load(8, sp - 8)
+    if fisnan(64, a)
+        store(8, sp - 8, 0)
+    else
+        store(8, sp - 8, f2i(64, a, 64, 1, 1))
+    end
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (saturating truncation) (i64.trunc_sat_f64_u: 0xFC 0x07)"
 @property record_i64_trunc_sat_f64_u bytes
 @when i64.trunc_sat_f64_u
 @ensure wasm_bytes("i64.trunc_sat_f64_u") == 1
 rule i64.trunc_sat_f64_u => emit 1, 0xFC, 0x07
+means
+    a = load(8, sp - 8)
+    if fisnan(64, a)
+        store(8, sp - 8, 0)
+    else
+        store(8, sp - 8, f2i(64, a, 64, 0, 1))
+    end
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.xor: 0x85)"
 @property record_i64_xor bytes
 @when i64.xor
@@ -814,6 +1376,12 @@ rule i64.trunc_sat_f64_u => emit 1, 0xFC, 0x07
 @when i64.xor
 @ensure result("xor", 64)
 rule i64.xor => emit 1, 0x85
+means
+    b = load(8, sp - 8)
+    a = load(8, sp - 16)
+    sp = sp - 8
+    store(8, sp - 8, a ^ b)
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i32.const: 0x41)"
 @property i32_const bytes
 @given n:u32
@@ -825,6 +1393,10 @@ rule i32.const n
     emit 1, 0x41
     sleb n
 end
+means
+    store(8, sp, zext(32, n))
+    sp = sp + 8
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (i64.const: 0x42)"
 @property i64_const bytes
 @given n:u64
@@ -835,6 +1407,10 @@ end
 rule i64.const n
     emit 1, 0x42
     sleb64 n
+end
+means
+    store(8, sp, n)
+    sp = sp + 8
 end
 
 ; ---- f32 / f64 Floating-Point Constants, Arithmetic, Comparisons & Conversions ----
@@ -848,6 +1424,10 @@ end
 @when f32.abs
 @ensure result("fp_abs", 32)
 rule f32.abs => emit 1, 0x8B
+means
+    a = zext(32, load(8, sp - 8))
+    store(8, sp - 8, a & 0x7FFFFFFF)
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.add: 0x92)"
 @property record_f32_add bytes
 @when f32.add
@@ -857,6 +1437,12 @@ rule f32.abs => emit 1, 0x8B
 @when f32.add
 @ensure result("fp_add", 32)
 rule f32.add => emit 1, 0x92
+means
+    b = zext(32, load(8, sp - 8))
+    a = zext(32, load(8, sp - 16))
+    sp = sp - 8
+    store(8, sp - 8, zext(32, fadd(32, a, b, 0)))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.ceil: 0x8D)"
 @property record_f32_ceil bytes
 @when f32.ceil
@@ -866,26 +1452,46 @@ rule f32.add => emit 1, 0x92
 @when f32.ceil
 @ensure result("fp_round3", 32)
 rule f32.ceil => emit 1, 0x8D
+means
+    a = zext(32, load(8, sp - 8))
+    store(8, sp - 8, zext(32, frint(32, a, 3)))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.convert_i32_s: 0xB2)"
 @property record_f32_convert_i32_s bytes
 @when f32.convert_i32_s
 @ensure wasm_bytes("f32.convert_i32_s") == 1
 rule f32.convert_i32_s => emit 1, 0xB2
+means
+    a = zext(32, load(8, sp - 8))
+    store(8, sp - 8, zext(32, i2f(32, sext(32, a), 32, 1, 0)))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.convert_i32_u: 0xB3)"
 @property record_f32_convert_i32_u bytes
 @when f32.convert_i32_u
 @ensure wasm_bytes("f32.convert_i32_u") == 1
 rule f32.convert_i32_u => emit 1, 0xB3
+means
+    a = zext(32, load(8, sp - 8))
+    store(8, sp - 8, zext(32, i2f(32, a, 32, 0, 0)))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.convert_i64_s: 0xB4)"
 @property record_f32_convert_i64_s bytes
 @when f32.convert_i64_s
 @ensure wasm_bytes("f32.convert_i64_s") == 1
 rule f32.convert_i64_s => emit 1, 0xB4
+means
+    a = load(8, sp - 8)
+    store(8, sp - 8, zext(32, i2f(32, a, 64, 1, 0)))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.convert_i64_u: 0xB5)"
 @property record_f32_convert_i64_u bytes
 @when f32.convert_i64_u
 @ensure wasm_bytes("f32.convert_i64_u") == 1
 rule f32.convert_i64_u => emit 1, 0xB5
+means
+    a = load(8, sp - 8)
+    store(8, sp - 8, zext(32, i2f(32, a, 64, 0, 0)))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.copysign: 0x98)"
 @property record_f32_copysign bytes
 @when f32.copysign
@@ -895,11 +1501,21 @@ rule f32.convert_i64_u => emit 1, 0xB5
 @when f32.copysign
 @ensure result("fp_copysign", 32)
 rule f32.copysign => emit 1, 0x98
+means
+    b = zext(32, load(8, sp - 8))
+    a = zext(32, load(8, sp - 16))
+    sp = sp - 8
+    store(8, sp - 8, (a & 0x7FFFFFFF) | (b & 0x80000000))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.demote_f64: 0xB6)"
 @property record_f32_demote_f64 bytes
 @when f32.demote_f64
 @ensure wasm_bytes("f32.demote_f64") == 1
 rule f32.demote_f64 => emit 1, 0xB6
+means
+    a = load(8, sp - 8)
+    store(8, sp - 8, zext(32, f2f(32, 64, a, 0)))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.div: 0x95)"
 @property record_f32_div bytes
 @when f32.div
@@ -909,6 +1525,12 @@ rule f32.demote_f64 => emit 1, 0xB6
 @when f32.div
 @ensure result("fp_div", 32)
 rule f32.div => emit 1, 0x95
+means
+    b = zext(32, load(8, sp - 8))
+    a = zext(32, load(8, sp - 16))
+    sp = sp - 8
+    store(8, sp - 8, zext(32, fdiv(32, a, b, 0)))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.eq: 0x5B)"
 @property record_f32_eq bytes
 @when f32.eq
@@ -918,6 +1540,12 @@ rule f32.div => emit 1, 0x95
 @when f32.eq
 @ensure result("fp_eq", 32)
 rule f32.eq => emit 1, 0x5B
+means
+    b = zext(32, load(8, sp - 8))
+    a = zext(32, load(8, sp - 16))
+    sp = sp - 8
+    store(8, sp - 8, feq(32, a, b))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.floor: 0x8E)"
 @property record_f32_floor bytes
 @when f32.floor
@@ -927,6 +1555,10 @@ rule f32.eq => emit 1, 0x5B
 @when f32.floor
 @ensure result("fp_round2", 32)
 rule f32.floor => emit 1, 0x8E
+means
+    a = zext(32, load(8, sp - 8))
+    store(8, sp - 8, zext(32, frint(32, a, 2)))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.ge: 0x60)"
 @property record_f32_ge bytes
 @when f32.ge
@@ -936,6 +1568,12 @@ rule f32.floor => emit 1, 0x8E
 @when f32.ge
 @ensure result("fp_ge", 32)
 rule f32.ge => emit 1, 0x60
+means
+    b = zext(32, load(8, sp - 8))
+    a = zext(32, load(8, sp - 16))
+    sp = sp - 8
+    store(8, sp - 8, fle(32, b, a))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.gt: 0x5E)"
 @property record_f32_gt bytes
 @when f32.gt
@@ -945,6 +1583,12 @@ rule f32.ge => emit 1, 0x60
 @when f32.gt
 @ensure result("fp_gt", 32)
 rule f32.gt => emit 1, 0x5E
+means
+    b = zext(32, load(8, sp - 8))
+    a = zext(32, load(8, sp - 16))
+    sp = sp - 8
+    store(8, sp - 8, flt(32, b, a))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.le: 0x5F)"
 @property record_f32_le bytes
 @when f32.le
@@ -954,6 +1598,12 @@ rule f32.gt => emit 1, 0x5E
 @when f32.le
 @ensure result("fp_le", 32)
 rule f32.le => emit 1, 0x5F
+means
+    b = zext(32, load(8, sp - 8))
+    a = zext(32, load(8, sp - 16))
+    sp = sp - 8
+    store(8, sp - 8, fle(32, a, b))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.lt: 0x5D)"
 @property record_f32_lt bytes
 @when f32.lt
@@ -963,6 +1613,12 @@ rule f32.le => emit 1, 0x5F
 @when f32.lt
 @ensure result("fp_lt", 32)
 rule f32.lt => emit 1, 0x5D
+means
+    b = zext(32, load(8, sp - 8))
+    a = zext(32, load(8, sp - 16))
+    sp = sp - 8
+    store(8, sp - 8, flt(32, a, b))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.max: 0x97)"
 @property record_f32_max bytes
 @when f32.max
@@ -972,6 +1628,16 @@ rule f32.lt => emit 1, 0x5D
 @when f32.max
 @ensure result("fp_max", 32)
 rule f32.max => emit 1, 0x97
+means
+    b = zext(32, load(8, sp - 8))
+    a = zext(32, load(8, sp - 16))
+    sp = sp - 8
+    if fisnan(32, a) | fisnan(32, b)
+        store(8, sp - 8, 0x7FC00000)
+    else
+        store(8, sp - 8, zext(32, fmax(32, a, b)))
+    end
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.min: 0x96)"
 @property record_f32_min bytes
 @when f32.min
@@ -981,6 +1647,16 @@ rule f32.max => emit 1, 0x97
 @when f32.min
 @ensure result("fp_min", 32)
 rule f32.min => emit 1, 0x96
+means
+    b = zext(32, load(8, sp - 8))
+    a = zext(32, load(8, sp - 16))
+    sp = sp - 8
+    if fisnan(32, a) | fisnan(32, b)
+        store(8, sp - 8, 0x7FC00000)
+    else
+        store(8, sp - 8, zext(32, fmin(32, a, b)))
+    end
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.mul: 0x94)"
 @property record_f32_mul bytes
 @when f32.mul
@@ -990,6 +1666,12 @@ rule f32.min => emit 1, 0x96
 @when f32.mul
 @ensure result("fp_mul", 32)
 rule f32.mul => emit 1, 0x94
+means
+    b = zext(32, load(8, sp - 8))
+    a = zext(32, load(8, sp - 16))
+    sp = sp - 8
+    store(8, sp - 8, zext(32, fmul(32, a, b, 0)))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.ne: 0x5C)"
 @property record_f32_ne bytes
 @when f32.ne
@@ -999,6 +1681,12 @@ rule f32.mul => emit 1, 0x94
 @when f32.ne
 @ensure result("fp_ne", 32)
 rule f32.ne => emit 1, 0x5C
+means
+    b = zext(32, load(8, sp - 8))
+    a = zext(32, load(8, sp - 16))
+    sp = sp - 8
+    store(8, sp - 8, feq(32, a, b) == 0)
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.nearest: 0x90)"
 @property record_f32_nearest bytes
 @when f32.nearest
@@ -1008,6 +1696,10 @@ rule f32.ne => emit 1, 0x5C
 @when f32.nearest
 @ensure result("fp_round0", 32)
 rule f32.nearest => emit 1, 0x90
+means
+    a = zext(32, load(8, sp - 8))
+    store(8, sp - 8, zext(32, frint(32, a, 0)))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.neg: 0x8C)"
 @property record_f32_neg bytes
 @when f32.neg
@@ -1017,11 +1709,19 @@ rule f32.nearest => emit 1, 0x90
 @when f32.neg
 @ensure result("fp_neg", 32)
 rule f32.neg => emit 1, 0x8C
+means
+    a = zext(32, load(8, sp - 8))
+    store(8, sp - 8, a ^ 0x80000000)
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.reinterpret_i32: 0xBE)"
 @property record_f32_reinterpret_i32 bytes
 @when f32.reinterpret_i32
 @ensure wasm_bytes("f32.reinterpret_i32") == 1
 rule f32.reinterpret_i32 => emit 1, 0xBE
+means
+    a = zext(32, load(8, sp - 8))
+    store(8, sp - 8, a)
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.sqrt: 0x91)"
 @property record_f32_sqrt bytes
 @when f32.sqrt
@@ -1031,6 +1731,10 @@ rule f32.reinterpret_i32 => emit 1, 0xBE
 @when f32.sqrt
 @ensure result("fp_sqrt", 32)
 rule f32.sqrt => emit 1, 0x91
+means
+    a = zext(32, load(8, sp - 8))
+    store(8, sp - 8, zext(32, fsqrt(32, a, 0)))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.sub: 0x93)"
 @property record_f32_sub bytes
 @when f32.sub
@@ -1040,6 +1744,12 @@ rule f32.sqrt => emit 1, 0x91
 @when f32.sub
 @ensure result("fp_sub", 32)
 rule f32.sub => emit 1, 0x93
+means
+    b = zext(32, load(8, sp - 8))
+    a = zext(32, load(8, sp - 16))
+    sp = sp - 8
+    store(8, sp - 8, zext(32, fsub(32, a, b, 0)))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.trunc: 0x8F)"
 @property record_f32_trunc bytes
 @when f32.trunc
@@ -1049,6 +1759,10 @@ rule f32.sub => emit 1, 0x93
 @when f32.trunc
 @ensure result("fp_round1", 32)
 rule f32.trunc => emit 1, 0x8F
+means
+    a = zext(32, load(8, sp - 8))
+    store(8, sp - 8, zext(32, frint(32, a, 1)))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.abs: 0x99)"
 @property record_f64_abs bytes
 @when f64.abs
@@ -1058,6 +1772,10 @@ rule f32.trunc => emit 1, 0x8F
 @when f64.abs
 @ensure result("fp_abs", 64)
 rule f64.abs => emit 1, 0x99
+means
+    a = load(8, sp - 8)
+    store(8, sp - 8, a & 0x7FFFFFFFFFFFFFFF)
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.add: 0xA0)"
 @property record_f64_add bytes
 @when f64.add
@@ -1067,6 +1785,12 @@ rule f64.abs => emit 1, 0x99
 @when f64.add
 @ensure result("fp_add", 64)
 rule f64.add => emit 1, 0xA0
+means
+    b = load(8, sp - 8)
+    a = load(8, sp - 16)
+    sp = sp - 8
+    store(8, sp - 8, fadd(64, a, b, 0))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.ceil: 0x9B)"
 @property record_f64_ceil bytes
 @when f64.ceil
@@ -1076,26 +1800,46 @@ rule f64.add => emit 1, 0xA0
 @when f64.ceil
 @ensure result("fp_round3", 64)
 rule f64.ceil => emit 1, 0x9B
+means
+    a = load(8, sp - 8)
+    store(8, sp - 8, frint(64, a, 3))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.convert_i32_s: 0xB7)"
 @property record_f64_convert_i32_s bytes
 @when f64.convert_i32_s
 @ensure wasm_bytes("f64.convert_i32_s") == 1
 rule f64.convert_i32_s => emit 1, 0xB7
+means
+    a = zext(32, load(8, sp - 8))
+    store(8, sp - 8, i2f(64, sext(32, a), 32, 1, 0))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.convert_i32_u: 0xB8)"
 @property record_f64_convert_i32_u bytes
 @when f64.convert_i32_u
 @ensure wasm_bytes("f64.convert_i32_u") == 1
 rule f64.convert_i32_u => emit 1, 0xB8
+means
+    a = zext(32, load(8, sp - 8))
+    store(8, sp - 8, i2f(64, a, 32, 0, 0))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.convert_i64_s: 0xB9)"
 @property record_f64_convert_i64_s bytes
 @when f64.convert_i64_s
 @ensure wasm_bytes("f64.convert_i64_s") == 1
 rule f64.convert_i64_s => emit 1, 0xB9
+means
+    a = load(8, sp - 8)
+    store(8, sp - 8, i2f(64, a, 64, 1, 0))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.convert_i64_u: 0xBA)"
 @property record_f64_convert_i64_u bytes
 @when f64.convert_i64_u
 @ensure wasm_bytes("f64.convert_i64_u") == 1
 rule f64.convert_i64_u => emit 1, 0xBA
+means
+    a = load(8, sp - 8)
+    store(8, sp - 8, i2f(64, a, 64, 0, 0))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.copysign: 0xA6)"
 @property record_f64_copysign bytes
 @when f64.copysign
@@ -1105,6 +1849,12 @@ rule f64.convert_i64_u => emit 1, 0xBA
 @when f64.copysign
 @ensure result("fp_copysign", 64)
 rule f64.copysign => emit 1, 0xA6
+means
+    b = load(8, sp - 8)
+    a = load(8, sp - 16)
+    sp = sp - 8
+    store(8, sp - 8, (a & 0x7FFFFFFFFFFFFFFF) | (b & 0x8000000000000000))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.div: 0xA3)"
 @property record_f64_div bytes
 @when f64.div
@@ -1114,6 +1864,12 @@ rule f64.copysign => emit 1, 0xA6
 @when f64.div
 @ensure result("fp_div", 64)
 rule f64.div => emit 1, 0xA3
+means
+    b = load(8, sp - 8)
+    a = load(8, sp - 16)
+    sp = sp - 8
+    store(8, sp - 8, fdiv(64, a, b, 0))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.eq: 0x61)"
 @property record_f64_eq bytes
 @when f64.eq
@@ -1123,6 +1879,12 @@ rule f64.div => emit 1, 0xA3
 @when f64.eq
 @ensure result("fp_eq", 64)
 rule f64.eq => emit 1, 0x61
+means
+    b = load(8, sp - 8)
+    a = load(8, sp - 16)
+    sp = sp - 8
+    store(8, sp - 8, feq(64, a, b))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.floor: 0x9C)"
 @property record_f64_floor bytes
 @when f64.floor
@@ -1132,6 +1894,10 @@ rule f64.eq => emit 1, 0x61
 @when f64.floor
 @ensure result("fp_round2", 64)
 rule f64.floor => emit 1, 0x9C
+means
+    a = load(8, sp - 8)
+    store(8, sp - 8, frint(64, a, 2))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.ge: 0x66)"
 @property record_f64_ge bytes
 @when f64.ge
@@ -1141,6 +1907,12 @@ rule f64.floor => emit 1, 0x9C
 @when f64.ge
 @ensure result("fp_ge", 64)
 rule f64.ge => emit 1, 0x66
+means
+    b = load(8, sp - 8)
+    a = load(8, sp - 16)
+    sp = sp - 8
+    store(8, sp - 8, fle(64, b, a))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.gt: 0x64)"
 @property record_f64_gt bytes
 @when f64.gt
@@ -1150,6 +1922,12 @@ rule f64.ge => emit 1, 0x66
 @when f64.gt
 @ensure result("fp_gt", 64)
 rule f64.gt => emit 1, 0x64
+means
+    b = load(8, sp - 8)
+    a = load(8, sp - 16)
+    sp = sp - 8
+    store(8, sp - 8, flt(64, b, a))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.le: 0x65)"
 @property record_f64_le bytes
 @when f64.le
@@ -1159,6 +1937,12 @@ rule f64.gt => emit 1, 0x64
 @when f64.le
 @ensure result("fp_le", 64)
 rule f64.le => emit 1, 0x65
+means
+    b = load(8, sp - 8)
+    a = load(8, sp - 16)
+    sp = sp - 8
+    store(8, sp - 8, fle(64, a, b))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.lt: 0x63)"
 @property record_f64_lt bytes
 @when f64.lt
@@ -1168,6 +1952,12 @@ rule f64.le => emit 1, 0x65
 @when f64.lt
 @ensure result("fp_lt", 64)
 rule f64.lt => emit 1, 0x63
+means
+    b = load(8, sp - 8)
+    a = load(8, sp - 16)
+    sp = sp - 8
+    store(8, sp - 8, flt(64, a, b))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.max: 0xA5)"
 @property record_f64_max bytes
 @when f64.max
@@ -1177,6 +1967,16 @@ rule f64.lt => emit 1, 0x63
 @when f64.max
 @ensure result("fp_max", 64)
 rule f64.max => emit 1, 0xA5
+means
+    b = load(8, sp - 8)
+    a = load(8, sp - 16)
+    sp = sp - 8
+    if fisnan(64, a) | fisnan(64, b)
+        store(8, sp - 8, 0x7FF8000000000000)
+    else
+        store(8, sp - 8, fmax(64, a, b))
+    end
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.min: 0xA4)"
 @property record_f64_min bytes
 @when f64.min
@@ -1186,6 +1986,16 @@ rule f64.max => emit 1, 0xA5
 @when f64.min
 @ensure result("fp_min", 64)
 rule f64.min => emit 1, 0xA4
+means
+    b = load(8, sp - 8)
+    a = load(8, sp - 16)
+    sp = sp - 8
+    if fisnan(64, a) | fisnan(64, b)
+        store(8, sp - 8, 0x7FF8000000000000)
+    else
+        store(8, sp - 8, fmin(64, a, b))
+    end
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.mul: 0xA2)"
 @property record_f64_mul bytes
 @when f64.mul
@@ -1195,6 +2005,12 @@ rule f64.min => emit 1, 0xA4
 @when f64.mul
 @ensure result("fp_mul", 64)
 rule f64.mul => emit 1, 0xA2
+means
+    b = load(8, sp - 8)
+    a = load(8, sp - 16)
+    sp = sp - 8
+    store(8, sp - 8, fmul(64, a, b, 0))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.ne: 0x62)"
 @property record_f64_ne bytes
 @when f64.ne
@@ -1204,6 +2020,12 @@ rule f64.mul => emit 1, 0xA2
 @when f64.ne
 @ensure result("fp_ne", 64)
 rule f64.ne => emit 1, 0x62
+means
+    b = load(8, sp - 8)
+    a = load(8, sp - 16)
+    sp = sp - 8
+    store(8, sp - 8, feq(64, a, b) == 0)
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.nearest: 0x9E)"
 @property record_f64_nearest bytes
 @when f64.nearest
@@ -1213,6 +2035,10 @@ rule f64.ne => emit 1, 0x62
 @when f64.nearest
 @ensure result("fp_round0", 64)
 rule f64.nearest => emit 1, 0x9E
+means
+    a = load(8, sp - 8)
+    store(8, sp - 8, frint(64, a, 0))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.neg: 0x9A)"
 @property record_f64_neg bytes
 @when f64.neg
@@ -1222,16 +2048,28 @@ rule f64.nearest => emit 1, 0x9E
 @when f64.neg
 @ensure result("fp_neg", 64)
 rule f64.neg => emit 1, 0x9A
+means
+    a = load(8, sp - 8)
+    store(8, sp - 8, a ^ 0x8000000000000000)
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.promote_f32: 0xBB)"
 @property record_f64_promote_f32 bytes
 @when f64.promote_f32
 @ensure wasm_bytes("f64.promote_f32") == 1
 rule f64.promote_f32 => emit 1, 0xBB
+means
+    a = zext(32, load(8, sp - 8))
+    store(8, sp - 8, f2f(64, 32, a, 0))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.reinterpret_i64: 0xBF)"
 @property record_f64_reinterpret_i64 bytes
 @when f64.reinterpret_i64
 @ensure wasm_bytes("f64.reinterpret_i64") == 1
 rule f64.reinterpret_i64 => emit 1, 0xBF
+means
+    a = load(8, sp - 8)
+    store(8, sp - 8, a)
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.sqrt: 0x9F)"
 @property record_f64_sqrt bytes
 @when f64.sqrt
@@ -1241,6 +2079,10 @@ rule f64.reinterpret_i64 => emit 1, 0xBF
 @when f64.sqrt
 @ensure result("fp_sqrt", 64)
 rule f64.sqrt => emit 1, 0x9F
+means
+    a = load(8, sp - 8)
+    store(8, sp - 8, fsqrt(64, a, 0))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.sub: 0xA1)"
 @property record_f64_sub bytes
 @when f64.sub
@@ -1250,6 +2092,12 @@ rule f64.sqrt => emit 1, 0x9F
 @when f64.sub
 @ensure result("fp_sub", 64)
 rule f64.sub => emit 1, 0xA1
+means
+    b = load(8, sp - 8)
+    a = load(8, sp - 16)
+    sp = sp - 8
+    store(8, sp - 8, fsub(64, a, b, 0))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.trunc: 0x9D)"
 @property record_f64_trunc bytes
 @when f64.trunc
@@ -1259,6 +2107,10 @@ rule f64.sub => emit 1, 0xA1
 @when f64.trunc
 @ensure result("fp_round1", 64)
 rule f64.trunc => emit 1, 0x9D
+means
+    a = load(8, sp - 8)
+    store(8, sp - 8, frint(64, a, 1))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f32.const: 0x43)"
 @property record_f32_const bytes
 @given bits:u32
@@ -1267,6 +2119,10 @@ rule f64.trunc => emit 1, 0x9D
 rule f32.const bits
     emit 1, 0x43
     emit 4, bits
+end
+means
+    store(8, sp, zext(32, bits))
+    sp = sp + 8
 end
 @from "WebAssembly Core Spec 2.0, §5.4.7 Numeric Instructions (f64.const: 0x44)"
 @property record_f64_const bytes
@@ -1277,6 +2133,10 @@ rule f64.const bits
     emit 1, 0x44
     emit 8, bits
 end
+means
+    store(8, sp, bits)
+    sp = sp + 8
+end
 
 ; ---- Memory, Bulk Memory & SIMD v128 Load/Store Instructions ----
 
@@ -1285,6 +2145,10 @@ end
 @when memory.size
 @ensure wasm_bytes("memory.size") == 1
 rule memory.size => emit 1, 0x3F, 0x00
+means
+    store(8, sp, lshr(memsize, 16))
+    sp = sp + 8
+end
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (memory.grow: 0x40)"
 @property record_memory_grow bytes
 @when memory.grow
@@ -1305,6 +2169,14 @@ rule i32.load a, o
     uleb a
     uleb o
 end
+means
+    ea = zext(32, load(8, sp - 8)) + zext(32, o)
+    if ule(memsize, ea) | ult(memsize - ea, 4)
+        trap "out of bounds memory access"
+    end
+    raw = load(4, membase + ea)
+    store(8, sp - 8, zext(32, raw))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i64.load: 0x29)"
 @property i64_load bytes
 @given n:u32
@@ -1320,6 +2192,14 @@ rule i64.load a, o
     uleb a
     uleb o
 end
+means
+    ea = zext(32, load(8, sp - 8)) + zext(32, o)
+    if ule(memsize, ea) | ult(memsize - ea, 8)
+        trap "out of bounds memory access"
+    end
+    raw = load(8, membase + ea)
+    store(8, sp - 8, raw)
+end
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (f32.load: 0x2A)"
 @property record_f32_load bytes
 @given a:u32, o:u32
@@ -1332,6 +2212,14 @@ rule f32.load a, o
     uleb a
     uleb o
 end
+means
+    ea = zext(32, load(8, sp - 8)) + zext(32, o)
+    if ule(memsize, ea) | ult(memsize - ea, 4)
+        trap "out of bounds memory access"
+    end
+    raw = load(4, membase + ea)
+    store(8, sp - 8, zext(32, raw))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (f64.load: 0x2B)"
 @property record_f64_load bytes
 @given a:u32, o:u32
@@ -1343,6 +2231,14 @@ rule f64.load a, o
     emit 1, 0x2B
     uleb a
     uleb o
+end
+means
+    ea = zext(32, load(8, sp - 8)) + zext(32, o)
+    if ule(memsize, ea) | ult(memsize - ea, 8)
+        trap "out of bounds memory access"
+    end
+    raw = load(8, membase + ea)
+    store(8, sp - 8, raw)
 end
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i32.load8_s: 0x2C)"
 @property i32_load8_s bytes
@@ -1358,6 +2254,14 @@ rule i32.load8_s a, o
     uleb a
     uleb o
 end
+means
+    ea = zext(32, load(8, sp - 8)) + zext(32, o)
+    if ule(memsize, ea) | ult(memsize - ea, 1)
+        trap "out of bounds memory access"
+    end
+    raw = load(1, membase + ea)
+    store(8, sp - 8, zext(32, sext(8, raw)))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i32.load8_u: 0x2D)"
 @property i32_load8_u bytes
 @given n:u32
@@ -1371,6 +2275,14 @@ rule i32.load8_u a, o
     emit 1, 0x2D
     uleb a
     uleb o
+end
+means
+    ea = zext(32, load(8, sp - 8)) + zext(32, o)
+    if ule(memsize, ea) | ult(memsize - ea, 1)
+        trap "out of bounds memory access"
+    end
+    raw = load(1, membase + ea)
+    store(8, sp - 8, zext(8, raw))
 end
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i32.load16_s: 0x2E)"
 @property i32_load16_s bytes
@@ -1387,6 +2299,14 @@ rule i32.load16_s a, o
     uleb a
     uleb o
 end
+means
+    ea = zext(32, load(8, sp - 8)) + zext(32, o)
+    if ule(memsize, ea) | ult(memsize - ea, 2)
+        trap "out of bounds memory access"
+    end
+    raw = load(2, membase + ea)
+    store(8, sp - 8, zext(32, sext(16, raw)))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i32.load16_u: 0x2F)"
 @property i32_load16_u bytes
 @given n:u32
@@ -1402,6 +2322,14 @@ rule i32.load16_u a, o
     uleb a
     uleb o
 end
+means
+    ea = zext(32, load(8, sp - 8)) + zext(32, o)
+    if ule(memsize, ea) | ult(memsize - ea, 2)
+        trap "out of bounds memory access"
+    end
+    raw = load(2, membase + ea)
+    store(8, sp - 8, zext(16, raw))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i64.load8_s: 0x30)"
 @property record_i64_load8_s bytes
 @given a:u32, o:u32
@@ -1413,6 +2341,14 @@ rule i64.load8_s a, o
     emit 1, 0x30
     uleb a
     uleb o
+end
+means
+    ea = zext(32, load(8, sp - 8)) + zext(32, o)
+    if ule(memsize, ea) | ult(memsize - ea, 1)
+        trap "out of bounds memory access"
+    end
+    raw = load(1, membase + ea)
+    store(8, sp - 8, sext(8, raw))
 end
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i64.load8_u: 0x31)"
 @property i64_load8_u bytes
@@ -1428,6 +2364,14 @@ rule i64.load8_u a, o
     uleb a
     uleb o
 end
+means
+    ea = zext(32, load(8, sp - 8)) + zext(32, o)
+    if ule(memsize, ea) | ult(memsize - ea, 1)
+        trap "out of bounds memory access"
+    end
+    raw = load(1, membase + ea)
+    store(8, sp - 8, zext(8, raw))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i64.load16_s: 0x32)"
 @property record_i64_load16_s bytes
 @given a:u32, o:u32
@@ -1439,6 +2383,14 @@ rule i64.load16_s a, o
     emit 1, 0x32
     uleb a
     uleb o
+end
+means
+    ea = zext(32, load(8, sp - 8)) + zext(32, o)
+    if ule(memsize, ea) | ult(memsize - ea, 2)
+        trap "out of bounds memory access"
+    end
+    raw = load(2, membase + ea)
+    store(8, sp - 8, sext(16, raw))
 end
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i64.load16_u: 0x33)"
 @property record_i64_load16_u bytes
@@ -1452,6 +2404,14 @@ rule i64.load16_u a, o
     uleb a
     uleb o
 end
+means
+    ea = zext(32, load(8, sp - 8)) + zext(32, o)
+    if ule(memsize, ea) | ult(memsize - ea, 2)
+        trap "out of bounds memory access"
+    end
+    raw = load(2, membase + ea)
+    store(8, sp - 8, zext(16, raw))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i64.load32_s: 0x34)"
 @property record_i64_load32_s bytes
 @given a:u32, o:u32
@@ -1463,6 +2423,14 @@ rule i64.load32_s a, o
     emit 1, 0x34
     uleb a
     uleb o
+end
+means
+    ea = zext(32, load(8, sp - 8)) + zext(32, o)
+    if ule(memsize, ea) | ult(memsize - ea, 4)
+        trap "out of bounds memory access"
+    end
+    raw = load(4, membase + ea)
+    store(8, sp - 8, sext(32, raw))
 end
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i64.load32_u: 0x35)"
 @property i64_load32_u bytes
@@ -1479,6 +2447,14 @@ rule i64.load32_u a, o
     uleb a
     uleb o
 end
+means
+    ea = zext(32, load(8, sp - 8)) + zext(32, o)
+    if ule(memsize, ea) | ult(memsize - ea, 4)
+        trap "out of bounds memory access"
+    end
+    raw = load(4, membase + ea)
+    store(8, sp - 8, zext(32, raw))
+end
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i32.store: 0x36)"
 @property i32_store bytes
 @given n:u32
@@ -1493,6 +2469,15 @@ rule i32.store a, o
     emit 1, 0x36
     uleb a
     uleb o
+end
+means
+    val = load(8, sp - 8)
+    ea = zext(32, load(8, sp - 16)) + zext(32, o)
+    if ule(memsize, ea) | ult(memsize - ea, 4)
+        trap "out of bounds memory access"
+    end
+    sp = sp - 16
+    store(4, membase + ea, val)
 end
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i64.store: 0x37)"
 @property i64_store bytes
@@ -1509,6 +2494,15 @@ rule i64.store a, o
     uleb a
     uleb o
 end
+means
+    val = load(8, sp - 8)
+    ea = zext(32, load(8, sp - 16)) + zext(32, o)
+    if ule(memsize, ea) | ult(memsize - ea, 8)
+        trap "out of bounds memory access"
+    end
+    sp = sp - 16
+    store(8, membase + ea, val)
+end
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (f32.store: 0x38)"
 @property record_f32_store bytes
 @given a:u32, o:u32
@@ -1521,6 +2515,15 @@ rule f32.store a, o
     uleb a
     uleb o
 end
+means
+    val = load(8, sp - 8)
+    ea = zext(32, load(8, sp - 16)) + zext(32, o)
+    if ule(memsize, ea) | ult(memsize - ea, 4)
+        trap "out of bounds memory access"
+    end
+    sp = sp - 16
+    store(4, membase + ea, val)
+end
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (f64.store: 0x39)"
 @property record_f64_store bytes
 @given a:u32, o:u32
@@ -1532,6 +2535,15 @@ rule f64.store a, o
     emit 1, 0x39
     uleb a
     uleb o
+end
+means
+    val = load(8, sp - 8)
+    ea = zext(32, load(8, sp - 16)) + zext(32, o)
+    if ule(memsize, ea) | ult(memsize - ea, 8)
+        trap "out of bounds memory access"
+    end
+    sp = sp - 16
+    store(8, membase + ea, val)
 end
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i32.store8: 0x3A)"
 @property i32_store8 bytes
@@ -1547,6 +2559,15 @@ rule i32.store8 a, o
     uleb a
     uleb o
 end
+means
+    val = load(8, sp - 8)
+    ea = zext(32, load(8, sp - 16)) + zext(32, o)
+    if ule(memsize, ea) | ult(memsize - ea, 1)
+        trap "out of bounds memory access"
+    end
+    sp = sp - 16
+    store(1, membase + ea, val)
+end
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i32.store16: 0x3B)"
 @property record_i32_store16 bytes
 @given a:u32, o:u32
@@ -1558,6 +2579,15 @@ rule i32.store16 a, o
     emit 1, 0x3B
     uleb a
     uleb o
+end
+means
+    val = load(8, sp - 8)
+    ea = zext(32, load(8, sp - 16)) + zext(32, o)
+    if ule(memsize, ea) | ult(memsize - ea, 2)
+        trap "out of bounds memory access"
+    end
+    sp = sp - 16
+    store(2, membase + ea, val)
 end
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i64.store8: 0x3C)"
 @property i64_store8 bytes
@@ -1573,6 +2603,15 @@ rule i64.store8 a, o
     uleb a
     uleb o
 end
+means
+    val = load(8, sp - 8)
+    ea = zext(32, load(8, sp - 16)) + zext(32, o)
+    if ule(memsize, ea) | ult(memsize - ea, 1)
+        trap "out of bounds memory access"
+    end
+    sp = sp - 16
+    store(1, membase + ea, val)
+end
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i64.store16: 0x3D)"
 @property record_i64_store16 bytes
 @given a:u32, o:u32
@@ -1584,6 +2623,15 @@ rule i64.store16 a, o
     emit 1, 0x3D
     uleb a
     uleb o
+end
+means
+    val = load(8, sp - 8)
+    ea = zext(32, load(8, sp - 16)) + zext(32, o)
+    if ule(memsize, ea) | ult(memsize - ea, 2)
+        trap "out of bounds memory access"
+    end
+    sp = sp - 16
+    store(2, membase + ea, val)
 end
 @from "WebAssembly Core Spec 2.0, §5.4.6 Memory Instructions (i64.store32: 0x3E)"
 @property i64_store32 bytes
@@ -1599,6 +2647,15 @@ rule i64.store32 a, o
     emit 1, 0x3E
     uleb a
     uleb o
+end
+means
+    val = load(8, sp - 8)
+    ea = zext(32, load(8, sp - 16)) + zext(32, o)
+    if ule(memsize, ea) | ult(memsize - ea, 4)
+        trap "out of bounds memory access"
+    end
+    sp = sp - 16
+    store(4, membase + ea, val)
 end
 @from "WebAssembly Core Spec 2.0, §5.4.8 Vector Memory (v128.load: 0xFD 0x00)"
 @property record_v128_load bytes
