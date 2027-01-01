@@ -51,6 +51,23 @@ python3 spikes/wasm_profile_costs.py build/images \
 | `6733c21` | 6,757 | Fold 54 scaled loads into first-page accesses |
 | `3279d16` | 6,412 | Preserve the address bound across 23 store value computations |
 
+The [final comparison](selfhost-3279d16.json) on CPU 3 ran three
+rotated rounds. The table reports execution thread CPU seconds with
+compilation and instantiation outside the timer. Every output matched
+the native 32,472-byte assembler.
+
+| Engine | Round 1 | Round 2 | Round 3 | Median |
+|---|---:|---:|---:|---:|
+| Fiat `8208a9a` | 78.80 | 86.67 | 86.83 | 86.67 |
+| Fiat `3279d16` | 45.41 | 57.12 | 51.23 | 51.23 |
+| Wasmtime | 38.92 | 41.62 | 42.26 | 41.62 |
+
+Across the three rounds, Fiat improved by 1.74×, 1.52× and 1.69×.
+The ratio of medians was **1.69×** and the final build took **1.23×**
+Wasmtime's time. Wasmtime won each round. These measurements support a
+gain for the combined changes. The comparisons below ran separately,
+so the difference between their medians cannot isolate the store rule.
+
 The [pinning comparison](selfhost-pin.json) ran three rotated rounds
 against `8208a9a` on CPU 3. In each round the pinned build finished
 faster. Baseline/current CPU ratios were 1.07×, 2.26× and 1.17×. The
