@@ -1,0 +1,76 @@
+; wasm-fp-a64.fi – Wasm scalar arithmetic on AArch64. Include after lira-a64.fi.
+; r0 and r1 hold raw bits. Return raw bits in r0, zero-extended for f32/i32.
+; Clobber v0, v1, NZCV and FPSR. The entry adapter supplies round-to-nearest
+; even with subnormals enabled and FP exceptions masked.
+;
+; Lira names x19..x23 s0..s4. The single-precision aliases of d0 and d1
+; are f0 and f1 in a64.fi. Scalar writes to f0 clear the high half of d0.
+
+rule wl.fp_pair
+    fmov d0, r0
+    fmov d1, r1
+end
+
+rule wl.fp_binary op, lhs, rhs
+    wl.fp_pair
+    op lhs, lhs, rhs
+    fmov r0, d0
+end
+
+rule wl.f32_add => wl.fp_binary fadd, f0, f1
+rule wl.f32_sub => wl.fp_binary fsub, f0, f1
+rule wl.f32_mul => wl.fp_binary fmul, f0, f1
+rule wl.f32_div => wl.fp_binary fdiv, f0, f1
+rule wl.f64_add => wl.fp_binary fadd, d0, d1
+rule wl.f64_sub => wl.fp_binary fsub, d0, d1
+rule wl.f64_mul => wl.fp_binary fmul, d0, d1
+rule wl.f64_div => wl.fp_binary fdiv, d0, d1
+
+rule wl.fp_unary op, value
+    fmov d0, r0
+    op value, value
+    fmov r0, d0
+end
+
+rule wl.f32_sqrt    => wl.fp_unary fsqrt, f0
+rule wl.f32_nearest => wl.fp_unary frintn, f0
+rule wl.f32_floor   => wl.fp_unary frintm, f0
+rule wl.f32_ceil    => wl.fp_unary frintp, f0
+rule wl.f32_trunc   => wl.fp_unary frintz, f0
+rule wl.f64_sqrt    => wl.fp_unary fsqrt, d0
+rule wl.f64_nearest => wl.fp_unary frintn, d0
+rule wl.f64_floor   => wl.fp_unary frintm, d0
+rule wl.f64_ceil    => wl.fp_unary frintp, d0
+rule wl.f64_trunc   => wl.fp_unary frintz, d0
+
+; Scalar precision changes are missing from gen/a64-ext.fi.
+rule wl.f32_demote_f64
+    fmov d0, r0
+    emit 4, 0x1E624000   ; fcvt s0, d0
+    fmov r0, d0
+end
+rule wl.f64_promote_f32
+    fmov d0, r0
+    emit 4, 0x1E22C000   ; fcvt d0, s0
+    fmov r0, d0
+end
+
+@says "On unordered inputs FCMP sets NZCV to 0011. Only NE should succeed, so reverse the operands for LT and LE and use GT and GE."
+rule wl.fp_compare lhs, rhs, select
+    wl.fp_pair
+    fcmp lhs, rhs
+    select r0
+end
+
+rule wl.f32_eq => wl.fp_compare f0, f1, cset.eq
+rule wl.f32_ne => wl.fp_compare f0, f1, cset.ne
+rule wl.f32_gt => wl.fp_compare f0, f1, cset.gt
+rule wl.f32_ge => wl.fp_compare f0, f1, cset.ge
+rule wl.f32_lt => wl.fp_compare f1, f0, cset.gt
+rule wl.f32_le => wl.fp_compare f1, f0, cset.ge
+rule wl.f64_eq => wl.fp_compare d0, d1, cset.eq
+rule wl.f64_ne => wl.fp_compare d0, d1, cset.ne
+rule wl.f64_gt => wl.fp_compare d0, d1, cset.gt
+rule wl.f64_ge => wl.fp_compare d0, d1, cset.ge
+rule wl.f64_lt => wl.fp_compare d1, d0, cset.gt
+rule wl.f64_le => wl.fp_compare d1, d0, cset.ge

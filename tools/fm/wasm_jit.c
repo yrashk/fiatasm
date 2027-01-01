@@ -1,15 +1,19 @@
-/* SysV AMD64 host for Wasm modules. Compile via libfiat in memory.
+/* Linux host for Wasm modules. Compile via libfiat in memory.
  * Guest arguments, locals and operands occupy a fresh bounded frame per call.
  * Code is published only after its mapping transitions from RW to RX. */
 #define _GNU_SOURCE
 #include "wasm_lower.h"
-#include "../../include/fiat.h"
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
 #ifdef __x86_64__
 #include <xmmintrin.h>
 #endif
+
+unsigned fw_abi_version(void) { return FW_ABI_VERSION; }
+
+#ifndef FW_RUNTIME_ONLY
+#include "../../include/fiat.h"
 
 static const struct {
     const char *path;
@@ -18,6 +22,7 @@ static const struct {
 } rules[] = {
 #include "wasm_rules.h"
 };
+#endif
 
 struct registration {
     struct registration *next;
@@ -59,14 +64,12 @@ const uint8_t *fw_image(const fw_program *p, size_t *size, size_t *slots) {
     return p->code;
 }
 
-static const char *publish(const Lower *l, fiat_bytes image, int execute, fw_program **out) {
-    if (image.size <= 0 || !image.data) return "empty native image";
+static const char *describe(const Lower *l, fw_program **out) {
     fw_program *p = calloc(1, sizeof *p + 2 * (l->nargs + l->nresults));
     if (!p) return "out of memory";
     p->module = l->module;
     p->start = l->start;
     p->fp = l->fp;
-    p->executable = execute;
     p->param_count = l->nargs;
     p->result_count = l->nresults;
     if (l->nresults) memcpy(p->params + l->nargs, l->results, l->nresults);
@@ -84,6 +87,38 @@ static const char *publish(const Lower *l, fiat_bytes image, int execute, fw_pro
     p->slots = l->locals + l->peak;
     if (!p->slots) p->slots = 1;
     if (l->nested) p->slots += 131072;
+    *out = p;
+    return NULL;
+}
+
+const char *fw_attach(const fw_module *m, const uint8_t *field, size_t field_size,
+                      fw_program **out) {
+    if (!out) return "missing program output";
+    *out = NULL;
+    if (!m || (!field && field_size)) return "missing export";
+#if defined(__aarch64__)
+    const char *arch = "a64";
+#elif defined(__riscv) && __riscv_xlen == 64
+    const char *arch = "rv64";
+#elif defined(__x86_64__)
+    const char *arch = "x64";
+#else
+#error Unsupported Wasm target
+#endif
+    Lower l = {.module = m, .arch = arch, .field = field, .field_size = field_size};
+    const char *error = fw_lower(m->bytes, m->size, &l);
+    if (!error) error = describe(&l, out);
+    free(l.text);
+    return error;
+}
+
+#ifndef FW_RUNTIME_ONLY
+static const char *publish(const Lower *l, fiat_bytes image, int execute, fw_program **out) {
+    if (image.size <= 0 || !image.data) return "empty native image";
+    fw_program *p;
+    const char *error = describe(l, &p);
+    if (error) return error;
+    p->executable = execute;
     p->size = (size_t)image.size;
     p->code = mmap(NULL, p->size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (p->code == MAP_FAILED) {
@@ -163,8 +198,13 @@ const char *fw_export(const fw_module *m, const uint8_t *field, size_t field_siz
 
 const char *fw_export_aot(const fw_module *m, const uint8_t *field, size_t field_size,
                           fw_program **out) {
+    return fw_export_aot_for(m, "x64", field, field_size, out);
+}
+
+const char *fw_export_aot_for(const fw_module *m, const char *target,
+                              const uint8_t *field, size_t field_size, fw_program **out) {
     if (!m) return "missing module";
-    return compile(m, "x64", m->bytes, m->size, field, field_size, 0, 0, out);
+    return compile(m, target, m->bytes, m->size, field, field_size, 0, 0, out);
 }
 
 const char *fw_start(const fw_module *m, int executable, fw_program **out) {
@@ -178,6 +218,8 @@ const char *fw_function(const fw_module *m, uint32_t index, int executable, fw_p
     if (!m) return "missing module";
     return compile(m, "x64", m->bytes, m->size, NULL, 0, !!executable, (int64_t)index + 1, out);
 }
+
+#endif /* FW_RUNTIME_ONLY */
 
 const char *fw_register(fw_instance *caller, fw_instance *provider,
                         const fw_program *p, fw_entry linked) {
@@ -588,6 +630,12 @@ static int invoke(fw_instance *instance, const fw_program *p, fw_entry linked,
         previous = _mm_getcsr();
         _mm_setcsr(0x1f80);
     }
+#elif defined(__aarch64__)
+    uint64_t fpcr, fpsr;
+    __asm__ volatile("mrs %0, fpcr\nmrs %1, fpsr\nmsr fpcr, xzr" : "=r"(fpcr), "=r"(fpsr));
+#elif defined(__riscv_flen)
+    unsigned fcsr;
+    __asm__ volatile("frcsr %0" : "=r"(fcsr));
 #endif
     if (instance) {
         uint64_t limit = instance->state[3], depth = instance->state[4];
@@ -607,6 +655,10 @@ static int invoke(fw_instance *instance, const fw_program *p, fw_entry linked,
     }
 #ifdef __x86_64__
     if (p->fp) _mm_setcsr(previous);
+#elif defined(__aarch64__)
+    __asm__ volatile("msr fpcr, %0\nmsr fpsr, %1" :: "r"(fpcr), "r"(fpsr));
+#elif defined(__riscv_flen)
+    __asm__ volatile("fscsr %0" :: "r"(fcsr));
 #endif
     if (!status) {
         for (size_t i = 0; i < p->nresults; ++i) {

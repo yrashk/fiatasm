@@ -1,4 +1,4 @@
-"""Cross-compile integer exports and run them with a freestanding C caller.
+"""Cross-compile scalar exports and run them with a freestanding C caller.
 
 Requires clang, ld.lld and QEMU user-mode. Guest code and test vectors enter
 the executable byte-for-byte via .incbin. No target sysroot is required.
@@ -15,6 +15,9 @@ import tempfile
 
 from wasm_integer import INTEGER, compile_export, image, library
 from wasm_suite import inventory
+
+FLOAT = ('f32', 'f64', 'f32_cmp', 'f64_cmp', 'f32_bitwise', 'f64_bitwise',
+         'conversions', 'float_misc', 'float_literals')
 
 # Linux write (64) and exit (93) on both targets. Return the first failing
 # row to the Python runner, preserving a useful diagnostic for large sets.
@@ -49,7 +52,7 @@ START = {
 CHECK = """
 typedef unsigned long long word;
 typedef int (*entry)(word *);
-extern const word vectors[][5];
+extern const word vectors[][6];
 word verify(void) {
     word slots[CAPACITY];
     for (word i = 0; i < COUNT; i++) {
@@ -58,7 +61,7 @@ word verify(void) {
         slots[0] = row[1];
         slots[1] = row[2];
         int status = entries[row[0]](slots);
-        if ((word)status != row[3] || (!status && slots[0] != row[4]))
+        if ((word)status != row[3] || (!status && (slots[0] & row[5]) != row[4]))
             return i + 1;
     }
     return 0;
@@ -97,7 +100,10 @@ def replay_cross(arch, images, calls):
             for index, args, (status, result), _ in calls:
                 if len(args) > 2:
                     raise ValueError('cross fixture takes at most two inputs')
-                out.write(struct.pack('<5Q', index, *args, *([0] * (2-len(args))), status, result))
+                mask = (1 << 64) - 1
+                if isinstance(result, tuple):
+                    result, mask = result
+                out.write(struct.pack('<6Q', index, *args, *([0] * (2-len(args))), status, result, mask))
         capacity = max(2, max(size for _, size in images))
         decls.append('static int (*const entries[])(unsigned long long *) = {' + ','.join(names) + '};')
         (root / 'check.c').write_text('\n'.join(decls) + CHECK)
@@ -111,10 +117,19 @@ def replay_cross(arch, images, calls):
             raise AssertionError(f'{arch}: failed row {failure}: {calls[failure-1]}')
 
 
+def expected_bits(arg):
+    value = arg['value']
+    if value not in ('nan:canonical', 'nan:arithmetic'):
+        return int(value)
+    quiet, magnitude = {'f32': (0x7fc00000, 0x7fffffff),
+                        'f64': (0x7ff8000000000000, 0x7fffffffffffffff)}[arg['type']]
+    return quiet, magnitude if value == 'nan:canonical' else quiet
+
+
 def run(lib, arch, path):
     import json
     images, calls = [], []
-    traps = {'integer divide by zero': 12, 'integer overflow': 13, 'unreachable': 11}
+    traps = {'invalid conversion to integer': 20, 'integer divide by zero': 12, 'integer overflow': 13, 'unreachable': 11}
     for cmd in json.loads(path.read_text())['commands']:
         if cmd['type'] == 'module':
             wasm = (path.parent / cmd['filename']).read_bytes()
@@ -126,7 +141,7 @@ def run(lib, arch, path):
                 images.append(cross_image(lib, arch, wasm, field))
             args = [int(arg['value']) for arg in cmd['action']['args']]
             expected = ((traps[cmd['text']], 0) if cmd['type'] == 'assert_trap'
-                        else (0, int(cmd['expected'][0]['value'])))
+                        else (0, expected_bits(cmd['expected'][0])))
             calls.append((exports[field], args, expected, cmd['line']))
         elif cmd['type'] not in ('assert_invalid', 'assert_malformed'):
             raise ValueError(cmd['type'])
@@ -141,5 +156,5 @@ if __name__ == '__main__':
     inventory(args.suite)
     lib = library()
     for target in START:
-        for script in INTEGER:
+        for script in INTEGER + FLOAT:
             run(lib, target, args.suite / (script + '.json'))

@@ -85,9 +85,9 @@ process.stdout.write(out);
 """
 
 
-def native(pairs):
+def native(pairs, arch='x64'):
     lines = [f'include "{ROOT}/lib/{lib}.fi"' for lib in
-             ('lira-x64', 'std', 'wasm-fp-x64', 'elf')]
+             (f'lira-{arch}', 'std', f'wasm-fp-{arch}', 'elf')]
     lines += ['start:', 'lea s0, inputs', 'again:', 'lea s1, outputs']
     for i, (width, op) in enumerate(OPS):
         lines += ['ld r0, [s0 + 0]', 'ld r1, [s0 + 8]',

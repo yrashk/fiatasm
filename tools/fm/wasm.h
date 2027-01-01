@@ -1,11 +1,15 @@
 /* WebAssembly Core 2.0 binary reader and Linux x86-64 runtime. */
 #ifndef FIAT_WASM_H
 #define FIAT_WASM_H
+#define FW_ABI_VERSION 1
 #include <stddef.h>
 #include <stdint.h>
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/* ABI of the C functions and trusted, position-independent entry images. */
+unsigned fw_abi_version(void);
 
 /* Check binary structure, including instruction boundaries. Does not check
  * static typing or instantiate code. Return NULL on success, otherwise a
@@ -23,7 +27,7 @@ const char *fw_compile(const uint8_t *bytes, size_t size, const uint8_t *field,
 /* AOT variant. The returned program owns a non-executable image. */
 const char *fw_aot(const uint8_t *bytes, size_t size, const uint8_t *field,
                    size_t field_size, fw_program **out);
-/* Cross-compile a leaf for "x64", "a64" or "rv64" (RV64IM). */
+/* Cross-compile a leaf for "x64", "a64" or "rv64" (RV64GC for floats). */
 const char *fw_aot_for(const char *target, const uint8_t *bytes, size_t size,
                        const uint8_t *field, size_t field_size, fw_program **out);
 /* Borrow position-independent entry bytes until fw_free. Stateless modes use
@@ -87,6 +91,13 @@ const char *fw_export(const fw_module *, const uint8_t *field, size_t field_size
  * Link the fw_image bytes as an fw_entry symbol and call fw_linked with
  * the corresponding program. Only pass trusted, matching native code. */
 typedef int (*fw_entry)(uint64_t *slots, uint64_t *state);
+const char *fw_export_aot_for(const fw_module *, const char *target,
+                              const uint8_t *field, size_t field_size, fw_program **out);
+/* Reconstruct frame and type metadata for a trusted linked export from
+ * its original module. Works in a FW_RUNTIME_ONLY build without libfiat.
+ * Pass the matching symbol to fw_linked or fw_invoke_many. */
+const char *fw_attach(const fw_module *, const uint8_t *field, size_t field_size,
+                      fw_program **out);
 const char *fw_export_aot(const fw_module *, const uint8_t *field, size_t field_size,
                           fw_program **out);
 /* Modules with a start function require an explicit start program. Compile

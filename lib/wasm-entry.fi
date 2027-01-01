@@ -188,8 +188,8 @@ rule wl.callee_end n, need
     wl.fn_end
 end
 
-; The x64 host callback uses the first four SysV argument registers
-; and returns an int in r6. Five saved registers at entry and two words
+; Host callbacks use the first four argument registers. Status arrives
+; in r6 on SysV x64 and r0 on AAPCS64 and RV64. Five saved registers at entry and two words
 ; per nested call keep the machine stack aligned. The callback preserves
 ; s0..s4. Publish the current memory size and reload it even on a trap.
 @says "Keep addresses in instance slots so JIT and linked AOT share the same code"
@@ -207,6 +207,10 @@ rule wl.host slot, nargs, nresults
     ld r5, [s2 + -32]
     st [r5 + 0], s4
     callr r4
+    if ELF_MACHINE != 62
+        wl.mask32
+        mov r6, r0
+    end
     ld r5, [s2 + -32]
     ld s4, [r5 + 0]
     jne r6, 0, wasm.propagate
@@ -300,6 +304,10 @@ rule wl.foreign typeidx, nargs, nresults
     ld r5, [s2 + -32]
     st [r5 + 0], s4
     callr r4
+    if ELF_MACHINE != 62
+        wl.mask32
+        mov r6, r0
+    end
     ld r5, [s2 + -32]
     ld s4, [r5 + 0]
     jne r6, 0, wasm.propagate

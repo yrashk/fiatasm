@@ -1,6 +1,6 @@
 # Compiling WebAssembly with Fiat
 
-The experimental [C API](../tools/fm/wasm.h) accepts binary WebAssembly.
+Version 1 of the [C API](../tools/fm/wasm.h) accepts binary WebAssembly.
 On Linux x86-64, build the shared library with
 
 ```sh
@@ -55,7 +55,7 @@ input bytes and calls the same function after divide-by-zero and overflow.
   the native C signature `int entry(uint64_t *slots)`. Initialize all slots
   to zero, copy in the arguments with i32 values zero-extended and read
   the result from slot zero on success. The image has no external symbols.
-- `fw_aot_for` selects `x64`, `a64` or `rv64` (RV64IM). The same
+- `fw_aot_for` selects `x64`, `a64` or `rv64` (RV64GC for floating point). The same
   [entry rules](../lib/wasm-entry.fi) preserve the native callee-saved
   registers and return status in the target C ABI's result register.
 - `fw_free` releases the image after the last call. Copy any bytes needed
@@ -64,7 +64,8 @@ input bytes and calls the same function after divide-by-zero and overflow.
 ## Sharing code across instances
 
 [The instance test](../tests/wasm_state.py) builds two instances from one
-module and runs the same code against both. The stateful API targets x64.
+module and runs the same code against both. JIT compilation targets x64.
+The linked runtime also runs on AArch64 and RV64.
 
 1. Pass the binary to `fw_module_new`. It validates and copies the bytes.
 2. Call `fw_instance_new` for each independent set of globals, data
@@ -102,6 +103,22 @@ complete parameter and result types before invoking registered code.
 Missing registrations trap with status 19. The code can grow with the number of candidates. Each table
 has a host limit of 2²⁴ entries. The C header lists separate trap codes
 for bad indices, null entries and signature mismatches.
+
+## Deploying a linked export
+
+On the build host, use `fw_export_aot_for` with the destination architecture.
+Link the bytes returned by `fw_image` as an aligned function symbol. Bundle
+the original module with the code. Record `FW_ABI_VERSION` and the target
+alongside the artifact. Only load matching, trusted code.
+
+Build `tools/fm/wasm.c` and `tools/fm/wasm_jit.c` with
+`-DFW_RUNTIME_ONLY` for the destination. This omits libfiat and the
+assembler rules. Check `fw_abi_version()` before use. Create a module and
+instance, then use `fw_attach` to derive the signature and frame size for
+an export. Pass the linked symbol to `fw_linked` or `fw_invoke_many`.
+The [static C example](../tests/wasm_linked.c) runs without a compiler
+on the target. `fw_attach` cannot authenticate a native symbol or verify
+that it matches the module. Keep both from the same build.
 
 ## Host functions and initialization
 
@@ -190,14 +207,18 @@ Run these from Linux x86-64 with Clang, wasm-ld, ld.lld and the
 ```sh
 python3 tests/wasm_cross.py build/wasm-suite
 python3 tests/wasm_clang.py --cross
+python3 tests/wasm_linked.py --cross
 ```
 
 The first command links the AArch64 and RV64 images with a freestanding
-C caller and replays the four integer scripts. The second builds six C
+C caller and replays four integer and nine floating-point scripts. The second builds six C
 functions with `clang --target=wasm32 -O2`. Node supplies the results for
 10,000 random inputs per export (seed 106) plus boundary cases. These
 functions exercise division, a GCD loop, multiplication, shifts, popcount
-and comparisons. The larger memory-dependent workloads in #102 remain open.
+and comparisons. The third builds static executables that use the C
+instance API. It requires Linux cross compilers and static libc for both
+targets. Override the compiler commands with `WASM_CC_A64` and
+`WASM_CC_RV64` when using a custom sysroot.
 
 ## Direct selection experiment
 

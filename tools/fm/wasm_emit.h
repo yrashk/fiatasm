@@ -268,9 +268,8 @@ static void emit_instruction(Reader *r, const struct opcode *op, uint64_t value,
         const char *suffix = name + 4;
         if (strcmp(suffix, "abs") && strcmp(suffix, "neg") && strcmp(suffix, "min") &&
             strcmp(suffix, "max") && strcmp(suffix, "copysign") && strncmp(suffix, "convert_", 8)) {
-            if (strcmp(l->arch, "x64")) fail(r, "target has no scalar float backend");
             if (!l->fp) {
-                emit_line(r, "include \"lib/wasm-fp-x64.fi\"\ninclude \"lib/wasm-fp.fi\"\n");
+                emit_line(r, "include \"lib/wasm-fp-%s.fi\"\ninclude \"lib/wasm-fp.fi\"\n", l->arch);
                 l->fp = 1;
             }
             if (!strcmp(suffix, "ceil") || !strcmp(suffix, "floor") ||

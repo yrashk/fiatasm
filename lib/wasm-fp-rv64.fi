@@ -1,0 +1,134 @@
+; wasm-fp-rv64.fi – Scalar Wasm floating-point operations for RV64GC Lira.
+; Include after lira-rv64.fi. Inputs are bit patterns in r0 and r1, result
+; in r0. Return zero-extended f32 or i32 bits. Preserve s0..s4, ctx and frm.
+; Clobber r2, f0, f1 and accrued FP flags. Arithmetic specifies RNE explicitly.
+
+@says "FMV.W.X copies the low 32 bits and sets the NaN-boxing bits required by D"
+rule wl.rv_pair32
+    fmv.w.x f0, r0
+    fmv.w.x f1, r1
+end
+
+rule wl.rv_pair64
+    fmv.d.x f0, r0
+    fmv.d.x f1, r1
+end
+
+@says "FMV.X.W sign-extends the low word. Clear the upper bits for a Wasm slot."
+rule wl.rv_result32
+    fmv.x.w r0, f0
+    slli r0, r0, 32
+    srli r0, r0, 32
+end
+
+rule wl.rv_binary32 operation
+    wl.rv_pair32
+    operation f0, f0, f1, 0
+    wl.rv_result32
+end
+
+rule wl.rv_binary64 operation
+    wl.rv_pair64
+    operation f0, f0, f1, 0
+    fmv.x.d r0, f0
+end
+
+rule wl.f32_add => wl.rv_binary32 fadd.s
+rule wl.f32_sub => wl.rv_binary32 fsub.s
+rule wl.f32_mul => wl.rv_binary32 fmul.s
+rule wl.f32_div => wl.rv_binary32 fdiv.s
+rule wl.f64_add => wl.rv_binary64 fadd.d
+rule wl.f64_sub => wl.rv_binary64 fsub.d
+rule wl.f64_mul => wl.rv_binary64 fmul.d
+rule wl.f64_div => wl.rv_binary64 fdiv.d
+
+rule wl.f32_sqrt
+    fmv.w.x f0, r0
+    fsqrt.s f0, f0, 0
+    wl.rv_result32
+end
+
+rule wl.f64_sqrt
+    fmv.d.x f0, r0
+    fsqrt.d f0, f0, 0
+    fmv.x.d r0, f0
+end
+
+rule wl.f32_demote_f64
+    fmv.d.x f0, r0
+    fcvt.s.d f0, f0, 0
+    wl.rv_result32
+end
+
+rule wl.f64_promote_f32
+    fmv.w.x f0, r0
+    fcvt.d.s f0, f0
+    fmv.x.d r0, f0
+end
+
+@says "For magnitudes below 2^23, round via an exactly representable integer. Restore the sign for -0. FMIN with itself preserves larger values and quiets NaNs."
+rule wl.rv_round32 mode
+    fmv.w.x f0, r0
+    fsgnjx.s f1, f0, f0
+    fmv.x.w r2, f1
+    jae r2, 0x4B000000, .large
+    fcvt.w.s r2, f0, mode
+    fcvt.s.w f1, r2, 0
+    fsgnj.s f0, f1, f0
+    jmp .done
+.large:
+    fmin.s f0, f0, f0
+.done:
+    wl.rv_result32
+end
+
+@says "The binary64 threshold is 2^52. All smaller rounded integers fit in a signed long."
+rule wl.rv_round64 mode
+    fmv.d.x f0, r0
+    fsgnjx.d f1, f0, f0
+    fmv.x.d r2, f1
+    jae r2, 0x4330000000000000, .large
+    fcvt.l.d r2, f0, mode
+    fcvt.d.l f1, r2, 0
+    fsgnj.d f0, f1, f0
+    jmp .done
+.large:
+    fmin.d f0, f0, f0
+.done:
+    fmv.x.d r0, f0
+end
+
+; Static RISC-V rounding modes RNE, RTZ, RDN and RUP.
+rule wl.f32_nearest => wl.rv_round32 0
+rule wl.f32_trunc   => wl.rv_round32 1
+rule wl.f32_floor   => wl.rv_round32 2
+rule wl.f32_ceil    => wl.rv_round32 3
+rule wl.f64_nearest => wl.rv_round64 0
+rule wl.f64_trunc   => wl.rv_round64 1
+rule wl.f64_floor   => wl.rv_round64 2
+rule wl.f64_ceil    => wl.rv_round64 3
+
+@says "FEQ, FLT and FLE return zero on unordered inputs. Reverse operands for GT and GE."
+rule wl.rv_compare load_pair, operation, lhs:freg, rhs:freg
+    load_pair
+    operation r0, lhs, rhs
+end
+rule wl.f32_eq => wl.rv_compare wl.rv_pair32, feq.s, f0, f1
+rule wl.f32_lt => wl.rv_compare wl.rv_pair32, flt.s, f0, f1
+rule wl.f32_le => wl.rv_compare wl.rv_pair32, fle.s, f0, f1
+rule wl.f32_gt => wl.rv_compare wl.rv_pair32, flt.s, f1, f0
+rule wl.f32_ge => wl.rv_compare wl.rv_pair32, fle.s, f1, f0
+rule wl.f64_eq => wl.rv_compare wl.rv_pair64, feq.d, f0, f1
+rule wl.f64_lt => wl.rv_compare wl.rv_pair64, flt.d, f0, f1
+rule wl.f64_le => wl.rv_compare wl.rv_pair64, fle.d, f0, f1
+rule wl.f64_gt => wl.rv_compare wl.rv_pair64, flt.d, f1, f0
+rule wl.f64_ge => wl.rv_compare wl.rv_pair64, fle.d, f1, f0
+
+rule wl.f32_ne
+    wl.f32_eq
+    xori r0, r0, 1
+end
+rule wl.f64_ne
+    wl.f64_eq
+    xori r0, r0, 1
+end
