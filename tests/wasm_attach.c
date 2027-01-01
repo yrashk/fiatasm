@@ -24,6 +24,11 @@ int main(int argc, char **argv) {
             assert(i > 1 && !module);
             continue; /* Negative fixtures are checked by wasm_binary.py. */
         }
+        if (module->has_start) {
+            fw_program *start;
+            assert(!fw_attach_start(module, &start));
+            fw_free(start);
+        }
         for (size_t j = 0; j < module->nexports; ++j) {
             const struct export_plan *e = module->exports + j;
             if (e->kind != 0) continue;
@@ -37,6 +42,11 @@ int main(int argc, char **argv) {
             assert(!fw_image(program, &size, &slots) && !size && slots);
             if (i == 1) assert(slots >= 5);
             fw_free(program);
+            if (i == 1) {
+                assert(!fw_attach_function(module, e->index, &program));
+                fw_free(program);
+                assert(fw_attach_function(module, UINT32_MAX, &program) && !program);
+            }
             ++exports;
         }
         fw_module_free(module);

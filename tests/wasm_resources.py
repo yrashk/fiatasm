@@ -51,7 +51,10 @@ def register_targets(caller, provider, indices):
     lib = module.lib
     for index in indices:
         program = own(module.stack, lib.fw_free, lib.fw_function, module.handle, index, 1)
-        aot, symbol = module.linked[index]
+        _, symbol = module.linked[index]
+        lib.fw_attach_function.argtypes = [c.c_void_p, c.c_uint32, c.POINTER(c.c_void_p)]
+        lib.fw_attach_function.restype = c.c_char_p
+        aot = own(module.stack, lib.fw_free, lib.fw_attach_function, module.handle, index)
         for args in ((jit, owner, program, None),
                      (consumer.aot, module.aot, aot, getattr(module.guest, symbol))):
             error = lib.fw_register(*args)

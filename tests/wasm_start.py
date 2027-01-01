@@ -10,7 +10,8 @@ from wasm_state import Module, image, own
 class StartModule(Module):
     def instance(self):
         native = hasattr(self, 'guest')
-        code = self.aot_start if native else self.jit_start
+        code = (own(self.stack, self.lib.fw_free, self.lib.fw_attach_start, self.handle)
+                if native else self.jit_start)
         entry = self.guest.init_guest if native else None
         status, instance = c.c_int(), c.c_void_p()
         error = self.lib.fw_instance_start(self.handle, self.bindings, len(self.bindings),
@@ -27,6 +28,8 @@ class StartModule(Module):
 
 def starts(lib, path):
     ptr = c.c_void_p
+    lib.fw_attach_start.argtypes = [ptr, c.POINTER(ptr)]
+    lib.fw_attach_start.restype = c.c_char_p
     lib.fw_start.argtypes = [ptr, c.c_int, c.POINTER(ptr)]
     lib.fw_start.restype = c.c_char_p
     lib.fw_instance_start.argtypes = [ptr, c.POINTER(Binding), c.c_size_t, ptr, ptr,

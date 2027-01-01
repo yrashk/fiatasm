@@ -104,6 +104,8 @@ const char *fw_export_aot(const fw_module *, const uint8_t *field, size_t field_
  * once (executable = 1 for JIT, 0 for AOT) and supply it at instantiation.
  * Failure releases the partial instance and reports the call status in trap. */
 const char *fw_start(const fw_module *, int executable, fw_program **);
+const char *fw_start_aot_for(const fw_module *, const char *target, fw_program **);
+const char *fw_attach_start(const fw_module *, fw_program **);
 const char *fw_instance_start(const fw_module *, const fw_binding *, size_t count,
                               const fw_program *start, fw_entry linked,
                               int *trap, fw_instance **out);
@@ -121,6 +123,9 @@ const char *fw_instance_bind_keep(const fw_module *, const fw_binding *, size_t,
  * Register its trusted code in a caller that can receive its reference.
  * The provider, program and linked entry must remain live during use. */
 const char *fw_function(const fw_module *, uint32_t index, int executable, fw_program **);
+const char *fw_function_aot_for(const fw_module *, const char *target,
+                                uint32_t index, fw_program **);
+const char *fw_attach_function(const fw_module *, uint32_t index, fw_program **);
 const char *fw_register(fw_instance *caller, fw_instance *provider,
                         const fw_program *, fw_entry);
 /* Pass NULL for a JIT entry or the matching trusted linked symbol for AOT.

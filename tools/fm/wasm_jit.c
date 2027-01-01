@@ -96,11 +96,29 @@ static const char *describe(const Lower *l, fw_program **out) {
     return NULL;
 }
 
-const char *fw_attach(const fw_module *m, const uint8_t *field, size_t field_size,
-                      fw_program **out) {
+/* Zero selects the named export, -1 the start, index + 1 a private function.
+ * Emitters may change l->target while visiting nested function bodies. */
+static void select_target(Lower *l, int64_t target) {
+    if (target) {
+        l->start = target < 0;
+        l->found = 1;
+        l->target = l->start ? l->module->start : (uint32_t)(target - 1);
+    }
+}
+
+static void remember_index(fw_program *p, int64_t target) {
+    if (target > 0) {
+        p->indexed = 1;
+        p->index = (uint32_t)(target - 1);
+    }
+}
+
+static const char *attach(const fw_module *m, const uint8_t *field, size_t field_size,
+                          int64_t target, fw_program **out) {
     if (!out) return "missing program output";
     *out = NULL;
     if (!m || (!field && field_size)) return "missing export";
+    if (target < 0 && !m->has_start) return "no start function";
 #if defined(__aarch64__)
     const char *arch = "a64";
 #elif defined(__riscv) && __riscv_xlen == 64
@@ -111,10 +129,25 @@ const char *fw_attach(const fw_module *m, const uint8_t *field, size_t field_siz
 #error Unsupported Wasm target
 #endif
     Lower l = {.module = m, .arch = arch, .field = field, .field_size = field_size};
+    select_target(&l, target);
     const char *error = fw_lower(m->bytes, m->size, &l);
     if (!error) error = describe(&l, out);
+    if (!error) remember_index(*out, target);
     free(l.text);
     return error;
+}
+
+const char *fw_attach(const fw_module *m, const uint8_t *field, size_t field_size,
+                      fw_program **out) {
+    return attach(m, field, field_size, 0, out);
+}
+
+const char *fw_attach_start(const fw_module *m, fw_program **out) {
+    return attach(m, NULL, 0, -1, out);
+}
+
+const char *fw_attach_function(const fw_module *m, uint32_t index, fw_program **out) {
+    return attach(m, NULL, 0, (int64_t)index + 1, out);
 }
 
 #ifndef FW_RUNTIME_ONLY
@@ -151,11 +184,7 @@ static const char *compile(const fw_module *m, const char *arch, const uint8_t *
     if (!arch || (strcmp(arch, "x64") && strcmp(arch, "a64") && strcmp(arch, "rv64")))
         return "unsupported target";
     Lower l = {.module = m, .arch = arch, .field = field, .field_size = field_size};
-    if (target) {
-        l.start = target < 0;
-        l.found = 1;
-        l.target = l.start ? m->start : (uint32_t)(target - 1);
-    }
+    select_target(&l, target);
     const char *error = fw_lower(bytes, size, &l);
     if (!error) {
         fiat *f = fiat_new(NULL);
@@ -172,10 +201,7 @@ static const char *compile(const fw_module *m, const char *arch, const uint8_t *
             fiat_free(f);
         }
     }
-    if (!error && target > 0) {
-        (*out)->indexed = 1;
-        (*out)->index = (uint32_t)(target - 1);
-    }
+    if (!error) remember_index(*out, target);
     free(l.text);
     return error;
 }
@@ -222,6 +248,19 @@ const char *fw_start(const fw_module *m, int executable, fw_program **out) {
 const char *fw_function(const fw_module *m, uint32_t index, int executable, fw_program **out) {
     if (!m) return "missing module";
     return compile(m, "x64", m->bytes, m->size, NULL, 0, !!executable, (int64_t)index + 1, out);
+}
+
+const char *fw_start_aot_for(const fw_module *m, const char *arch, fw_program **out) {
+    if (!out) return "missing program output";
+    *out = NULL;
+    if (!m || !m->has_start) return "no start function";
+    return compile(m, arch, m->bytes, m->size, NULL, 0, 0, -1, out);
+}
+
+const char *fw_function_aot_for(const fw_module *m, const char *arch,
+                                uint32_t index, fw_program **out) {
+    if (!m) return "missing module";
+    return compile(m, arch, m->bytes, m->size, NULL, 0, 0, (int64_t)index + 1, out);
 }
 
 #endif /* FW_RUNTIME_ONLY */
