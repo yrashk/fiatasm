@@ -258,7 +258,7 @@ def dispatch(lib):
         path = Path(tmp) / 'dispatch.wasm'
         subprocess.run(['build/fiat0', 'tests/wasm_dispatch.fi', path], check=True)
         module = Module(lib, stack, path.read_bytes())
-        module.link(['run', 'count', 'pair', 'choose', 'immediate'])
+        module.link(['run', 'count', 'pair', 'choose', 'immediate', 'last', 'past'])
         guest = module.instance()
         for pc, end, count in [(0, 1, 2), (1, 1, 1), (2, 2, 1), (3, 5, 2)]:
             module.check(guest, 'run', [pc], end)
@@ -271,6 +271,9 @@ def dispatch(lib):
         module.check(guest, 'choose', [65535], 65536)
         module.check(guest, 'choose', [65534], None, 14)
         module.check(guest, 'choose', [0], 0x01ff1000)
+        module.check(guest, 'last', [2], 42)
+        module.check(guest, 'past', [2], None, 14)
+        module.check(guest, 'last', [2], 59)
         module.check(guest, 'immediate', [65528], None, 14)
         module.check(guest, 'pair', [0], 42)
         module.check(guest, 'immediate', [0], 0x0001ff10)

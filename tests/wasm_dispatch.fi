@@ -47,11 +47,34 @@ rule scaled o
     i32.shl
 end
 
+; Index 255 reaches exactly the last eight bytes at offset 63488.
+; Keep the scaled index live both as the address and as the result.
+rule update offset
+    wasm.body
+        wasm.locals
+            wasm.local 1, i32
+        wasm.locals_end
+        retain 16
+        scaled 0
+        local.tee 1
+        local.get 1
+        i64.load 3, offset
+        scaled 1
+        i64.load 3, offset
+        i64.add
+        i64.store 3, offset
+        local.get 1
+        i32.load 2, offset
+    wasm.body_end
+end
+
 wasm.module
     wasm.types
         wasm.sig11 i32, i32
     wasm.types_end
     wasm.funcs
+        wasm.func 0
+        wasm.func 0
         wasm.func 0
         wasm.func 0
         wasm.func 0
@@ -70,6 +93,8 @@ wasm.module
         wasm.export_func "pair", 2
         wasm.export_func "choose", 3
         wasm.export_func "immediate", 4
+        wasm.export_func "last", 5
+        wasm.export_func "past", 6
     wasm.exports_end
     wasm.codes
         wasm.body0
@@ -133,6 +158,8 @@ wasm.module
             i32.const 2048
             i32.load 2, 0
         wasm.body_end
+        update 63488
+        update 63489
     wasm.codes_end
     wasm.datas
         wasm.data_i32 0
@@ -143,6 +170,12 @@ wasm.module
         wasm.data_end
         wasm.data_i32 2176
             emit 1, 49
+        wasm.data_end
+        wasm.data_i32 63496
+            emit 1, 17
+        wasm.data_end
+        wasm.data_i32 65528
+            emit 1, 25
         wasm.data_end
     wasm.datas_end
 wasm.endmodule
