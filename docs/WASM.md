@@ -285,7 +285,7 @@ Memory operations still check the full effective address before access.
 The whole-function selector requires empty block signatures and a
 supported operation at every reachable instruction. Larger functions
 can instead use [six registers](../tools/fm/wasm_cache.h) for the top
-of the integer stack within a basic block. A local write updates its
+of the integer stack within a basic block. An unpinned local write updates its
 frame slot. A later read can reuse a clean register by changing its
 place in the free list. This saves both a load and a register move.
 
@@ -314,13 +314,39 @@ and discard extra operands on the taken path. A local stored just before
 a comparison can remain in its register on the fallthrough path.
 
 The [pinned local rules](../lib/wasm-pin-x64.fi) reserve r15 for one
-frequently accessed i32 local of a stateful entry. The compiler counts
-references to the first 32 slots, choosing the most used eligible slot
-with at least 32 references. Any access through the ordinary stack rules
-disqualifies that slot. The local then stays in r15 across branches.
-C callbacks preserve r15 under the SysV ABI. Nested Wasm functions use
-their own frame slots. The host epilogue restores r15 on success and on
-traps. Two pushes preserve the existing call alignment.
+frequently accessed i32 local per function. The compiler counts references
+to the first 32 slots and chooses the most used eligible slot after
+reading the entire body. Any access through the ordinary stack rules
+disqualifies that slot. The threshold is 32 uses for the entry function
+and eight for a nested function, which shares the host save and restore
+cost across calls. The thresholds are heuristics.
+
+The outer entry saves r15 if any function pins a local. The callee
+initializes its pin after setting up its frame. A pinned caller saves
+its own value across a direct Wasm call and restores it before testing
+the return status. Both saves include a padding word to maintain SysV
+stack alignment. C callbacks preserve r15 under that ABI. Recursive
+calls use distinct saved values, including when a trap unwinds the chain.
+
+### Fetch and dispatch
+
+The [dispatch rules](../lib/wasm-dispatch-x64.fi) recognize a checked
+unsigned byte load from the pinned address feeding a jump table. They
+record its native address and table base. A handler that increments the
+pinned local and branches back to exactly that address can fetch and
+dispatch the next byte itself. Each eligible handler gets its own
+indirect jump and shares the original relative table and default path.
+The next byte address and the table index are checked independently.
+
+The branch must target a loop with the same stack height and no branch
+arguments. Any code before the fetch changes the target address and
+forces the ordinary branch. The [dispatch tests](../tests/wasm_dispatch.fi)
+include a counter update that would be lost if this condition were omitted.
+
+The rules also combine operand reads from the same pinned address under
+one check of the furthest exclusive end. They match only sequences with
+no intervening observable effects. Conditional loads stay guarded so a
+skipped arm cannot trap.
 
 A successful unsigned byte load proves the presence of a complete
 64 KiB page. For a byte index scaled by 1, 2, 4 or 8, the next i64 load

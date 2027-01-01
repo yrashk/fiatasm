@@ -6,6 +6,81 @@ frequency varied, so compare engines within each run. Each section links the
 raw samples for that experiment. Fiat uses the default C99 `-O2` build.
 Wasmtime 36.0.0 uses Cranelift's speed setting.
 
+## Checked dispatch and nested registers
+
+On x86-64, [Fiat's new rules](../../lib/wasm-dispatch-x64.fi) beat
+Wasmtime in five of six rounds assembling `src/fiat-x64.fi` through
+the same `fiat.wasm`. The [six rounds](selfhost-dispatch.json) rotated
+the three engines on CPU 3. Each ran first twice. We checked all 32,472
+output bytes against the native assembler after every run.
+
+| Engine | Median execution CPU seconds | Median compile CPU ms | Entry bytes |
+|---|---:|---:|---:|
+| Fiat at `480cc2e` | 23.57 | 214 | 6,412 |
+| Fiat at `52885a6` | 19.06 | 298 | 6,804 |
+| Wasmtime 36 Cranelift speed | 22.16 | 7 | — |
+
+Execution includes guest device calls and source reads. Compilation,
+instantiation and output comparison are separate. Fiat used 14.0% less
+execution CPU time than Wasmtime and 19.1% less than the previous build.
+Times varied substantially. In the last round Wasmtime edged out Fiat
+29.78 to 29.88 seconds.
+
+A [second set of six rounds](selfhost-dispatch-repeat.json) on CPU 3 overlapped
+with more repository tests. The input and output hashes were unchanged.
+Fiat won all six rounds with a 32.60 second median against 38.20 for
+Wasmtime and 44.71 for the baseline. That is 14.7% less execution CPU
+time than Wasmtime. Median compilation took 523 ms for Fiat, 557 ms
+for the baseline and 12 ms for Wasmtime. The two runs agree on the
+execution advantage for this program. The change in Fiat compilation
+time relative to its baseline is inconclusive.
+
+### What changed in the generated code
+
+Each eligible handler now fetches the next byte and dispatches directly
+through the original table. The [rules](../../docs/WASM.md#fetch-and-dispatch)
+also share bounds checks across adjacent operand reads. A nested function
+can keep its own frequently used i32 local in r15 across branches and
+calls. These choices increase the assembler entry size by 6.1%.
+
+In the [assembler profile](profile-assembler-dispatch.json), indirect jumps
+accounted for 380 of 5,398 in-image samples (7.0%), down from 14.4% in
+the [previous profile](profile-assembler-3279d16.json). Frame accesses
+accounted for 90 samples (1.7%). The most sampled instruction was an
+indexed store at offset `0x2f1` (201 samples). Both new profiles used
+CPU 1 and a 4.5 ms thread CPU timer. The assembler timer missed 433
+intervals. The [instruction counts by category](costs-dispatch.json)
+describe where execution was sampled. They cannot isolate the cost of
+an instruction or measure branch prediction accuracy.
+
+### Clang workloads
+
+Median execution CPU ns per call from [90 rotated samples on CPU 1](clang-x64-dispatch.json).
+Each sample ran a batch of 10,000 calls checked against Node.
+
+| Workload | Fiat before | Fiat after | Wasmtime |
+|---|---:|---:|---:|
+| string_search | 640.95 | 639.46 | 422.48 |
+| sort | 1,379.29 | 1,214.74 | 852.50 |
+| djb2 | 1,236.15 | 1,296.88 | 782.42 |
+| adler32 | 1,099.38 | 1,062.29 | 816.66 |
+| interpreter | 2,276.45 | 2,228.08 | 1,879.01 |
+
+The geometric mean of the five per-workload speedups was 1.03×.
+Fiat used 1.41× Wasmtime's time. In a [60-sample repeat on CPU 3](clang-x64-dispatch-repeat.json)
+the figures were 1.08× and 1.33×. The higher median for `djb2` did
+not repeat. The new build won 52/90 and 41/60 paired comparisons on
+that workload. Sort improved in both runs. The six scalar batch images
+were byte-identical across Fiat revisions.
+
+The [Clang profile](profile-clang-dispatch.json) still puts 521 of
+1,230 sort samples and 426 of 1,195 adler32 samples on frame accesses.
+A second live local across loop back edges is worth testing there.
+
+To repeat, follow the [program measurements](#reproduce-the-program-measurements)
+with `480cc2e` as the baseline and `52885a6` as the current build.
+Use the sample counts and CPUs above.
+
 ## Profiling the register cache and address checks
 
 The [first cost report](costs-8208a9a.json) and the
@@ -37,9 +112,8 @@ The [Clang profiles before](profile-clang-8208a9a.json) and
 [after](profile-clang-6733c21.json) still show substantial frame traffic.
 The interpreter and sort spend over half their samples on frame
 accesses in the second run. The guest batch harness calls the original
-functions as nested callees. The current register pin applies only to
-the entry function. Extending it to callees would require preserving the
-caller's value on normal returns and on traps.
+functions as nested callees. These revisions pin a local only in the entry function. The later
+dispatch experiment also pins locals in nested functions.
 
 To group fresh profiles, pass the image directory saved with
 `--dump-dir` alongside the profiles from a single build. The tool checks

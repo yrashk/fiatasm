@@ -2,6 +2,10 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2027-01-01. Let eligible x64 Wasm handlers share the original checked jump table and repeat the fetch at their own back edge (#106). This removes the jump back to the loop and gives the branch predictor a separate site per handler. Require an exact match with the fetch address, unchanged operand height and no branch arguments. A padded 256-entry table increased image size and lost to the checked variant in a short pilot. Reconsider replication if code growth hurts larger interpreters.
+
+- 2027-01-01. Select the pinned i32 separately in each nested Wasm function (#106). Save the caller's r15 before direct calls and restore it before trap propagation. This keeps the same callee epilogue on all paths. The provisional threshold of eight uses reflects the shared host save. Revisit it if profiling shows that short callees or repeated spills at call sites cost more than the saved loads.
+
 - 2027-01-01. Reserve r15 for one heavily used i32 entry local in the x64 Wasm compiler (#106). [Sampling](benchmarks/wasm/costs-8208a9a.json) found 4,618 of 25,034 assembler samples on frame accesses. The first 32 slots and a 32-reference threshold keep selection bounded and avoid extra pushes on short functions. Revisit the thresholds with more programs. The current rules require every access to that slot to go through the register cache. The host ABI preserves r15 and nested functions use ordinary frames.
 
 - 2027-01-01. Apply x64 Wasm peepholes only to operations whose stack effects are known (#106). The general x64 optimizer tracks constants across Lira operations. In a reduced test, `set r0, 5`, `set r1, 1`, `wc.i32.add r0, r1`, `set r0, 5` left 6 in r0 with that optimizer enabled. Its tracking missed the reg32 write and dropped the last assignment. Keep the Wasm rules local to adjacent operations until the optimizer invalidates facts on all subregister and implicit writes. Profile offline so identical inputs select identical rules.
