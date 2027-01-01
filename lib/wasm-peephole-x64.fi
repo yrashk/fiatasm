@@ -67,14 +67,44 @@ rule
     wc.imm32 6, d, v
 end
 
+
+; Branch directly on flags when no operand movement is required.
+@says "jump directly if no arguments need to move, otherwise use the full branch rule"
+rule wc.flag_branch cc, inverse, n
+    let .d = w_blk_depth[0] - 1 - n
+    assert .d >= 0, "bad depth"
+    let .id = w_blk_id[.d]
+    let .count = w_arity[.d]
+    assert w_sp[0] >= w_blk_sp[.d] + .count, "Wasm branch argument underflow"
+    if (w_blk_kind[.d] != 2) & (.count == 1)
+        assert w_ty[w_sp[0] - 1] == w_blk_res[.d], "Wasm branch result type mismatch"
+    end
+    if w_sp[0] == w_blk_sp[.d] + .count
+        if w_blk_kind[.d] == 2
+            cc last(w_blk_start[.id])
+        else
+            cc last(w_blk_end[.id])
+        end
+    else
+        inverse .skip
+        br n
+.skip:
+    end
+end
+
+@says "an unmatched cached condition also branches without building an extra jump"
+rule wc.br_if cond:reg, n
+    test cond, cond
+    wc.flag_branch jne, je, n
+end
+
 @says "br_if consumes i32.eq on both paths"
 rule
     wc.i32.eq a:reg, b:reg
     wc.br_if a, n
 =>
-    jne a, b, .skip
-    br n
-.skip:
+    cmp a, b
+    wc.flag_branch je, jne, n
 end
 
 @says "br_if consumes i32.ne on both paths"
@@ -82,9 +112,8 @@ rule
     wc.i32.ne a:reg, b:reg
     wc.br_if a, n
 =>
-    jeq a, b, .skip
-    br n
-.skip:
+    cmp a, b
+    wc.flag_branch jne, je, n
 end
 
 @says "br_if consumes i32.eqz on both paths"
@@ -92,9 +121,8 @@ rule
     wc.i32.eqz a:reg
     wc.br_if a, n
 =>
-    jne a, 0, .skip
-    br n
-.skip:
+    test a, a
+    wc.flag_branch je, jne, n
 end
 
 @says "br_if consumes i32.ge_u on both paths"
@@ -102,9 +130,8 @@ rule
     wc.i32.ge_u a:reg, b:reg
     wc.br_if a, n
 =>
-    jb a, b, .skip
-    br n
-.skip:
+    cmp a, b
+    wc.flag_branch jae, jb, n
 end
 
 @says "br_if consumes i32.lt_u on both paths"
@@ -112,9 +139,8 @@ rule
     wc.i32.lt_u a:reg, b:reg
     wc.br_if a, n
 =>
-    jae a, b, .skip
-    br n
-.skip:
+    cmp a, b
+    wc.flag_branch jb, jae, n
 end
 
 @says "br_if consumes i32.gt_u on both paths"
@@ -122,9 +148,8 @@ rule
     wc.i32.gt_u a:reg, b:reg
     wc.br_if a, n
 =>
-    jae b, a, .skip
-    br n
-.skip:
+    cmp b, a
+    wc.flag_branch jb, jae, n
 end
 
 @says "br_if consumes i32.le_u on both paths"
@@ -132,7 +157,87 @@ rule
     wc.i32.le_u a:reg, b:reg
     wc.br_if a, n
 =>
-    jb b, a, .skip
-    br n
-.skip:
+    cmp b, a
+    wc.flag_branch jae, jb, n
+end
+
+@says "wc.set uses MOV for both a frame slot and a pinned local, preserving ZF from ADD"
+rule
+    wc.const t:reg, v
+    wc.i32.add d:reg, t
+    wc.set slot, d
+    wc.br_if d, n
+=> if (d != t) & (v >= 0) & (v <= 0xffffffff)
+    wc.imm32 0, d, v
+    wc.set slot, d
+    wc.flag_branch jne, je, n
+end
+
+@says "compare with an immediate and preserve the local across the untaken branch"
+rule
+    wc.set slot, a:reg
+    wc.const b:reg, v
+    wc.i32.eq a, b
+    wc.br_if a, n
+    wc.get a, slot, ty
+=> if (ty == i32) & (a != b) & (v >= 0) & (v <= 0xffffffff)
+    wc.set slot, a
+    wc.imm32 7, a, v
+    wc.flag_branch je, jne, n
+end
+
+@says "retain an incremented index's original value for the next calculation"
+rule
+    wc.get a:reg, src, ty
+    wc.const b:reg, v
+    wc.i32.add a, b
+    wc.set dst, a
+    wc.get a, other, ty
+    wc.get b, src, ty
+=> if (a != b) & (src != dst) & (ty == i32) & (v >= 0) & (v <= 0xffffffff)
+    wc.get b, src, ty
+    mov a, b
+    wc.imm32 0, a, v
+    wc.set dst, a
+    wc.get a, other, ty
+end
+
+@says "preserve the compared local across a branch and constant offset calculation"
+rule
+    wc.set slot, a:reg
+    wc.get b:reg, limit, ty
+    wc.i32.le_u a, b
+    wc.br_if a, n
+    wc.get a, index, ty
+    wc.const b, v
+    wc.i32.add a, b
+    wc.get b, slot, ty
+=> if (a != b) & (ty == i32) & (v >= 0) & (v <= 0xffffffff)
+    wc.set slot, a
+    wc.get b, limit, ty
+    cmp a, b
+    wc.flag_branch jbe, ja, n
+    mov b, a
+    wc.get a, index, ty
+    wc.imm32 0, a, v
+end
+
+@says "the comparison consumes its temporary, including on the fallthrough edge"
+rule
+    wc.const b:reg, v
+    wc.i32.lt_u a:reg, b
+    wc.br_if a, n
+=> if (a != b) & (v >= 0) & (v <= 0xffffffff)
+    wc.imm32 7, a, v
+    wc.flag_branch jb, jae, n
+end
+
+@says "compare an i32 with the immediate before consuming both operands"
+rule
+    wc.const b:reg, v
+    wc.i32.eq a:reg, b
+    wc.br_if a, n
+=> if (a != b) & (v >= 0) & (v <= 0xffffffff)
+    wc.imm32 7, a, v
+    wc.flag_branch je, jne, n
 end
