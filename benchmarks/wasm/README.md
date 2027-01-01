@@ -6,6 +6,45 @@ frequency varied, so use the [raw timings](x64-runtime.json) to judge
 dispersion. The runtime run used revision `05c088b`, the default C99
 `-O2` library and Wasmtime 36.0.0 with Cranelift's speed setting.
 
+## Register-resident loops
+
+[The three-way run](x64-register-loops.json) compares the previous
+compiler (`2a5f417`), the register rules (`000dde2`) and Wasmtime 36.0.0.
+Each workload had 30 samples of five million iterations per engine on
+logical CPU 4. Each sample rotated the execution order and checked every
+result. The table gives medians except for the sample standard deviation.
+Times are thread CPU times in this table. The JSON also records all wall
+times and cold-start measurements.
+
+| Workload | Runtime | Compile ms | Warm ns/iteration | Warm SD ns | Function bytes |
+|---|---|---:|---:|---:|---:|
+| Sum | Previous Fiat | 72.59 | 5.819 | 3.679 | 416 |
+| Sum | Register Fiat | 53.33 | 1.634 | 0.859 | 105 |
+| Sum | Wasmtime | 1.33 | 0.859 | 0.304 | 35 |
+| Memory | Previous Fiat | 100.34 | 14.503 | 5.395 | 856 |
+| Memory | Register Fiat | 56.67 | 4.298 | 2.554 | 264 |
+| Memory | Wasmtime | 2.75 | 5.809 | 2.399 | 85 |
+
+Keeping seven or fewer i32 values in registers cut median iteration time
+by a factor of 3.56 for sum and 3.37 for memory. Wasmtime won 25 of
+30 paired sum samples. Fiat won 23 of 30 memory samples. Dispersion was
+high and other tests were running on this machine. These numbers describe
+two small loops. Functions with calls, more live slots or unsupported
+operations still use the ordinary stack rules. Fiat sizes include the
+slot adapter. Wasmtime sizes exclude 177 bytes of trampolines per module.
+
+To reproduce the three-way run, build the baseline in a separate
+directory and pass its shared library to the current benchmark.
+
+```sh
+base=$(mktemp -d)
+git archive 2a5f417 Makefile tools src include lib seed | tar -x -C "$base"
+make -C "$base" build/libfiatwasm.so
+make build/libfiatwasm.so
+taskset -c 4 python3 spikes/wasm_runtime_bench.py --iterations 5000000 --samples 30 \
+    --baseline "$base/build/libfiatwasm.so" --output build/register-loops.json
+```
+
 ## Two JITs
 
 Both runtimes compiled the same validated Wasm bytes for each workload.

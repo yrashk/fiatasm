@@ -273,6 +273,21 @@ the pinned direct-operation vectors. The SIMD script runner links a static execu
 It replays assertions in order and compares the individual NaN masks.
 Pass `--script simd_i16x8_arith` to isolate one script.
 
+## Register allocation for integer loops
+
+On x64 the compiler selects [register rules](../lib/wasm-reg32.fi)
+for single-result i32 leaf loops with at most seven slots for parameters,
+locals and live operands combined. Locals keep their registers across
+branches. Each operand has a fixed register for its stack depth. Equality
+tests feeding a branch become a single compare and conditional jump.
+Memory operations still check the full effective address before access.
+
+The selector requires empty block signatures and a supported operation
+at every reachable instruction. A call, a branch to the function result,
+more slots or an unsupported operation selects the usual stack rules for
+the whole function. The choice is identical for JIT and AOT. The separate
+meanings experiment below does not participate in this selection.
+
 ## Direct selection experiment
 
 ```sh
