@@ -6,6 +6,74 @@ frequency varied, so compare engines within each run. Each section links the
 raw samples for that experiment. Fiat uses the default C99 `-O2` build.
 Wasmtime 36.0.0 uses Cranelift's speed setting.
 
+## Profile-guided rule experiments
+
+[Assembler samples](profile-assembler-v3.json) place 5,772 of 14,024
+in-image samples (41.2%) in bytecode fetch and dispatch at offsets
+`[0x61,0x9f)` of `7186acf`. Of these, 4,375 fall in the dispatch itself
+at `[0x7a,0x9f)`. The new code uses the original zero-extended selector
+and adds a memory operand indexed by that selector to the table base.
+The dispatch shrank from 37 to 24 bytes, including its bounds check.
+
+[Clang samples](profile-clang-v3.json) locate 830 of 1,156 sort samples
+in the 256 bytes starting at offset 1,280 of `batch_sort`. The loop
+materialized an unsigned comparison as a Boolean before testing it again.
+It also used 64-bit constants to decrement 32-bit locals. The
+[peepholes](../../lib/wasm-peephole-x64.fi) fold these adjacent operations.
+
+The [initial comparison](clang-x64-cc32ca0.json) on CPU 3 used 21 samples
+and the same source (`cc32ca0`) with the peepholes disabled and enabled.
+Sort improved, but djb2 took 8% longer. In `batch_djb2`, 572 of 1,195
+samples were in the region starting at offset 1,280. That loop spilled
+two operands to sign-extend a byte. Keeping them in registers removed
+eight operand-stack references from the standalone function.
+
+The [isolated test](clang-x64-extend8.json) compares `cc32ca0` and
+`8208a9a` on CPU 0 with 63 samples. The signed-byte change reduced
+median djb2 time from 1,397 to 1,070 ns/call. Wasmtime took 605 ns.
+The other four standalone workload bodies were byte-identical and their
+batch medians varied by 1–5%. The assembler entry was also unchanged.
+
+The [combined comparison](clang-x64-8208a9a.json) on CPU 0 used 33
+samples. It compares `cc32ca0` with the peepholes disabled against
+`8208a9a` with all changes enabled. Median thread CPU ns/call follow.
+
+| Export | Rules off | Rules and signed byte | Wasmtime |
+|---|---:|---:|---:|
+| string_search | 801.77 | 895.75 | 564.47 |
+| sort | 2,212.10 | 2,031.99 | 1,469.28 |
+| djb2 | 1,572.40 | 1,126.10 | 803.17 |
+| adler32 | 1,474.28 | 1,436.17 | 891.18 |
+| interpreter | 4,074.52 | 3,819.75 | 3,158.51 |
+
+The geometric mean of the five speedups was **1.08×**. Fiat took
+**1.43×** Wasmtime's time in this run. String search changed direction
+between runs. The host was busy and the raw files show large deviations.
+Do not multiply these results by ratios from other runs.
+
+### Reproducing the profile
+
+Use the dependencies below and GNU objdump. Select the `7186acf`
+library for the original profiles. To build the comparison libraries,
+use the archive example below with `cc32ca0` and `8208a9a`. For the
+disabled build pass `CC="cc -DFW_NO_WASM_PEEPHOLES"` to make in a fresh
+`cc32ca0` tree. Use the timed drivers below with the corresponding CPU
+and sample counts.
+
+```sh
+python3 spikes/wasm_profile.py clang --library "$library" --cpu 3 \
+    --dump-dir build/images --output build/profile-clang.json
+python3 spikes/wasm_profile.py assembler --library "$library" --cpu 3 \
+    --dump-dir build/images --output build/profile-assembler.json
+```
+
+A separate Linux x86-64 process samples the executing thread every
+4.5 ms of CPU time. Each histogram uses byte offsets from a single
+hashed image. Start disassembly at a sampled instruction boundary to
+avoid interpreting inline data as code. Timer overruns, sampling bias
+and instruction skid limit attribution to individual instructions.
+Use uninstrumented timings to judge speed.
+
 ## Clang workloads and the Wasm assembler
 
 [The Clang measurements](clang-x64-7186acf.json) compare `1d236b0` with

@@ -299,6 +299,21 @@ of 6–256 entries, the compiler can use a bounds-checked relative jump
 table when each indexed target has the current stack height and takes
 no values. The default uses the usual branch rule.
 
+The [Wasm peepholes](../lib/wasm-peephole-x64.fi) see the consumed
+operand before lowering to ordinary Lira. For example, `wc.const` followed
+by `wc.i32.add` can become a single add with an immediate. A comparison
+followed by `wc.br_if` can branch on the flags directly. An intervening
+spill prevents the match. The jump table uses the x64 encoder's indexed
+addressing rule to add the displacement directly to the table base.
+A cached zero-extended index can stay in its register unless that register
+is needed for the base. The bounds check remains in both cases.
+
+Build with `make -B CC="cc -DFW_NO_WASM_PEEPHOLES" build/libfiatwasm.so`
+to disable the peepholes for comparison. This keeps register allocation
+and signed byte extension enabled. Rebuild with `-B` and the usual compiler
+to restore the default. [Sampling](../spikes/wasm_profile.py) runs in a
+separate process on Linux x86-64. The compiler reads no profiling data.
+
 JIT and linked AOT use the same selection. The [regression fixture](../tests/wasm_cache.fi)
 exercises spills, overwritten locals, table bounds and zero divisors.
 The [Clang and assembler measurements](../benchmarks/wasm/README.md)

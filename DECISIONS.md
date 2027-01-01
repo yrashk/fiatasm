@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2027-01-01. Apply x64 Wasm peepholes only to operations whose stack effects are known (#106). The general x64 optimizer tracks constants across Lira operations. In a reduced test, `set r0, 5`, `set r1, 1`, `wc.i32.add r0, r1`, `set r0, 5` left 6 in r0 with that optimizer enabled. Its tracking missed the reg32 write and dropped the last assignment. Keep the Wasm rules local to adjacent operations until the optimizer invalidates facts on all subregister and implicit writes. Profile offline so identical inputs select identical rules.
+
 - 2027-01-01. Cache integer operands within x64 Wasm basic blocks (#106). The seven-slot leaf selector misses larger Clang functions and the assembler's mixed-width interpreter. Six volatile registers hold a suffix of the operand stack. Stores keep locals current. Branches and calls see the ordinary frame layout, so each block can compile independently. Revisit allocation across edges if profiles show that spills at joins dominate.
 
 - 2027-01-01. Keep the meanings-based x64 selector separate from the default Wasm compiler (#106). [Both measured functions](benchmarks/wasm/README.md) ran faster after synthesis. The proof covers only specific integer images and their slot adapter. Revisit automatic selection once it can check new images, account for synthesis cost and preserve trap and memory effects. The runtime always uses the portable lowering.
