@@ -13,9 +13,9 @@ wb.compile file(arg(0)), arg(1)
 
 The rules read section boundaries, LEBs, types, names and function bodies.
 They check the operand stack and emit Lira as they go. For example,
-`wb.pair` recognizes two single-byte local indices followed by i32 add,
-subtract or multiply. It loads both values directly and reserves one result
-slot. Padded indices go through the ordinary decoder.
+`wb.pair` recognizes i32 arithmetic and bitwise operations on a local and
+a second local or a one-byte constant. It can write directly to the next
+local destination. Padded indices go through the ordinary decoder.
 
 The image begins at the callable entry. Its final 24 bytes are little-endian
 64-bit counts of parameters, results and required 8-byte frame slots.
