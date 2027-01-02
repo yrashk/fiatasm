@@ -64,7 +64,7 @@ rule wb.leb b
             end
         else
             if .code == 0x42
-                if (b & 64) & (.shift < 63)
+                if ((b & 64) != 0) & (.shift < 63)
                     i64.const .value - (1 << (.shift + 7))
                 else
                     i64.const .value

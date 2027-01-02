@@ -1,0 +1,32 @@
+; Sign extension for a one-byte instruction and two global initializers.
+; Input 3 gives 333 / 3 - 65 - 1 - 3 = 42. Zero must trap.
+include "../../lib/wasm-mod.fi"
+wasm.module
+    wasm.types
+        wasm.sig11 i32, i32
+    wasm.types_end
+    wasm.funcs
+        wasm.func 0
+    wasm.funcs_end
+    wasm.globals
+        wasm.global_i64 0, -65
+        wasm.global_i32 0, -3
+    wasm.globals_end
+    wasm.exports
+        wasm.export_func "negative", 0
+    wasm.exports_end
+    wasm.codes
+        wasm.body0
+            i32.const 333
+            local.get 0
+            i32.div_s
+            global.get 0
+            i64.const -1
+            i64.add
+            i32.wrap_i64
+            i32.add
+            global.get 1
+            i32.add
+        wasm.body_end
+    wasm.codes_end
+wasm.endmodule

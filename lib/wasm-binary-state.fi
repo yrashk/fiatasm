@@ -44,7 +44,7 @@ rule wb.initializer state, b
         ghost wb_shift[0] = 0
         ghost wb_acc[0] = 0
         ghost wb_bits[0] = .value
-        if (b & 64) & (.shift < 63)
+        if ((b & 64) != 0) & (.shift < 63)
             ghost wb_bits[0] = .value - (1 << (.shift + 7))
         end
         if wb_constant[0] == i32
