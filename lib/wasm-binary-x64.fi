@@ -98,3 +98,25 @@ rule local.tee idx
         next local.tee idx
     end
 end
+
+@says "A checked load8_u at offset zero can feed a dense table directly. Every label still goes through the ordinary branch validator."
+rule wb.fetch slot, pos
+    let .id = pos + 7
+    let .count = byteat(wb_data[0], pos + 6)
+    if (byteat(wb_data[0], pos + 5) == 0x0e) & (.count < 128) & (w_pin[0] == slot)
+        if last(wb_flat[.id]) & (last(wb_ranges[.id]) >= 6)
+            wb.declare slot
+            assert w_loc_ty[slot] == i32, "expected i32 memory address"
+            ghost wb_pos[0] = .id
+            wb.table_begin .count
+            ghost wb_direct[0] = 1
+            wc.get r0, slot, i32
+            wc.load1 r0, 0
+            wc.selector r0
+            wc.table .count
+        end
+    end
+end
+
+; wc.tail only repeats this fetch if it starts exactly at the loop label.
+rule wb.jump depth => wc.tail depth

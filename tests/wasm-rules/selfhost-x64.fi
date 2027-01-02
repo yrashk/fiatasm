@@ -1,12 +1,6 @@
-; Existing Fiat device ABI. Supply one callback pointer and one context
-; pointer in the first two slots. The guest _start has no parameters.
+; The test caller supplies a callback and context in the first two slots.
 include "../../lib/wasm-binary-x64.fi"
-wb.provide 0, "env", "dev", 4, 1
-wb.input 0, 0, i32
-wb.input 0, 1, i64
-wb.input 0, 2, i64
-wb.input 0, 3, i64
-wb.output 0, 0, i64
+include "device.fi"
 ld r1, [r0 + 0]
 ld r2, [r0 + 8]
 wb.bind 0

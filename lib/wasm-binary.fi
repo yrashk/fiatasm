@@ -469,6 +469,9 @@ rule wb.step
             if (.x < 128) & (.x < wb_slots[0]) & (.y < 128) & .rhs & .binary
                 wb.pair .x, .kind, .y, .op
             end
+            if (.x < 128) & (.x < wb_slots[0]) & (.kind == 0x2d) & (.y == 0) & (.op == 0) & wb_memory[0] & (.p + 7 <= wb_body_end[0])
+                wb.fetch .x, .p
+            end
         end
     end
     if wb_pos[0] == .p

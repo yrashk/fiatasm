@@ -1,0 +1,7 @@
+; Device import declaration shared by the JIT and linked self-host tests.
+wb.provide 0, "env", "dev", 4, 1
+wb.input 0, 0, i32
+wb.input 0, 1, i64
+wb.input 0, 2, i64
+wb.input 0, 3, i64
+wb.output 0, 0, i64

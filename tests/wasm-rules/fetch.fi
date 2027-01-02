@@ -1,0 +1,56 @@
+; Fetch zero at 3 and advance to the stop byte at 4. A zero at the last
+; address instead leads to a bounds trap on the repeated dispatch.
+include "../../lib/wasm-mod.fi"
+wasm.module
+    wasm.types
+        wasm.sig11 i32, i32
+    wasm.types_end
+    wasm.funcs
+        wasm.func 0
+    wasm.funcs_end
+    wasm.memories
+        wasm.memory_bounded 1, 1
+    wasm.memories_end
+    wasm.exports
+        wasm.export_func "fetch", 0
+    wasm.exports_end
+    wasm.codes
+        wasm.body0
+            loop void
+                block void
+                    block void
+                        block void
+                            block void
+                                block void
+                                    block void
+                                        block void
+                                            local.get 0
+                                            i32.load8_u 0, 0
+                                            br_table.hdr 6
+                                            emit 1, 0, 1, 2, 3, 4, 5, 6
+                                        finish
+                                        local.get 0
+                                        i32.const 1
+                                        i32.add
+                                        local.set 0
+                                        br 6
+                                    finish
+                                    local.get 0
+                                    i32.const 38
+                                    i32.add
+                                    w.return
+                                finish
+                            finish
+                        finish
+                    finish
+                finish
+            finish
+            i32.const 0
+        wasm.body_end
+    wasm.codes_end
+    wasm.datas
+        wasm.data_i32 4
+            emit 1, 1
+        wasm.data_end
+    wasm.datas_end
+wasm.endmodule

@@ -80,16 +80,10 @@ let wb_table_depth = 512
 
 rule wb.index code, value
     if code == 0x0e
-        assert value < wb_body_end[0] - wb_pos[0], "truncated Wasm branch table"
         assert w_sp[0] > w_blk_sp[w_blk_depth[0] - 1], "missing Wasm branch selector"
         wl.switch
-        ghost wb_cases[0] = value
-        ghost wb_case[0] = 0
-        ghost wb_table_id[0] = wb_pos[0]
-        ghost wb_flat[wb_pos[0]] = 1
-        ghost wb_ranges[wb_pos[0]] = 0
+        wb.table_begin value
         wb.dispatch wb_pos[0], value
-        wb.next_depth
     else
         if code == wb_table_depth
             wb.table_edge value
@@ -98,6 +92,19 @@ rule wb.index code, value
         end
     end
 end
+
+rule wb.table_begin size
+    assert size < wb_body_end[0] - wb_pos[0], "truncated Wasm branch table"
+    ghost wb_cases[0] = size
+    ghost wb_case[0] = 0
+    ghost wb_table_id[0] = wb_pos[0]
+    ghost wb_flat[wb_pos[0]] = 1
+    ghost wb_ranges[wb_pos[0]] = 0
+    wb.next_depth
+end
+
+rule wb.fetch slot, pos => fill 0
+rule wb.jump depth => br depth
 
 ; A target may choose a relative table when all edges preserve stack height.
 rule wb.dispatch id, count => ghost wb_direct[0] = 0
@@ -298,7 +305,7 @@ rule wb.branch depth, conditional
             if conditional
                 br_if depth
             else
-                br depth
+                wb.jump depth
                 ghost w_sp[0] = w_blk_sp[.frame]
                 ghost wb_terminal[0] = 1
             end

@@ -21,6 +21,9 @@ On x86-64, linked functions can keep a frequently referenced i32 local
 in r15. The allocator counts both fused and ordinary uses. The pin lasts
 across loop edges and is saved across nested calls. Relative jump tables
 require at least six ranges and no stack moves on the indexed edges.
+When a loop starts with a checked byte load and a dense table, the x64
+rules can repeat that load at the back edge and share the table. Each
+repeated load checks the current memory size.
 
 The image begins at the callable entry. Its final 24 bytes are little-endian
 64-bit counts of parameters, results and required 8-byte frame slots.
@@ -75,7 +78,7 @@ For direct calls, recursion and overlapping copies, run the following
 pairs of fixture and export through the same entry test.
 
 ```sh
-for pair in 'calls outer' 'calls count' 'recursive count' 'bulk bulk' 'multi multi' 'switch switch' 'pins pins'
+for pair in 'calls outer' 'calls count' 'recursive count' 'bulk bulk' 'multi multi' 'switch switch' 'pins pins' 'fetch fetch'
 do
     set -- $pair
     build/fiat0 "$t/$1.fi" build/input.wasm
@@ -118,6 +121,25 @@ growth persists and that a callback error unwinds cleanly. To check
 rejection, assemble `host-invalid.fi` with arguments `build/host.wasm grow`
 or `build/host.wasm swap`. The first has the wrong result type and the
 second has the wrong field name.
+
+### Assemble Fiat with its own Wasm image
+
+The linked Linux x64 test takes the original `build/fiat.wasm` as input.
+It supplies the external `env.dev` callback in Fiat rules, reads the
+source tree and writes the assembled binary to stdout. Only use the
+repository's trusted image here. Its device callback opens files supplied
+by the guest. The executable needs no shared compiler library.
+
+```sh
+build/fiat-x64 tests/wasm-rules/selfhost-linux.fi build/selfhost-native build/fiat.wasm
+build/selfhost-native > build/selfhost-output
+cmp build/selfhost-output build/fiat-x64
+```
+
+The JIT fixture `selfhost-x64.fi` instead takes a device callback pointer
+and context in the first two slots of the frame. The callback can use the
+separate `grow-x64.fi` entry to request pages. Both fixtures check the
+same import declaration in `tests/wasm-rules/device.fi`.
 
 ### Check upstream batches on Linux x86-64
 
