@@ -1,4 +1,4 @@
-; Linux test for a one-argument i32 export. The caller supplies its own
+; Linux test for a export with one i32 argument. The caller supplies its own
 ; zeroed frame. A nonzero exit reports a bad result or missing trap.
 ; All volatile registers may change across entry. s0..s4 are preserved.
 include "../../lib/wasm-binary.fi"
@@ -27,6 +27,10 @@ start:
     lea r0, bss_start
     ld r1, [r0 + 0]
     jne r1, expected[0], .fail
+    if byteat(arg(1), 0) == 109
+        ld r1, [r0 + 8]
+        jne r1, 9, .fail
+    end
     lea r0, bss_start
     set r1, trap_input[0]
     st [r0 + 0], r1

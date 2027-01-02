@@ -212,6 +212,10 @@ rule wb.branch depth, conditional
         let .need = w_blk_sp[.frame] + w_arity[.frame - depth] + conditional
         assert w_sp[0] >= .need, "Wasm branch arguments missing"
         if w_sp[0] >= .need
+            if depth == .frame
+                let .base = w_sp[0] - conditional - wb_results[0]
+                wb.results wb_types[wb_index[0]], .base, 0, wb_results[0], 0
+            end
             if conditional
                 br_if depth
             else
@@ -246,9 +250,14 @@ rule wb.close b
         assert w_sp[0] == w_blk_sp[.frame], "unexpected values after terminal branch"
         ghost wb_terminal[0] = 0
     else
-        assert w_sp[0] == w_blk_sp[.frame] + .result, "wrong Wasm block result count"
-        if .result
-            assert w_ty[w_blk_sp[.frame]] == w_blk_res[.frame], "wrong Wasm block result type"
+        if .frame == 0
+            assert w_sp[0] == wb_results[0], "wrong Wasm function result count"
+            wb.results wb_types[wb_index[0]], 0, 0, wb_results[0], 0
+        else
+            assert w_sp[0] == w_blk_sp[.frame] + .result, "wrong Wasm block result count"
+            if .result
+                assert w_ty[w_blk_sp[.frame]] == w_blk_res[.frame], "wrong Wasm block result type"
+            end
         end
     end
     if b == 5

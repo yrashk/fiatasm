@@ -1,6 +1,6 @@
 ; Module tables and calls for wasm-binary.fi. All indices describe
 ; validated bytes in the current module. Each accepted function type
-; takes numeric arguments and returns either void or one number.
+; takes and returns a vector of numeric values.
 ; Multi-function entries use the same single frame pointer as leaves.
 ; A context after the guest stack holds instance state outside guest
 ; space. wl.entry and wl.exit preserve s0..s4 on normal and trap exits.
@@ -63,9 +63,10 @@ rule wb.wrapper idx
     let .ty = wb_return[.type]
     wb.instance
     wl.entry .np, .ty, 1
+    ghost w_arity[0] = wb_outputs[.type]
     ghost w_seq[0] = 1
     ghost w_sp[0] = .np
-    wl.invoke idx, .np, .ty
+    wl.invoke idx, .np, void
     wl.exit
 end
 
@@ -76,11 +77,31 @@ rule wb.call idx
     if (idx < wb_functions[0]) & (wb_linked[0])
         let .type = wb_types[idx]
         let .np = wb_inputs[.type]
-        let .ty = wb_return[.type]
         assert w_sp[0] >= w_blk_sp[w_blk_depth[0] - 1] + .np, "call arguments missing"
         let .base = w_sp[0] - .np
         wb.arguments .type, .base, 0, .np
-        wl.invoke idx, .np, .ty
+        wl.invoke idx, .np, void
+        wb.results .type, .base, 0, wb_outputs[.type], 1
+    end
+end
+
+@says "After a call, push the declared result types in order. At a function exit, compare that same vector with the top of the operand stack."
+rule wb.results sig, base, start, count, producing
+    if count == 1
+        let .type = wb_result_type[sig * 65536 + start]
+        if producing
+            wl.push_ty .type
+        else
+            assert w_ty[base + start] == .type, "Wasm result type mismatch"
+        end
+    else
+        if count > 1
+            let .half = count >> 1
+            let .rest = count - .half
+            let .next = start + .half
+            wb.results sig, base, start, .half, producing
+            wb.results sig, base, .next, .rest, producing
+        end
     end
 end
 

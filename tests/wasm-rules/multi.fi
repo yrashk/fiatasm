@@ -1,0 +1,29 @@
+; Both functions return (i32, i64). The caller forwards both values
+; through an explicit return. The callee divides by the input.
+include "../../lib/wasm-mod.fi"
+wasm.module
+    wasm.types
+        emit 1, 0x60, 1, i32, 2, i32, i64
+        ghost wasm_cnt[WASM_SEC_TYPE] = 1
+    wasm.types_end
+    wasm.funcs
+        wasm.func 0
+        wasm.func 0
+    wasm.funcs_end
+    wasm.exports
+        wasm.export_func "multi", 0
+    wasm.exports_end
+    wasm.codes
+        wasm.body0
+            local.get 0
+            w.call 1
+            emit 1, 0x0f
+        wasm.body_end
+        wasm.body0
+            i32.const 126
+            local.get 0
+            i32.div_s
+            i64.const 9
+        wasm.body_end
+    wasm.codes_end
+wasm.endmodule

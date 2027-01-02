@@ -69,6 +69,7 @@ rule wb.locals
         else
             wl.fn_begin wb_index[0], wb_params[0], wb_slots[0] - wb_params[0], .ty
         end
+        ghost w_arity[0] = wb_results[0]
         wb.ops
         ghost wb_state[0] = wb_code
     else
@@ -160,8 +161,9 @@ rule wb.field state, num
         end
     end
     if state == wb_nresults
-        assert num <= 1, "multiple Wasm results unsupported"
+        assert num <= 65536, "too many Wasm results"
         ghost wb_results[0] = num
+        ghost wb_left[0] = num
         if num == 0
             ghost wb_return[wb_index[0]] = void
             wb.signature
@@ -305,8 +307,15 @@ rule wb.byte octet
     end
     if .s == wb_result
         assert (octet >= f64) & (octet <= i32), "expected numeric result"
-        ghost wb_return[wb_index[0]] = octet
-        wb.signature
+        let .j = wb_results[0] - wb_left[0]
+        ghost wb_result_type[wb_index[0] * 65536 + .j] = octet
+        if .j == 0
+            ghost wb_return[wb_index[0]] = octet
+        end
+        ghost wb_left[0] = wb_left[0] - 1
+        if wb_left[0] == 0
+            wb.signature
+        end
     end
     if .s == wb_char
         wb.character octet
