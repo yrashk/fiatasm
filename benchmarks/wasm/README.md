@@ -6,6 +6,37 @@ frequency varied, so compare engines within each run. Each section links the
 raw samples for that experiment. The mixed baseline uses the default C99 `-O2` build.
 Wasmtime 36.0.0 uses Cranelift's speed setting.
 
+## Scalar map selection at `8ac34cb`
+
+The [binary selector](../../lib/wasm-binary-map-x64.fi) recognizes a
+complete counted loop and its leaf callee. Previously each iteration
+performed a checked function call. The rules now check the invariant
+bounds before entering the shared native loop. The scalar batches below
+each process 160,000 rows. Times are median thread CPU ns per row.
+
+| Export | Rules only | Mixed `792935e` | Wasmtime 36 |
+| --- | ---: | ---: | ---: |
+| mul_add64 | 0.67 | 0.69 | 1.93 |
+| gcd | 110.54 | 91.74 | 150.96 |
+| sum | 0.45 | 0.47 | 2.42 |
+| popcnt | 0.47 | 0.47 | 1.59 |
+| quotient | 0.68 | 0.71 | 2.26 |
+| minimum64 | 0.51 | 0.55 | 1.86 |
+
+The [raw samples](rules-x64-8ac34cb.json) cover 15 exports. All matched
+the Node oracle. The six scalar medians beat Wasmtime. Wasmtime won
+the other five Clang workloads and all four upstream projects. These
+results measure complete loops with the guard satisfied. Individual
+calls and loops that fail a guard still use ordinary lowering.
+
+The [batch protocol](../../docs/WASM.md#check-the-clang-workloads-and-scalar-functions)
+used CPU 1, three warmups and 31 samples. The rules-only ELF ran separately
+from the host API benchmarks. The repository gate was idle for this run.
+The `fiat.wasm` image stayed byte-identical to `5e642ba`. Fresh JIT runs
+took 18.95 and 18.68 CPU seconds versus 18.48 and 18.04 for Wasmtime and
+15.58 and 14.60 for the mixed baseline. Both JIT outputs matched all
+32,628 bytes. With two runs and variable load, the small gap is uncertain.
+
 ## Checked byte indexing at `5e642ba`
 
 The x64 rules use scaled addressing for checked byte indices, update a
