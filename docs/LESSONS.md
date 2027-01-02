@@ -4,6 +4,8 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 ## Entries
 
+- **Keep forward-dependent expansions after the stable path** (#106). A caller can read a later callee summary with `last`. In the first map prototype, inserting the selected instructions before an existing fallback shifted arm choices between assembly rounds. Put the original loop first and jump to a selector after it. Use separate facts for the enabled and disabled cases so the unknown round emits neither choice. Exercise both a recognized body and a different callee with the same signature.
+
 - **Count transfers alongside frame traffic** (#106). Pinning more locals cut frame accesses in the jsmn batch from 547,878 to 246,620 but introduced 158,807 XMM transfers and 147,059 extra general-register copies. Time the generated code separately. The [instruction counter](../spikes/wasm_transfers.py) can show which moves ran, while native trials measure their combined cost with dispatch, branch prediction and memory accesses.
 
 - **Preserve the Wasm shift count when freeing a scratch register** (#106). A 64-bit x64 shift masks its count to six bits. Reuse the i32 cache rule to mask it to five when the operand comes from the stack. The [eight-local test](../tests/wasm_many.fi) crosses a block boundary with a live value and checks counts 31, 32 and 33.

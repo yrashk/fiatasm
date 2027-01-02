@@ -190,8 +190,11 @@ rule wc.clear_words base, count
     end
 end
 
-; Two iterations of a zero-terminated byte fold. A complete loop with
-; no escaping branches can defer all three local writes until exit.
+; A complete zero-terminated byte fold has no escaping branches.
+; If m fits a positive signed word, XMM0..4 compute four independent
+; signed pairs x*m+y with SSE2 PMADDWD. Combine them with coefficients
+; m^6, m^4, m^2 and 1. A zero byte or short span resumes scalar reads.
+@from "Intel SDM vol 2B, MOV r64,r/m64 (REX.W 8B /r)"
 @says "evaluate (h*m + signed(x))*m + signed(y) with two independent multiplies"
 rule
     loop void
@@ -216,6 +219,51 @@ rule
     wc.get r0, acc, i32
     wc.get r1, ch, i32
     wc.get r2, ptr, i32
+    if (m >= 0) & (m <= 32767)
+        ; Consume the incoming signed character before entering the vector loop.
+        wc.mul32 r0, r0, m
+        wc.i32.extend8_s r1
+        wc.i32.add r0, r1
+        mov eax, 65536 + m
+        movd xmm4, eax
+        pshufd xmm4, xmm4, 0
+        pxor xmm3, xmm3
+.eight:
+        lea r3, [r2 + 8]
+        jb s4, r3, .tail
+        x.sib_rm 0x48, 0x8b, r6, s3, r2, 1, 0
+        movq xmm0, r6
+        movdqa xmm1, xmm0
+        pcmpeqb xmm1, xmm3
+        pmovmskb eax, xmm1
+        test r6, 255
+        jne .tail
+        wc.mul32 r0, r0, m * m * m * m * m * m * m * m
+        punpcklbw xmm0, xmm0
+        psraw xmm0, 8
+        pmaddwd xmm0, xmm4
+        movd esi, xmm0
+        pshufd xmm1, xmm0, 1
+        movd eax, xmm1
+        pshufd xmm2, xmm0, 2
+        movd ecx, xmm2
+        pshufd xmm0, xmm0, 3
+        movd r11d, xmm0
+        wc.mul32 r1, r1, m * m * m * m * m * m
+        wc.mul32 r6, r6, m * m * m * m
+        wc.mul32 r3, r3, m * m
+        wc.i32.add r1, r6
+        wc.i32.add t1, r3
+        wc.i32.add r1, t1
+        wc.i32.add r0, r1
+        wc.imm32 0, r2, 8
+        jmp .eight
+.tail:
+        wc.access wc.read1, r1, r2, 0, 1
+        wc.imm32 0, r2, 1
+        test r1, r1
+        je .done
+    end
 .again:
     lea r3, [r2 + 2]
     jb s4, r3, .one

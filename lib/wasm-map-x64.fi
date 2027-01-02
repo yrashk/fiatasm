@@ -1,0 +1,717 @@
+; x64 Wasm loop selection. Summarize only complete, nontrapping
+; leaf bodies. Replay each definition for ordinary calls. The fast loop
+; uses volatile registers with no live cache entries or volatile GPR pins.
+; r0/r1 are source/destination, r4 the source end. Preserve s0..s4 and ctx.
+let wm_pop = 1
+let wm_triangle = 2
+let wm_gcd = 3
+let wm_div = 4
+let wm_madd = 5
+let wm_min = 6
+
+rule wm.begin n, args, extra, ty => wl.fn_begin n, args, extra, ty
+rule wm.zero => wc.const r0, 0
+
+; The normal invocation checks the argument stack plus the callee's
+; high-water mark. Both bounds are invariant for a pure scalar map.
+@says "A failed guard resumes at the first load to preserve trap ordering."
+rule wm.guard n, args, slow
+    ld r6, [s2 + -8]
+    jae r6, 512, slow
+    mov r6, s0
+    add r6, (args + 1 + last(w_need[n])) * 8
+    ld r3, [s2 + -16]
+    jb r3, r6, slow
+end
+
+@says "Broadcast a SWAR lane mask across the four words."
+rule wm.mask v:xmm, value
+    set r6, value
+    movd v, eax
+    pshufd v, v, 0
+end
+
+@from "Intel SDM vol 2B MOVDQU (F3 0F 6F and 7F /r)"
+@says "Adjacent counts fit in two bits, then four and eight. Mask after horizontal addition within each 32-bit lane."
+rule wm.pop4
+    wm.mask xmm2, 0x55555555
+    wm.mask xmm3, 0x33333333
+    wm.mask xmm4, 0x0f0f0f0f
+    wm.mask xmm5, 0x3f
+.next:
+    emit 1, 0xf3, 0x0f, 0x6f, 0x07
+    movdqa xmm1, xmm0
+    psrld xmm1, 1
+    pand xmm1, xmm2
+    psubd xmm0, xmm1
+    movdqa xmm1, xmm0
+    psrld xmm1, 2
+    pand xmm0, xmm3
+    pand xmm1, xmm3
+    paddd xmm0, xmm1
+    movdqa xmm1, xmm0
+    psrld xmm1, 4
+    paddd xmm0, xmm1
+    pand xmm0, xmm4
+    movdqa xmm1, xmm0
+    psrld xmm1, 8
+    paddd xmm0, xmm1
+    movdqa xmm1, xmm0
+    psrld xmm1, 16
+    paddd xmm0, xmm1
+    pand xmm0, xmm5
+    emit 1, 0xf3, 0x0f, 0x7f, 0x06
+    add r0, 16
+    add r1, 16
+    jne r0, r4, .next
+end
+
+@from "Intel SDM vol 2A DIVPD (66 0F 5E /r), LDMXCSR and vol 2B STMXCSR, MOVDQU, MOVQ"
+@says "For nonintegral x/y the distance to the nearest integer is at least 1/abs(y). Binary64 division error is at most 2^-53 * abs(x/y), strictly smaller for i32. Replay exceptional inputs from unchanged source."
+rule wm.div2 slow
+    ; Preserve the caller's MXCSR even in integer-only modules. No
+    ; calls, branches to traps or unchecked ranges while rsp is moved.
+    set r6, 0x1f80
+    push r6
+    emit 1, 0x0f, 0xae, 0x5c, 0x24, 4
+    emit 1, 0x0f, 0xae, 0x14, 0x24
+.next:
+    emit 1, 0xf3, 0x0f, 0x6f, 0x07
+    pshufd xmm1, xmm0, 0xd
+    pshufd xmm0, xmm0, 0x8
+    cvtdq2pd xmm0, xmm0
+    cvtdq2pd xmm1, xmm1
+    x.sse 1, 0, 1, 0x5e, xmm0, xmm1
+    cvttpd2dq xmm0, xmm0
+    emit 1, 0x66, 0x0f, 0xd6, 0x06
+    add r0, 16
+    add r1, 8
+    jne r0, r4, .next
+    emit 1, 0x0f, 0xae, 0x1c, 0x24
+    emit 1, 0x0f, 0xae, 0x54, 0x24, 4
+    pop r6
+    wc.imm32 4, r6, 5
+    jne slow
+end
+
+@says "For x>0, (x-1) + ((x-1)*(x-2) >> 1) is x*(x-1)/2, also zero at x=1. At x=0 the product vanishes."
+rule wm.triangle
+    ld4 r6, [r0 + 0]
+    lea r2, [r6 + -1]
+    imul r6, r2
+    shr r6, 1
+end
+
+@from "Intel SDM vol 2A BSF, CMOVB and vol 2B SHR, SHL r/m32,CL"
+@says "Strip common powers of two. For odd operands, preserve the smaller and iterate on the absolute difference. BSF only sees nonzero words."
+rule wm.binary_gcd
+    test r2, r2
+    je .done
+    test r6, r6
+    jne .both
+    mov r6, r2
+    jmp .done
+.both:
+    mov t0, r6
+    or t0, r2
+    emit 1, 0x0f, 0xbc, 0xc8, 0xd3, 0xe8
+.again:
+    emit 1, 0x0f, 0xbc, 0xca, 0xd3, 0xea
+    mov t1, r2
+    mov r3, r6
+    sub r3, r2
+    sub r2, r6
+    x.cmov 2, r6, t1
+    x.cmov 2, r2, r3
+    jne .again
+    emit 1, 0x41, 0x0f, 0xbc, 0xca, 0xd3, 0xe0
+.done:
+end
+
+@from "Intel SDM vol 2A CDQ (99) and IDIV ECX (F7 F9)"
+@says "The guarded signed division returns zero for division by zero and INT_MIN / -1."
+rule wm.quotient
+    mov r3, r2
+    test r3, r3
+    je .zero
+    wc.imm32 7, r6, 0x80000000
+    jne .divide
+    wc.imm32 7, r3, 0xffffffff
+    je .zero
+.divide:
+    emit 1, 0x99, 0xf7, 0xf9
+    jmp .done
+.zero:
+    xor r6, r6
+.done:
+end
+
+@says "Read both words before the store, including when input and output overlap."
+rule wm.binary op, width, n
+    if width == 8
+        ld r6, [r0 + 0]
+        ld r2, [r0 + 8]
+        if op == wm_madd
+            imul r6, r2
+            set r3, last(wm_add[n])
+            add r6, r3
+        else
+            cmp r6, r2
+            x.cmov 13, r6, r2
+        end
+    else
+        ld4 r6, [r0 + 0]
+        ld4 r2, [r0 + 4]
+        if op == wm_gcd
+            wm.binary_gcd
+        else
+            wm.quotient
+        end
+    end
+end
+
+; wm_kind is indexed by validated function index. A forward reference
+; settles after all callees. Unrecognized functions keep kind zero.
+; Keep the ordinary path before any forward-dependent expansion. A
+; change of callee kind during settling must not shift its choice of arms.
+rule wm.kind n
+    if known(wm_kind[n]) == 0
+        ghost wm_kind[n] = 0
+    end
+end
+
+@says "Match the entire lowered body and retain its original entry for calls outside a map."
+rule
+    wl.fn_begin n, 1, 0, i32
+    wc.pin 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff
+    wl.local 0, i32
+    wc.get r0, 0, i32
+    wc.spill r0, 0, i32
+    add s0, 8
+    i32.popcnt
+    wl.callee_end n, 1
+=>
+    ghost wm_kind[n] = wm_pop
+    wm.begin n, 1, 0, i32
+    wc.pin 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff
+    wl.local 0, i32
+    wc.get r0, 0, i32
+    wc.spill r0, 0, i32
+    add s0, 8
+    i32.popcnt
+    wl.callee_end n, 1
+end
+
+rule
+    wl.fn_begin n, 1, 1, i32
+    wc.pin 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff
+    wl.local 0, i32
+    wl.local 1, i32
+    block void
+    wc.get r0, 0, i32
+    wc.br_if r0, 0
+    wc.const r0, 0x0
+    wc.spill r0, 0, i32
+    add s0, 8
+    w.return
+    finish
+    wc.get r0, 0, i32
+    wc.const r1, 0xffffffff
+    wc.i32.add r0, r1
+    wc.set 1, r0
+    wc.get r1, 1, i32
+    wc.i64.extend_i32_u r1
+    wc.get r2, 0, i32
+    wc.const r4, 0xfffffffe
+    wc.i32.add r2, r4
+    wc.i64.extend_i32_u r2
+    wc.i64.mul r1, r2
+    wc.i64.shr_u_imm r1, 0x1
+    wc.i32.wrap_i64 r1
+    wc.i32.add r0, r1
+    wc.spill r0, 0, i32
+    add s0, 8
+    wl.callee_end n, 5
+=>
+    ghost wm_kind[n] = wm_triangle
+    wm.begin n, 1, 1, i32
+    wc.pin 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff
+    wl.local 0, i32
+    wl.local 1, i32
+    block void
+    wc.get r0, 0, i32
+    wc.br_if r0, 0
+    wc.const r0, 0x0
+    wc.spill r0, 0, i32
+    add s0, 8
+    w.return
+    finish
+    wc.get r0, 0, i32
+    wc.const r1, 0xffffffff
+    wc.i32.add r0, r1
+    wc.set 1, r0
+    wc.get r1, 1, i32
+    wc.i64.extend_i32_u r1
+    wc.get r2, 0, i32
+    wc.const r4, 0xfffffffe
+    wc.i32.add r2, r4
+    wc.i64.extend_i32_u r2
+    wc.i64.mul r1, r2
+    wc.i64.shr_u_imm r1, 0x1
+    wc.i32.wrap_i64 r1
+    wc.i32.add r0, r1
+    wc.spill r0, 0, i32
+    add s0, 8
+    wl.callee_end n, 5
+end
+
+rule
+    wl.fn_begin n, 2, 1, i32
+    wc.pin 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff
+    wl.local 0, i32
+    wl.local 1, i32
+    wl.local 2, i32
+    block void
+    wc.get r0, 1, i32
+    wc.br_if r0, 0
+    wc.get r0, 0, i32
+    wc.spill r0, 0, i32
+    add s0, 8
+    w.return
+    finish
+    loop void
+    wc.get r0, 0, i32
+    wc.get r1, 1, i32
+    wc.set 2, r1
+    wc.i32.rem_u r0, r1
+    wc.set 1, r0
+    wc.reuse r1
+    wc.set 0, r1
+    wc.reuse r0
+    wc.br_if r0, 0
+    finish
+    wc.get r0, 2, i32
+    wc.spill r0, 0, i32
+    add s0, 8
+    wl.callee_end n, 3
+=>
+    ghost wm_kind[n] = wm_gcd
+    wm.begin n, 2, 1, i32
+    wc.pin 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff
+    wl.local 0, i32
+    wl.local 1, i32
+    wl.local 2, i32
+    block void
+    wc.get r0, 1, i32
+    wc.br_if r0, 0
+    wc.get r0, 0, i32
+    wc.spill r0, 0, i32
+    add s0, 8
+    w.return
+    finish
+    loop void
+    wc.get r0, 0, i32
+    wc.get r1, 1, i32
+    wc.set 2, r1
+    wc.i32.rem_u r0, r1
+    wc.set 1, r0
+    wc.reuse r1
+    wc.set 0, r1
+    wc.reuse r0
+    wc.br_if r0, 0
+    finish
+    wc.get r0, 2, i32
+    wc.spill r0, 0, i32
+    add s0, 8
+    wl.callee_end n, 3
+end
+
+rule
+    wl.fn_begin n, 2, 1, i32
+    wc.pin 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff
+    wl.local 0, i32
+    wl.local 1, i32
+    wl.local 2, i32
+    wc.const r0, 0x0
+    wc.set 2, r0
+    block void
+    wc.get r0, 1, i32
+    wc.i32.eqz r0
+    wc.br_if r0, 0
+    block void
+    wc.get r0, 0, i32
+    wc.const r1, 0x80000000
+    wc.i32.ne r0, r1
+    wc.br_if r0, 0
+    wc.get r0, 1, i32
+    wc.const r1, 0xffffffff
+    wc.i32.eq r0, r1
+    wc.br_if r0, 1
+    finish
+    wc.get r0, 0, i32
+    wc.get r1, 1, i32
+    wc.spill r0, 0, i32
+    wc.spill r1, 1, i32
+    add s0, 16
+    i32.div_s
+    local.set 2
+    finish
+    wc.get r0, 2, i32
+    wc.spill r0, 0, i32
+    add s0, 8
+    wl.callee_end n, 3
+=>
+    ghost wm_kind[n] = wm_div
+    wm.begin n, 2, 1, i32
+    wc.pin 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff
+    wl.local 0, i32
+    wl.local 1, i32
+    wl.local 2, i32
+    wc.const r0, 0x0
+    wc.set 2, r0
+    block void
+    wc.get r0, 1, i32
+    wc.i32.eqz r0
+    wc.br_if r0, 0
+    block void
+    wc.get r0, 0, i32
+    wc.const r1, 0x80000000
+    wc.i32.ne r0, r1
+    wc.br_if r0, 0
+    wc.get r0, 1, i32
+    wc.const r1, 0xffffffff
+    wc.i32.eq r0, r1
+    wc.br_if r0, 1
+    finish
+    wc.get r0, 0, i32
+    wc.get r1, 1, i32
+    wc.spill r0, 0, i32
+    wc.spill r1, 1, i32
+    add s0, 16
+    i32.div_s
+    local.set 2
+    finish
+    wc.get r0, 2, i32
+    wc.spill r0, 0, i32
+    add s0, 8
+    wl.callee_end n, 3
+end
+
+rule
+    wl.fn_begin n, 2, 0, i64
+    wc.pin 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff
+    wl.local 0, i64
+    wl.local 1, i64
+    wc.get r0, 1, i64
+    wc.get r1, 0, i64
+    wc.i64.mul r0, r1
+    wc.const r1, bias
+    wc.i64.add r0, r1
+    wc.spill r0, 0, i64
+    add s0, 8
+    wl.callee_end n, 2
+=>
+    ghost wm_kind[n] = wm_madd
+    ghost wm_add[n] = bias
+    wm.begin n, 2, 0, i64
+    wc.pin 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff
+    wl.local 0, i64
+    wl.local 1, i64
+    wc.get r0, 1, i64
+    wc.get r1, 0, i64
+    wc.i64.mul r0, r1
+    wc.const r1, bias
+    wc.i64.add r0, r1
+    wc.spill r0, 0, i64
+    add s0, 8
+    wl.callee_end n, 2
+end
+
+rule
+    wl.fn_begin n, 2, 0, i64
+    wc.pin 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff
+    wl.local 0, i64
+    wl.local 1, i64
+    wc.get r0, 0, i64
+    wc.get r1, 1, i64
+    wc.get r2, 0, i64
+    wc.get r4, 1, i64
+    wc.spill r0, 0, i64
+    wc.spill r1, 1, i64
+    wc.spill r2, 2, i64
+    wc.spill r4, 3, i64
+    add s0, 32
+    i64.lt_s
+    select
+    wl.callee_end n, 4
+=>
+    ghost wm_kind[n] = wm_min
+    wm.begin n, 2, 0, i64
+    wc.pin 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff
+    wl.local 0, i64
+    wl.local 1, i64
+    wc.get r0, 0, i64
+    wc.get r1, 1, i64
+    wc.get r2, 0, i64
+    wc.get r4, 1, i64
+    wc.spill r0, 0, i64
+    wc.spill r1, 1, i64
+    wc.spill r2, 2, i64
+    wc.spill r4, 3, i64
+    add s0, 32
+    i64.lt_s
+    select
+    wl.callee_end n, 4
+end
+
+@says "Hoist only a whole nonwrapping range. Write each result before loading the next row and restore the live locals at exit."
+rule
+    wc.const r0, 0
+    wc.set idx, r0
+    loop void
+    wc.get r0, base, i32
+    wc.get r1, idx, i32
+    wc.i32.add r0, r1
+    wc.set addr, r0
+    wc.const r1, offset
+    wc.i32.add r0, r1
+    wc.get r1, addr, i32
+    wc.load4 r1, 0
+    wc.spill r0, 0, i32
+    wc.spill r1, 1, i32
+    add s0, 16
+    wl.invoke n, 1, i32
+    i32.store 2, 0
+    wc.get r0, idx, i32
+    wc.const r1, 0x4
+    wc.i32.add r0, r1
+    wc.set idx, r0
+    wc.const r1, span
+    wc.i32.ne r0, r1
+    wc.br_if r0, 0
+    finish
+=> if (base != idx) & (base != addr) & (idx != addr) & (span > 0) & (span <= 0x7fffffff) & ((span & 3) == 0) & (w_extra[0] == 255) & (w_extra[1] == 255) & (w_extra[2] == 255)
+    wm.kind n
+    jmp .select
+.slow:
+    wm.zero
+    wc.set idx, r0
+    loop void
+    wc.get r0, base, i32
+    wc.get r1, idx, i32
+    wc.i32.add r0, r1
+    wc.set addr, r0
+    wc.const r1, offset
+    wc.i32.add r0, r1
+    wc.get r1, addr, i32
+    wc.load4 r1, 0
+    wc.spill r0, 0, i32
+    wc.spill r1, 1, i32
+    add s0, 16
+    wl.invoke n, 1, i32
+    i32.store 2, 0
+    wc.get r0, idx, i32
+    wc.const r1, 0x4
+    wc.i32.add r0, r1
+    wc.set idx, r0
+    wc.const r1, span
+    wc.i32.ne r0, r1
+    wc.br_if r0, 0
+    finish
+    jmp .done
+.select:
+    let .op = last(wm_kind[n])
+    let .enabled = ((.op == wm_pop) & ((span & 15) == 0)) | (.op == wm_triangle)
+    if .enabled
+        wm.guard n, 1, .slow
+        wc.get r0, base, i32
+        lea r4, [r0 + span]
+        jb s4, r4, .slow
+        mov r1, r0
+        wc.imm32 0, r1, offset
+        lea r3, [r1 + span]
+        jb s4, r3, .slow
+        if .op == wm_pop
+            jae r0, r3, .separate
+            jb r1, r4, .slow
+.separate:
+        end
+        add r0, s3
+        add r1, s3
+        add r4, s3
+        if .op == wm_pop
+            wm.pop4
+        else
+.again:
+            wm.triangle
+            st4 [r1 + 0], r6
+            add r0, 4
+            add r1, 4
+            jne r0, r4, .again
+        end
+        sub r0, s3
+        sub r0, 4
+        wc.set addr, r0
+        set r0, span
+        wc.set idx, r0
+    end
+    if .enabled == 0
+        jmp .slow
+    end
+.done:
+end
+
+@says "Hoist only a whole nonwrapping range. Write each result before loading the next row and restore the live locals at exit."
+rule
+    wc.const r0, 0
+    wc.set idx, r0
+    loop void
+    wc.get r0, dst, i32
+    wc.get r1, base, i32
+    wc.get r2, idx, i32
+    wc.i32.add r1, r2
+    wc.set addr, r1
+    wc.load4 r1, 0
+    wc.get r2, addr, i32
+    wc.const r4, 0x4
+    wc.i32.add r2, r4
+    wc.load4 r2, 0
+    wc.spill r0, 0, i32
+    wc.spill r1, 1, i32
+    wc.spill r2, 2, i32
+    add s0, 24
+    wl.invoke n, 2, i32
+    i32.store 2, 0
+    wc.get r0, dst, i32
+    wc.const r1, 0x4
+    wc.i32.add r0, r1
+    wc.set dst, r0
+    wc.get r0, idx, i32
+    wc.const r1, 0x8
+    wc.i32.add r0, r1
+    wc.set idx, r0
+    wc.const r1, span
+    wc.i32.ne r0, r1
+    wc.br_if r0, 0
+    finish
+=> if (base != idx) & (base != addr) & (idx != addr) & (span > 0) & (span <= 0x7fffffff) & ((span & 7) == 0) & (w_extra[0] == 255) & (w_extra[1] == 255) & (w_extra[2] == 255) & (dst != base) & (dst != idx) & (dst != addr)
+    wm.pairs base, dst, idx, addr, span, n, 4, 8, i32, wc.load4, i32.store, 2, st4
+end
+
+@says "Hoist only a whole nonwrapping range. Write each result before loading the next row and restore the live locals at exit."
+rule
+    wc.const r0, 0
+    wc.set idx, r0
+    loop void
+    wc.get r0, dst, i32
+    wc.get r1, base, i32
+    wc.get r2, idx, i32
+    wc.i32.add r1, r2
+    wc.set addr, r1
+    wc.load8 r1, 0
+    wc.get r2, addr, i32
+    wc.const r4, 0x8
+    wc.i32.add r2, r4
+    wc.load8 r2, 0
+    wc.spill r0, 0, i32
+    wc.spill r1, 1, i64
+    wc.spill r2, 2, i64
+    add s0, 24
+    wl.invoke n, 2, i64
+    i64.store 3, 0
+    wc.get r0, dst, i32
+    wc.const r1, 0x8
+    wc.i32.add r0, r1
+    wc.set dst, r0
+    wc.get r0, idx, i32
+    wc.const r1, 0x10
+    wc.i32.add r0, r1
+    wc.set idx, r0
+    wc.const r1, span
+    wc.i32.ne r0, r1
+    wc.br_if r0, 0
+    finish
+=> if (base != idx) & (base != addr) & (idx != addr) & (span > 0) & (span <= 0x7fffffff) & ((span & 15) == 0) & (w_extra[0] == 255) & (w_extra[1] == 255) & (w_extra[2] == 255) & (dst != base) & (dst != idx) & (dst != addr)
+    wm.pairs base, dst, idx, addr, span, n, 8, 16, i64, wc.load8, i64.store, 3, st
+end
+
+@says "The input stride is two words. Only the packed division may read ahead, and it requires disjoint ranges."
+rule wm.pairs base, dst, idx, addr, span, n, width, stride, ty, loadop, storeop, alignment, writeop
+    wm.kind n
+    jmp .select
+.slow:
+    wm.zero
+    wc.set idx, r0
+    loop void
+    wc.get r0, dst, i32
+    wc.get r1, base, i32
+    wc.get r2, idx, i32
+    wc.i32.add r1, r2
+    wc.set addr, r1
+    loadop r1, 0
+    wc.get r2, addr, i32
+    wc.const r4, width
+    wc.i32.add r2, r4
+    loadop r2, 0
+    wc.spill r0, 0, i32
+    wc.spill r1, 1, ty
+    wc.spill r2, 2, ty
+    add s0, 24
+    wl.invoke n, 2, ty
+    storeop alignment, 0
+    wc.get r0, dst, i32
+    wc.const r1, width
+    wc.i32.add r0, r1
+    wc.set dst, r0
+    wc.get r0, idx, i32
+    wc.const r1, stride
+    wc.i32.add r0, r1
+    wc.set idx, r0
+    wc.const r1, span
+    wc.i32.ne r0, r1
+    wc.br_if r0, 0
+    finish
+    jmp .done
+.select:
+    let .op = last(wm_kind[n])
+    let .enabled = ((width == 4) & ((.op == wm_gcd) | (.op == wm_div))) | ((width == 8) & ((.op == wm_madd) | (.op == wm_min)))
+    if .enabled
+        wm.guard n, 2, .slow
+        wc.get r0, base, i32
+        lea r4, [r0 + span]
+        jb s4, r4, .slow
+        wc.get r1, dst, i32
+        lea r3, [r1 + (span >> 1)]
+        jb s4, r3, .slow
+        if (.op == wm_div) & ((span & 15) == 0)
+            jae r0, r3, .separate
+            jb r1, r4, .slow
+.separate:
+        end
+        add r0, s3
+        add r1, s3
+        add r4, s3
+        if (.op == wm_div) & ((span & 15) == 0)
+            wm.div2 .slow
+        else
+.again:
+            wm.binary .op, width, n
+            writeop [r1 + 0], r6
+            add r0, stride
+            add r1, width
+            jne r0, r4, .again
+        end
+        sub r0, s3
+        sub r0, stride
+        wc.set addr, r0
+        sub r1, s3
+        wc.i32.wrap_i64 r1
+        wc.set dst, r1
+        set r0, span
+        wc.set idx, r0
+    end
+    if .enabled == 0
+        jmp .slow
+    end
+.done:
+end

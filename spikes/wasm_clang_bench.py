@@ -117,14 +117,14 @@ def vectors(original, exports):
         yield name, inputs, expected
 
 
-def fiat(stack, lib, data):
+def fiat(stack, lib, data, pages=4):
     module = Module(lib, stack, data)
     state = module.instance()
     lib.fw_instance_grow.argtypes = [c.c_void_p, c.c_uint32]
     lib.fw_instance_grow.restype = c.c_int
     lib.fw_instance_memory.argtypes = [c.c_void_p, c.POINTER(c.c_size_t)]
     lib.fw_instance_memory.restype = c.c_void_p
-    offset = lib.fw_instance_grow(state, 4) * 65536
+    offset = lib.fw_instance_grow(state, pages) * 65536
     size = c.c_size_t()
     address = lib.fw_instance_memory(state, c.byref(size))
     if not address or offset < 0 or size.value < offset + OUT + COUNT * 8:
@@ -145,13 +145,13 @@ def fiat(stack, lib, data):
     return prepare
 
 
-def wasmtime(stack, engine, data):
+def wasmtime(stack, engine, data, pages=4):
     module = stack.enter_context(wt.Module(engine, data))
     store = stack.enter_context(wt.Store(engine))
     instance = wt.Instance(store, module, [])
     exports = instance.exports(store)
     memory = exports['memory']
-    offset = memory.grow(store, 4) * 65536
+    offset = memory.grow(store, pages) * 65536
     address = c.addressof(memory.data_ptr(store).contents) + offset
     context = store._context()
 

@@ -8,6 +8,8 @@ wasm.module
         wasm.func 0
         wasm.func 0
         wasm.func 0
+        wasm.func 0
+        wasm.func 0
     wasm.funcs_end
     wasm.memories
         wasm.memory_bounded 1, 1
@@ -19,6 +21,8 @@ wasm.module
         wasm.export_func "paint", 0
         wasm.export_func "runs", 1
         wasm.export_func "tags", 2
+        wasm.export_func "delta", 3
+        wasm.export_func "bounded", 4
     wasm.exports_end
     wasm.codes
         wasm.body
@@ -235,7 +239,7 @@ wasm.module
                                 i32.add
                                 i32.load8_u 0, 0
                                 local.tee 10
-                                i32.const -41
+                                i32.const -254
                                 i32.add
                                 br_table.hdr 2
                                 uleb 0
@@ -318,6 +322,173 @@ wasm.module
             local.get 10
             i32.store 2, 0
             local.get 1
+        wasm.body_end
+        ; Capture the byte itself, both biased fields, the updated
+        ; accumulators, cursor and reset source across the block join.
+        wasm.body
+            wasm.locals
+                wasm.local 4, i32
+            wasm.locals_end
+            local.get 1
+            local.get 2
+            i32.xor
+            local.set 4
+            local.get 1
+            local.get 3
+            i32.add
+            local.set 5
+            loop void
+                block void
+                    local.get 4
+                    local.get 0
+                    i32.load8_u 0, 1
+                    local.tee 6
+                    i32.const 7
+                    i32.and
+                    local.get 1
+                    i32.const 127
+                    i32.and
+                    local.tee 1
+                    i32.const -63
+                    i32.add
+                    local.tee 7
+                    i32.add
+                    i32.add
+                    local.set 4
+                    local.get 5
+                    local.get 6
+                    i32.const 3
+                    i32.shr_u
+                    local.get 7
+                    i32.add
+                    i32.add
+                    local.set 5
+                    local.get 3
+                    i32.const 5
+                    i32.add
+                    local.set 3
+                    local.get 2
+                    local.get 1
+                    i32.add
+                    i32.const 97
+                    i32.add
+                    local.set 2
+                    i32.const 0
+                    local.set 1
+                    br 0
+                finish
+            finish
+            i32.const 64
+            local.get 1
+            i32.store 2, 0
+            i32.const 68
+            local.get 2
+            i32.store 2, 0
+            i32.const 72
+            local.get 3
+            i32.store 2, 0
+            i32.const 76
+            local.get 4
+            i32.store 2, 0
+            i32.const 80
+            local.get 5
+            i32.store 2, 0
+            i32.const 84
+            local.get 6
+            i32.store 2, 0
+            i32.const 88
+            local.get 7
+            i32.store 2, 0
+            local.get 2
+            i32.const 3
+            i32.mul
+            local.get 4
+            i32.const 11
+            i32.mul
+            i32.add
+            local.get 3
+            i32.xor
+            local.get 1
+            i32.add
+        wasm.body_end
+        ; Pin clear, accumulator and cursor in that order. Keep the
+        ; signed bound in a frame slot. Exercise wrapping arithmetic
+        ; on both sides of a shared switch default.
+        wasm.body
+            wasm.locals
+                wasm.local 1, i32
+            wasm.locals_end
+            local.get 0
+            local.get 1
+            i32.xor
+            local.set 1
+            local.get 0
+            local.get 2
+            i32.add
+            local.set 2
+            local.get 0
+            local.get 1
+            i32.add
+            local.set 1
+            local.get 0
+            local.get 0
+            i32.add
+            local.set 0
+            loop void
+                block void
+                    i32.const 0
+                    local.set 0
+                    local.get 2
+                    local.get 3
+                    i32.ge_s
+                    br_if 0
+                    local.get 2
+                    i32.const 17
+                    i32.add
+                    local.set 4
+                    local.get 1
+                    local.get 4
+                    i32.add
+                    i32.const -257
+                    i32.add
+                    local.set 1
+                finish
+                block void
+                    block void
+                        block void
+                            block void
+                                block void
+                                    local.get 2
+                                    i32.const 3
+                                    i32.shr_u
+                                    br_table.hdr 4
+                                    uleb 0
+                                    uleb 1
+                                    uleb 2
+                                    uleb 3
+                                    uleb 0
+                                finish
+                                br 3
+                            finish
+                            i32.const 101
+                            local.set 0
+                            br 2
+                        finish
+                        i32.const 202
+                        local.set 0
+                        br 1
+                    finish
+                    i32.const 303
+                    local.set 0
+                finish
+            finish
+            local.get 0
+            local.get 1
+            i32.xor
+            local.get 2
+            i32.add
+            local.get 4
+            i32.xor
         wasm.body_end
     wasm.codes_end
 wasm.endmodule

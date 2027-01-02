@@ -386,8 +386,60 @@ The [byte](../tests/wasm_class.py), [bit](../tests/wasm_bits.py) and
 [packed record](../tests/wasm_pixels.py) tests check JIT and linked AOT
 results and memory contents, including writes visible after a trap.
 
+### Scalar calls inside x64 loops
+
+The [map rules](../lib/wasm-map-x64.fi) recognize a counted loop
+that reads one or two adjacent values, calls a function and stores
+its result. The caller and callee match independently. A ghost keyed
+by function index records the operation only when the entire lowered
+body matches, including parameter types, locals, branches and return.
+The caller reads that fact with `last`. Unknown callees keep the
+ordinary call. Export names, input data and benchmark sizes play no
+part in selection.
+
+The fast path checks call depth, frame space and both memory ranges
+before committing any output. If a range wraps or crosses the end of
+memory, the original checked loop preserves writes before a trap.
+Scalar operations read both arguments before the store. Packed
+operations require disjoint ranges and complete groups. The loop
+restores the final address and induction locals before continuing.
+
+| Recognized body | Operation inside the loop |
+|---|---|
+| i64 multiply and constant add | IMUL and wrapping ADD |
+| Signed i64 minimum | CMP and conditional move |
+| Euclidean remainder loop | Binary GCD with zero guards before BSF |
+| Unsigned triangular sum | 64-bit product followed by a right shift |
+| Population count | SSE2 masks and shifts over four i32 words |
+| Guarded signed division | Two binary64 divisions followed by truncation, or scalar IDIV |
+
+Every i32 converts exactly to binary64. For a nonintegral quotient
+`x/y`, the distance to the nearest integer is at least `1/abs(y)`.
+Rounding error is at most `2^-53 * abs(x/y)`, strictly smaller.
+Integral results are exact. The rule saves MXCSR, installs round-to-nearest
+with masked exceptions and clear flags, then restores MXCSR before
+leaving the loop. Invalid conversion or division by zero triggers
+replay from the unchanged input. No call or trap can interrupt the
+packed writes. The ordinary guarded code handles both zero divisors
+and signed overflow.
+
+The [map checks](../spikes/wasm_map_check.py) vary the length, output
+offset and multiply-add constant. They include overlapping arrays, a
+different callee, signed limits, recovery and trap-time memory checks.
+The [batch checks](../spikes/wasm_batch_check.py) use the same modules
+as the timing runs and compare JIT and linked AOT outputs against Node.
+
 ### Loop rules on x64
 
+* [Record scans](../lib/wasm-stride-x64.fi) keep the pointer and
+  countdown in registers across misses. A final field can prove a
+  miss by itself when the record is in bounds. A possible hit or
+  boundary case returns to the original short-circuit tests.
+* [Grouped streams](../lib/wasm-affine-x64.fi) compute up to four
+  successive states from one seed and preserve the order of table reads
+  and stores. The [folds](../lib/wasm-loop-x64.fi) process up to eight
+  signed bytes with SSE2 and resume scalar reads at a terminator or
+  short span. See the [boundary tests](../tests/wasm_series.py).
 * [Forward word copies](../lib/wasm-copy-x64.fi) keep both cursors
   and the limit in registers. Each iteration checks the addresses
   against the byte length minus eight using signed comparisons. It

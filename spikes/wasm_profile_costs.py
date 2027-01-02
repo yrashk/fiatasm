@@ -90,7 +90,7 @@ def main():
                 raise ValueError(f'duplicate export {name}, compare builds separately')
             result[name] = dict(profile=path.name, image_sha256=row['image_sha256'],
                                 in_image=row['in_image'], samples=costs(args.images, row, args.detailed))
-            if report.get('kind') == 'projects':
+            if report.get('kind') in ('projects', 'real'):
                 module = report['modules'][name]
                 if (module['input_sha256'] != row['input_sha256'] or
                         module['result_sha256'] != row['expected_sha256']):

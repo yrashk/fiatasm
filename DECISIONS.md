@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2027-01-02. Select x64 Wasm scalar maps by matching a complete loop and a complete callee independently (#106). Keep the original entry and call path for other callers and failed guards. The loop can check frame space once because the recognized operations make no calls and leave the stack at the same height after every row. Extend the summaries only with tests for exceptional operands, overlap, final locals and partial writes.
+
 - 2027-01-02. Keep x64 Wasm transfer elimination in rules over the lowered instructions (#106). The decoder records the peak operand count after immediate folding. The rules know which pinned registers and frame words they can address directly. Choose packed stores only when the bounds check covers every byte or when a fallback preserves partial writes. Revisit this split if the cache can represent separate live ranges at loop joins.
 
 - 2027-01-02. Use the caller's own local slots to save volatile x64 Wasm pins across calls (#106). Each recursive frame already owns those slots. Reload them before checking trap status and leave rax untouched. Require 16 static references for XMM pins. A lower threshold changed the code for small loops and slowed Adler32 in a pilot. Revisit the cost model with dynamic loop counts and call frequencies.

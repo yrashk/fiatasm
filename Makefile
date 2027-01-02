@@ -314,7 +314,7 @@ WASM_RULES = lib/wasm-simd.fi lib/wasm-simd-int.fi lib/wasm-simd-fp.fi \
              lib/wasm-simd-int-lira.fi lib/wasm-simd-fp-lira.fi \
              lib/wasm-entry.fi lib/wasm-reg32.fi lib/wasm-cache-x64.fi lib/wasm-peephole-x64.fi lib/wasm-pin-x64.fi \
              lib/wasm-dispatch-x64.fi lib/wasm-affine-x64.fi lib/wasm-loop-x64.fi lib/wasm-switch-x64.fi lib/wasm-scan-x64.fi lib/wasm-insert-x64.fi lib/wasm-copy-x64.fi lib/wasm-transfer-x64.fi lib/wasm-bits-x64.fi \
-             lib/wasm-class-x64.fi lib/wasm-pixels-x64.fi lib/wasm-tables.fi lib/wasm-float.fi lib/wasm-fp.fi \
+             lib/wasm-class-x64.fi lib/wasm-stride-x64.fi lib/wasm-pixels-x64.fi lib/wasm-map-x64.fi lib/wasm-tables.fi lib/wasm-float.fi lib/wasm-fp.fi \
              lib/wasm-trunc.fi $(foreach arch,x64 a64 rv64,lib/wasm-fp-$(arch).fi) lib/gen/x64-sse.fi \
              lib/std.fi lib/types.fi lib/wasm-on-lira.fi \
              $(foreach arch,x64 a64 rv64,lib/lira-$(arch).fi lib/$(arch).fi lib/gen/$(arch)-ext.fi)
@@ -347,7 +347,9 @@ wasm-integer-check: wasm-binary-check build/fiat0
 	python3 tests/wasm_integer.py
 	python3 tests/wasm_state.py
 	python3 tests/wasm_bits.py
+	python3 tests/wasm_series.py
 	python3 tests/wasm_class.py
+	python3 tests/wasm_stride.py
 	python3 tests/wasm_pixels.py
 	python3 tests/wasm_start.py
 	python3 tests/wasm_linked.py

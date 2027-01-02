@@ -206,8 +206,12 @@ static const char *compile(const fw_module *m, const char *arch, const uint8_t *
                                      : "include \"wasm-entry.fi\"\n";
 #ifndef FW_NO_WASM_PEEPHOLES
             char pinned[256];
-            if (l.pinned) {
-                snprintf(pinned, sizeof pinned, "%sinclude \"wasm-pin-x64.fi\"\n", selection);
+            /* A scalar map needs the pin metadata even when the chosen
+             * allocation leaves every local in its frame. */
+            int maps = m && l.nested && !strcmp(arch, "x64");
+            if (l.pinned || maps) {
+                snprintf(pinned, sizeof pinned, "%sinclude \"wasm-pin-x64.fi\"\n%s",
+                         selection, maps ? "include \"wasm-map-x64.fi\"\n" : "");
                 selection = pinned;
             }
 #endif
