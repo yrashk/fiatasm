@@ -1,0 +1,355 @@
+{
+  "source": "src/fiat-x64.fi",
+  "wasm_sha256": "d0a907342d5994c4a691ec0715c5cde3fe469fd8cde4605215fe4c89fb548892",
+  "output_bytes": 32472,
+  "output_sha256": "a8590b92d75dd04baee02b9db8efd57de7d155cc0c2b6fb5c9990aa3858e195e",
+  "checkout": "a2ec3c89566fff9c8daed6eb811765c052258d50",
+  "affinity": [
+    3
+  ],
+  "host": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+  "python": "3.12.14",
+  "method": [
+    "Fresh module and instance per sample. Engine and library loading excluded.",
+    "Compile includes validation. Instantiate includes binding env.dev.",
+    "Execution includes device calls, source reads and guest exit.",
+    "Every sample matched build/fiat-x64 in full. Verification and teardown excluded."
+  ],
+  "order": [
+    [
+      "baseline",
+      "current",
+      "wasmtime"
+    ],
+    [
+      "current",
+      "wasmtime",
+      "baseline"
+    ],
+    [
+      "wasmtime",
+      "baseline",
+      "current"
+    ],
+    [
+      "baseline",
+      "current",
+      "wasmtime"
+    ],
+    [
+      "current",
+      "wasmtime",
+      "baseline"
+    ],
+    [
+      "wasmtime",
+      "baseline",
+      "current"
+    ]
+  ],
+  "results": {
+    "baseline": {
+      "runtime": "Fiat JIT",
+      "samples": [
+        {
+          "compile_wall_ns": 258575482,
+          "instantiate_wall_ns": 506039,
+          "execute_wall_ns": 11173118623,
+          "total_wall_ns": 11432200144,
+          "compile_thread_ns": 258182313,
+          "instantiate_thread_ns": 503008,
+          "execute_thread_ns": 11070681928,
+          "total_thread_ns": 11329367249
+        },
+        {
+          "compile_wall_ns": 174530523,
+          "instantiate_wall_ns": 166484,
+          "execute_wall_ns": 13732117682,
+          "total_wall_ns": 13906814689,
+          "compile_thread_ns": 174540742,
+          "instantiate_thread_ns": 163531,
+          "execute_thread_ns": 13690804812,
+          "total_thread_ns": 13865509085
+        },
+        {
+          "compile_wall_ns": 151350447,
+          "instantiate_wall_ns": 277779,
+          "execute_wall_ns": 10923344935,
+          "total_wall_ns": 11074973161,
+          "compile_thread_ns": 151347908,
+          "instantiate_thread_ns": 274933,
+          "execute_thread_ns": 10909986930,
+          "total_thread_ns": 11061609771
+        },
+        {
+          "compile_wall_ns": 150053951,
+          "instantiate_wall_ns": 180665,
+          "execute_wall_ns": 10541029450,
+          "total_wall_ns": 10691264066,
+          "compile_thread_ns": 150015075,
+          "instantiate_thread_ns": 177732,
+          "execute_thread_ns": 10501579017,
+          "total_thread_ns": 10651771824
+        },
+        {
+          "compile_wall_ns": 151221940,
+          "instantiate_wall_ns": 176910,
+          "execute_wall_ns": 10877262282,
+          "total_wall_ns": 11028661132,
+          "compile_thread_ns": 151187820,
+          "instantiate_thread_ns": 173916,
+          "execute_thread_ns": 10859122184,
+          "total_thread_ns": 11010483920
+        },
+        {
+          "compile_wall_ns": 146547688,
+          "instantiate_wall_ns": 161697,
+          "execute_wall_ns": 10773760291,
+          "total_wall_ns": 10920469676,
+          "compile_thread_ns": 146553896,
+          "instantiate_thread_ns": 158942,
+          "execute_thread_ns": 10747959574,
+          "total_thread_ns": 10894672412
+        }
+      ],
+      "library_sha256": "18a51561c0abef5bbd0c2fe13bfd0c67dc9c929f22408da9be32a3af78f77406",
+      "entry_bytes": 6804,
+      "summary": {
+        "compile_wall_ns": {
+          "median": 151286193.5,
+          "sample_stdev": 43564402.0501713
+        },
+        "instantiate_wall_ns": {
+          "median": 178787.5,
+          "sample_stdev": 134977.9126420319
+        },
+        "execute_wall_ns": {
+          "median": 10900303608.5,
+          "sample_stdev": 1191362486.6884
+        },
+        "total_wall_ns": {
+          "median": 11051817146.5,
+          "sample_stdev": 1199131202.27444
+        },
+        "compile_thread_ns": {
+          "median": 151267864.0,
+          "sample_stdev": 43415062.76748448
+        },
+        "instantiate_thread_ns": {
+          "median": 175824.0,
+          "sample_stdev": 134930.78234215744
+        },
+        "execute_thread_ns": {
+          "median": 10884554557.0,
+          "sample_stdev": 1188038450.160062
+        },
+        "total_thread_ns": {
+          "median": 11036046845.5,
+          "sample_stdev": 1194710919.5740275
+        }
+      }
+    },
+    "current": {
+      "runtime": "Fiat JIT",
+      "samples": [
+        {
+          "compile_wall_ns": 193896806,
+          "instantiate_wall_ns": 590631,
+          "execute_wall_ns": 10730499214,
+          "total_wall_ns": 10924986651,
+          "compile_thread_ns": 193563336,
+          "instantiate_thread_ns": 587785,
+          "execute_thread_ns": 10649446304,
+          "total_thread_ns": 10843597425
+        },
+        {
+          "compile_wall_ns": 231101492,
+          "instantiate_wall_ns": 228228,
+          "execute_wall_ns": 11096579785,
+          "total_wall_ns": 11327909505,
+          "compile_thread_ns": 231115049,
+          "instantiate_thread_ns": 224853,
+          "execute_thread_ns": 11002106412,
+          "total_thread_ns": 11233446314
+        },
+        {
+          "compile_wall_ns": 364025770,
+          "instantiate_wall_ns": 580187,
+          "execute_wall_ns": 10826739957,
+          "total_wall_ns": 11191345914,
+          "compile_thread_ns": 363975584,
+          "instantiate_thread_ns": 577349,
+          "execute_thread_ns": 10779035300,
+          "total_thread_ns": 11143588233
+        },
+        {
+          "compile_wall_ns": 208307341,
+          "instantiate_wall_ns": 136434,
+          "execute_wall_ns": 10404607191,
+          "total_wall_ns": 10613050966,
+          "compile_thread_ns": 208294438,
+          "instantiate_thread_ns": 133270,
+          "execute_thread_ns": 10393687217,
+          "total_thread_ns": 10602114925
+        },
+        {
+          "compile_wall_ns": 218357536,
+          "instantiate_wall_ns": 161900,
+          "execute_wall_ns": 10854208050,
+          "total_wall_ns": 11072727486,
+          "compile_thread_ns": 218357767,
+          "instantiate_thread_ns": 158725,
+          "execute_thread_ns": 10823777350,
+          "total_thread_ns": 11042293842
+        },
+        {
+          "compile_wall_ns": 248042605,
+          "instantiate_wall_ns": 259317,
+          "execute_wall_ns": 14074818269,
+          "total_wall_ns": 14323120191,
+          "compile_thread_ns": 248010898,
+          "instantiate_thread_ns": 256300,
+          "execute_thread_ns": 14001746565,
+          "total_thread_ns": 14250013763
+        }
+      ],
+      "library_sha256": "6233a8fde6acb5d47e82d653c78abddd9e61f9ce1cf3d4e3158275690741a971",
+      "revision": "873cd919ce11dfc8b559933a342a539fb2ed0c63",
+      "entry_bytes": 6804,
+      "summary": {
+        "compile_wall_ns": {
+          "median": 224729514.0,
+          "sample_stdev": 61693953.56513924
+        },
+        "instantiate_wall_ns": {
+          "median": 243772.5,
+          "sample_stdev": 205674.78260148148
+        },
+        "execute_wall_ns": {
+          "median": 10840474003.5,
+          "sample_stdev": 1362637498.6762924
+        },
+        "total_wall_ns": {
+          "median": 11132036700.0,
+          "sample_stdev": 1368250568.1931436
+        },
+        "compile_thread_ns": {
+          "median": 224736408.0,
+          "sample_stdev": 61729151.35625203
+        },
+        "instantiate_thread_ns": {
+          "median": 240576.5,
+          "sample_stdev": 205849.4444520072
+        },
+        "execute_thread_ns": {
+          "median": 10801406325.0,
+          "sample_stdev": 1351090688.6634076
+        },
+        "total_thread_ns": {
+          "median": 11092941037.5,
+          "sample_stdev": 1356835032.7807798
+        }
+      }
+    },
+    "wasmtime": {
+      "runtime": "Wasmtime 36.0.0, Cranelift speed, serial",
+      "samples": [
+        {
+          "compile_wall_ns": 16156759,
+          "instantiate_wall_ns": 1996774,
+          "execute_wall_ns": 13977701289,
+          "total_wall_ns": 13995854822,
+          "compile_thread_ns": 16157629,
+          "instantiate_thread_ns": 1995657,
+          "execute_thread_ns": 13850717314,
+          "total_thread_ns": 13868870600
+        },
+        {
+          "compile_wall_ns": 10862199,
+          "instantiate_wall_ns": 1347946,
+          "execute_wall_ns": 13530596091,
+          "total_wall_ns": 13542806236,
+          "compile_thread_ns": 10862837,
+          "instantiate_thread_ns": 1347242,
+          "execute_thread_ns": 13453247839,
+          "total_thread_ns": 13465457918
+        },
+        {
+          "compile_wall_ns": 6130549,
+          "instantiate_wall_ns": 969570,
+          "execute_wall_ns": 16161137711,
+          "total_wall_ns": 16168237830,
+          "compile_thread_ns": 6130603,
+          "instantiate_thread_ns": 968819,
+          "execute_thread_ns": 16137557847,
+          "total_thread_ns": 16144657269
+        },
+        {
+          "compile_wall_ns": 6328384,
+          "instantiate_wall_ns": 1163842,
+          "execute_wall_ns": 13215332778,
+          "total_wall_ns": 13222825004,
+          "compile_thread_ns": 6328690,
+          "instantiate_thread_ns": 1163311,
+          "execute_thread_ns": 13164332008,
+          "total_thread_ns": 13171824009
+        },
+        {
+          "compile_wall_ns": 4410960,
+          "instantiate_wall_ns": 1017083,
+          "execute_wall_ns": 13761475228,
+          "total_wall_ns": 13766903271,
+          "compile_thread_ns": 4411351,
+          "instantiate_thread_ns": 1016189,
+          "execute_thread_ns": 13663040468,
+          "total_thread_ns": 13668468008
+        },
+        {
+          "compile_wall_ns": 5648772,
+          "instantiate_wall_ns": 892373,
+          "execute_wall_ns": 13614049038,
+          "total_wall_ns": 13620590183,
+          "compile_thread_ns": 5647962,
+          "instantiate_thread_ns": 891149,
+          "execute_thread_ns": 13524760364,
+          "total_thread_ns": 13531299475
+        }
+      ],
+      "summary": {
+        "compile_wall_ns": {
+          "median": 6229466.5,
+          "sample_stdev": 4450381.5882933345
+        },
+        "instantiate_wall_ns": {
+          "median": 1090462.5,
+          "sample_stdev": 408257.35402643593
+        },
+        "execute_wall_ns": {
+          "median": 13687762133.0,
+          "sample_stdev": 1067859197.6617042
+        },
+        "total_wall_ns": {
+          "median": 13693746727.0,
+          "sample_stdev": 1067315729.831722
+        },
+        "compile_thread_ns": {
+          "median": 6229646.5,
+          "sample_stdev": 4450760.89700851
+        },
+        "instantiate_thread_ns": {
+          "median": 1089750.0,
+          "sample_stdev": 408209.1316556992
+        },
+        "execute_thread_ns": {
+          "median": 13593900416.0,
+          "sample_stdev": 1088211000.4154084
+        },
+        "total_thread_ns": {
+          "median": 13599883741.5,
+          "sample_stdev": 1087587502.9421356
+        }
+      }
+    }
+  }
+}

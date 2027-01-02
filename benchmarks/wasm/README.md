@@ -6,6 +6,129 @@ frequency varied, so compare engines within each run. Each section links the
 raw samples for that experiment. Fiat uses the default C99 `-O2` build.
 Wasmtime 36.0.0 uses Cranelift's speed setting.
 
+## Eight locals and calls on x64
+
+The [allocator](../../docs/WASM.md#locals-across-loop-back-edges) at
+`873cd91` can carry eight i32 locals around a loop and save volatile
+registers across calls. These timings compare execution CPU time
+against Wasmtime 36.0.0 with Cranelift speed. Compilation, instantiation,
+input copies and result checks are separate. The timed runs started
+after the full repository check finished.
+
+### Full assembly
+
+In [six rotating rounds](selfhost-wide.json) on CPU 3, the median
+execution time for assembling `src/fiat-x64.fi` through `fiat.wasm` was
+10.80 CPU seconds for Fiat, 10.88 for `c19ba41` and 13.59 for Wasmtime.
+Fiat used 20.5% less CPU time than Wasmtime and won five rounds. The
+sixth Fiat run took 14.00 seconds. All 18 outputs matched the 32,472
+native bytes. Median compilation cost was 225 ms for Fiat, 151 ms for
+`c19ba41` and 6.2 ms for Wasmtime.
+
+The [assembler profile](profile-assembler-wide.json) has the same
+6,804-byte entry SHA-256 as the [earlier dispatch build](profile-assembler-dispatch.json).
+Four zero-offset accesses had shortened the entry by 16 bytes. The
+[dispatch rules](../../lib/wasm-dispatch-x64.fi) restore the previous
+checked address sequence after recognizing a byte dispatch. This
+recovers the old layout. These measurements cannot isolate the effects
+of moving the later indirect jumps.
+
+### Clang workloads
+
+The [90-sample comparison](clang-x64-wide.json) used CPU 1, 10,000
+guest calls per sample and rotating engine order. Times are median CPU
+nanoseconds per call. Wins count paired trials against Wasmtime.
+
+| Workload | Fiat 21fb0b7 | Fiat 873cd91 | Wasmtime | Wins |
+|---|---:|---:|---:|---:|
+| string_search | 108.61 | 106.28 | 159.76 | 80/90 |
+| sort | 152.78 | 147.95 | 330.81 | 89/90 |
+| djb2 | 143.79 | 138.91 | 206.08 | 87/90 |
+| adler32 | 249.64 | 263.69 | 302.50 | 62/90 |
+| interpreter | 760.48 | 747.21 | 917.31 | 86/90 |
+
+Fiat won 404 of 450 pairs. The geometric mean of the five ratios to
+Wasmtime was 0.677. Wasmtime won all six smaller scalar exports by
+median time. The [new](profile-clang-wide.json) and
+[previous](profile-clang-multi.json) batch images have identical hashes
+on the five workloads above. Treat differences between Fiat builds here
+as measurement variation. See the [sample counts](costs-wide.json).
+
+### Upstream C libraries
+
+The [driver](../../spikes/wasm_projects_bench.py) downloads and checks
+the source hashes for jsmn 1.1.0, LZ4 1.10.0, QOI at `ffb2d2c` and
+Heatshrink 0.4.1. Clang 18 builds the unmodified sources with
+[freestanding adapters](../../spikes/wasm_projects/kernel.c). The
+[records](projects-x64-wide.json) include flags, URLs, digests, raw CPU
+and wall times. Each trial parses 512 JSON documents or decodes 512
+small compressed records or images. Node calls each kernel individually.
+Each timed batch must return 512 and match all 98,304 output bytes.
+JIT and linked AOT also matched these bytes in a separate check.
+
+| Kernel | Fiat 21fb0b7 | Fiat 873cd91 | Wasmtime | Wins |
+|---|---:|---:|---:|---:|
+| jsmn parse | 378.14 | 402.47 | 311.08 | 9/90 |
+| LZ4 decompress | 95.58 | 70.24 | 65.09 | 20/90 |
+| QOI decode | 990.10 | 877.24 | 604.38 | 4/90 |
+| Heatshrink decode | 3,879.74 | 3,476.86 | 2,240.22 | 3/90 |
+
+Wasmtime won all four medians. The new code took 26.5% less CPU time
+for LZ4, 11.4% less for QOI and 10.4% less for Heatshrink. It took 6.4%
+more for jsmn. The small synthetic inputs emphasize initialization and
+short loops. They do not measure application throughput on large files.
+
+[Before](profile-projects-21fb0b7.json) and [after](profile-projects-wide.json)
+profiles sampled six CPU seconds per batch export at 4.5 ms intervals.
+The table gives samples on local-frame accesses divided by all samples
+in the generated image. Other checks were active during profiling.
+
+| Kernel | [Before](costs-projects-21fb0b7.json) | [After](costs-projects-wide.json) |
+|---|---:|---:|
+| jsmn | 219/1,164 | 117/1,215 |
+| LZ4 | 285/977 | 74/972 |
+| QOI | 398/1,282 | 233/1,237 |
+| Heatshrink | 304/1,293 | 216/1,311 |
+
+LZ4's [forward copy loop](../../lib/wasm-copy-x64.fi) keeps both
+pointers and the limit in registers. QOI and Heatshrink use a checked
+bulk fill. Heatshrink also tests the intersection of two low bytes.
+In jsmn, samples on register and immediate moves rose from 151/1,164
+to 310/1,215. Investigate transfer costs before allocating more XMM
+registers. A sampled instruction may be near the actual source of a
+stall.
+
+### Reproduce the wider comparison
+
+Build separate libraries at `21fb0b7` and `873cd91` with
+`make build/libfiatwasm.so`. Set `old` and `current` to absolute
+paths to those files. Use the scripts at `a2ec3c8` or later with
+Clang 18, wasm-ld, Node, GNU objdump and Python wasmtime 36.0.0.
+The first driver run populates the source cache. Add `--offline`
+to reuse it. The four modules passed WABT 1.0.36 validation with
+GC, exceptions, tail calls and memory64 disabled by default. They
+declare bulk memory, mutable globals and sign extension.
+
+```sh
+python3 spikes/wasm_projects_bench.py --baseline "$old" --current "$current" \
+    --cpu 1 --samples 90 --cache build/wasm-projects --output build/projects.json
+for module in build/wasm-projects/*.wasm; do
+    wasm-validate "$module" && wasm-objdump -x "$module"
+done
+python3 spikes/wasm_clang_bench.py --baseline "$old" --current "$current" \
+    --cpu 1 --samples 90 --output build/clang.json
+for version in old current; do
+    library=$old
+    if test "$version" = current; then library=$current; fi
+    python3 spikes/wasm_profile.py projects --library "$library" --cpu 1 \
+        --offline --seconds 6 --dump-dir build/images --output "build/$version.json"
+    python3 spikes/wasm_profile_costs.py --detailed build/images "build/$version.json"
+done
+```
+
+For the [full program comparison](#reproduce-the-program-measurements)
+use `c19ba41` as the assembler baseline, six rounds and CPU 3.
+
 ## Multiple loop locals and checked loop rules
 
 The [90-sample comparison](clang-x64-multi.json) on CPU 1 used

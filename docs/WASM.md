@@ -315,27 +315,35 @@ a comparison can remain in its register on the fallthrough path.
 
 ### Locals across loop back edges
 
-The [pinned local rules](../lib/wasm-pin-x64.fi) keep up to four i32
+The [pinned local rules](../lib/wasm-pin-x64.fi) keep up to eight i32
 locals in registers through all branches of a function. The compiler
 counts references to the first 32 slots. A stack-based access disqualifies
 that slot because its frame copy could be stale. After reading the entire
 body, the compiler selects the most frequently used eligible locals.
 Each incoming edge sees the same mapping.
 
-A leaf loop can use r15, r10, r9 and r8 with a threshold of four
-references per slot. The [lowering](../tools/fm/wasm_emit.h) restricts
-this allocation to a subset of instructions whose expansions leave r10
-free. It reserves r9 for switches and withholds r9 or r8 if the operand
-cache reaches five or four words respectively. New lowering rules in
-this subset must preserve those registers. Other functions can use
-r15 alone, with a threshold of 32 references at the entry and eight
-in a nested function. These thresholds are heuristics.
+Eligible integer loops use r15, r10, r9 and r8. A slot needs at
+least four references in a leaf loop or eight if the function makes
+calls. The [lowering](../tools/fm/wasm_emit.h) reserves r9 for switches
+and indirect calls. It withholds r9 and r8 when the operand cache reaches
+five and four words respectively. The remaining candidates need at least
+16 references for a register in XMM9–XMM12. SSE2 MOVD transfers the low
+32 bits and clears the upper bits on reads. XMM0–XMM8 remain available
+to the packed loop rules. These thresholds count static references.
+Other bodies can use r15 alone with 32 references at entry or eight in
+a nested function.
 
 The outer entry saves r15 if any function pins a local. A pinned caller
-saves its own r15 across direct calls and restores it before testing the
-return status. Both saves include a padding word to maintain SysV stack
-alignment. C callbacks preserve r15 under that ABI. Recursive calls use
-distinct saved values, including when a trap unwinds the chain.
+saves its own r15 across direct calls. Both saves include a padding word
+to maintain SysV stack alignment. C callbacks preserve r15 under that ABI.
+Before a call the caller writes volatile pins to its frame, before host
+argument setup can overwrite them. On return it reloads them before
+testing the status in rax. Each recursive invocation has its own frame.
+The [eight-local fixture](../tests/wasm_many.fi) checks direct calls,
+indirect host calls, recursion, exhaustion, callback errors and recovery.
+It stores all eight words separately and returns a checksum. The
+[driver](../tests/wasm_state.py) also checks the XMM transfers in the
+native code, so a fallback to stack slots cannot pass unnoticed.
 
 The [operand cache](../tools/fm/wasm_cache.h) emits `wc.reuse` when an
 inactive register becomes live again and `wc.discard` when a redundant
@@ -346,6 +354,16 @@ a redundant local write that frees a register between two partial sums.
 
 ### Loop rules on x64
 
+* [Forward word copies](../lib/wasm-copy-x64.fi) keep both cursors
+  and the limit in registers. Each iteration checks the addresses
+  against the byte length minus eight using signed comparisons. It
+  loads one word before storing it and advances the cursors modulo
+  2³². The [test](../tests/wasm_copy.fi) covers empty memory, overlap,
+  partial writes on a later trap and cursor wrap in 4 GiB of memory32.
+* [Bulk fills](../lib/wasm-cache-x64.fi) check the whole range before
+  REP STOSB. A [byte comparison](../lib/wasm-peephole-x64.fi) turns
+  `((a & b) & 255) != 0` into TEST on the low bytes and a zero-extended
+  SETNE.
 * [Affine updates](../lib/wasm-affine-x64.fi) compute two successive
   values of `m*x+c` from the original x. The second is
   `m*m*x+(m+1)*c` modulo 2³². Only private local writes move.
@@ -383,6 +401,13 @@ pinned local and branches back to exactly that address can fetch and
 dispatch the next byte itself. Each eligible handler gets its own
 indirect jump and shares the original relative table and default path.
 The next byte address and the table index are checked independently.
+
+After a matched dispatch, plain byte and dword accesses at offset zero
+use the checked end address. This restores the earlier layout of the
+assembler entry. Four shorter accesses had moved later branch sites by
+up to 16 bytes. The [measurements](../benchmarks/wasm/README.md)
+establish an execution time difference between builds, without isolating
+the contribution of branch placement.
 
 The branch must target a loop with the same stack height and no branch
 arguments. Any code before the fetch changes the target address and

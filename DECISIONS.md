@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2027-01-02. Use the caller's own local slots to save volatile x64 Wasm pins across calls (#106). Each recursive frame already owns those slots. Reload them before checking trap status and leave rax untouched. Require 16 static references for XMM pins. A lower threshold changed the code for small loops and slowed Adler32 in a pilot. Revisit the cost model with dynamic loop counts and call frequencies.
+
 - 2027-01-02. Keep a fixed mapping for up to four i32 locals across x64 Wasm loop edges (#106). In the [Clang profiles](benchmarks/wasm/costs-dispatch.json), frame accesses accounted for 42% of sort samples and 36% of Adler32 samples. The additional registers are volatile, so only eligible leaf loops can use them. Revisit this restriction when per-operation clobber information can cover calls. A stack ownership change must remain visible to the matcher even when a local transfer emits no bytes.
 
 - 2027-01-02. Specialize complete checked loops using Fiat rules (#106). Range guards must run before any writes and preserve the scalar fallback on failure. For a contiguous insertion sweep the final iteration runs in scalar code to reconstruct all live locals. Revisit the four-vector prefix if the generated code size or the cost of matching long instruction sequences outweighs the execution benefit on other modules.
