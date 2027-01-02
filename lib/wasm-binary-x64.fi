@@ -6,6 +6,7 @@ include "wasm-binary.fi"
 include "wasm-fp-x64.fi"
 include "wasm-fp.fi"
 include "wasm-cache-x64.fi"
+include "wasm-peephole-x64.fi"
 
 @says "Use the existing relative dispatch for six or more distinct runs. A branch with stack moves still needs the portable edge code."
 rule wb.dispatch id, count
@@ -181,6 +182,16 @@ end
 
 @says "Consume a local address without materializing it on the operand stack. Leave signed narrow loads to the regular sign-extension rules."
 rule wb.local_load slot, op, alignment, offset
+    let .p = wb_pos[0]
+    if (op == 0x2d) & (alignment == 0) & (.p + 8 <= wb_body_end[0])
+        wb.scaled_byte slot, offset, .p + 5
+    end
+    if wb_pos[0] == .p
+        wb.simple_load slot, op, alignment, offset
+    end
+end
+
+rule wb.simple_load slot, op, alignment, offset
     if (op == 0x28) | (op == 0x29) | (op == 0x2d) | (op == 0x2f)
         let .log = 2 * (op == 0x28) + 3 * (op == 0x29) + (op == 0x2f)
         assert alignment <= .log, "over-aligned Wasm access"
@@ -198,5 +209,98 @@ rule wb.local_load slot, op, alignment, offset
         else
             wb.consume i32
         end
+    end
+end
+
+@says "A single-byte signed constant fits the group 1 immediate. Update a pinned local in place only when the result is consumed by that same local.set."
+rule wb.pair x, kind, y, op
+    let .p = wb_pos[0]
+    if (kind == 0x41) & (op == 0x6a) & (.p + 7 <= wb_body_end[0]) & (x == w_pin[0])
+        if (byteat(wb_data[0], .p + 5) == 0x21) & (byteat(wb_data[0], .p + 6) == x)
+            wb.declare x
+            assert w_loc_ty[x] == i32, "Wasm arithmetic operand type mismatch"
+            wb.declare x
+            wc.imm32 0, ctx, (y - 128 * (y >= 64)) & 0xffffffff
+            ghost wb_pos[0] = .p + 7
+        end
+    end
+    if wb_pos[0] == .p
+        next wb.pair x, kind, y, op
+    end
+end
+
+@says "Keep a checked byte in a register through a small constant shift. The result is at most 2040 and fits an unsigned i32."
+rule wb.scaled_byte slot, offset, p
+    let .shift = byteat(wb_data[0], p + 1)
+    if (byteat(wb_data[0], p) == 0x41) & (.shift <= 3) & (byteat(wb_data[0], p + 2) == 0x74)
+        wb.declare slot
+        assert w_loc_ty[slot] == i32, "expected i32 memory address"
+        let .q = p + 3
+        ghost wb_pos[0] = .q
+        if .q + 3 <= wb_body_end[0]
+            if byteat(wb_data[0], .q) == 0x29
+                wb.indexed slot, offset, .shift, .q, 0, 0
+            end
+        end
+        if (.shift == 3) & (.q + 8 <= wb_body_end[0])
+            let .y = byteat(wb_data[0], .q + 4)
+            if (byteat(wb_data[0], .q) == 0x20) & (byteat(wb_data[0], .q + 1) == slot) & (byteat(wb_data[0], .q + 2) == 0x29) & (byteat(wb_data[0], .q + 3) <= 3) & (.y < 128) & (offset <= .y) & (byteat(wb_data[0], .q + 5) == 0x37)
+                wb.indexed slot, offset, .shift, .q + 5, 1, .y
+            end
+        end
+        if wb_pos[0] == .q
+            wb.read r0, slot
+            wc.load1 r0, offset
+            shl r0, .shift
+            wb.consume i32
+        end
+    end
+end
+
+@says "One or two offset bytes imply a table wholly in page zero. A successful byte read proves that page exists. Longer encodings retain the normal bounds check."
+rule wb.indexed slot, offset, shift, p, store, y
+    let .lo = byteat(wb_data[0], p + 2)
+    ghost wb_disp[0] = .lo
+    if (.lo >= 128) & (p + 4 <= wb_body_end[0])
+        ghost wb_disp[0] = .lo - 128 + (byteat(wb_data[0], p + 3) << 7)
+    end
+    if (byteat(wb_data[0], p + 1) <= 3) & ((.lo < 128) | ((p + 4 <= wb_body_end[0]) & (wb_disp[0] < 16384)))
+        ghost wb_pos[0] = p + 3 + (.lo >= 128)
+        if slot != w_pin[0]
+            wb.frame_indexed slot, offset, shift, store, y
+        else
+            if store
+                wb.declare slot
+                wc.get r0, slot, i32
+                wc.load1 r0, offset
+                wc.i32.shl_imm r0, shift
+                wc.get r1, slot, i32
+                wc.load8 r1, y
+                wc.byte_store8 r0, r1, wb_disp[0], 2040
+            else
+                wc.get r0, slot, i32
+                wc.load1 r0, offset
+                wc.i32.shl_imm r0, shift
+                wc.load8 r0, wb_disp[0]
+                wb.consume i64
+            end
+        end
+    end
+end
+
+@from "Intel SDM vol 2B, MOV r64,r/m64 and MOV r/m64,r64 (REX.W 8B and 89 /r)"
+@says "Keep the same number of immediate shifts before and after pin selection. Both addressing modes absorb the scale."
+rule wb.frame_indexed slot, offset, shift, store, y
+    ld4 r1, [s1 + slot * 8]
+    if store
+        wb.declare slot
+        wc.check r1, y, 8
+        wc.read1 r0, r1, offset
+        x.sib_rm 0x48, 0x8b, r1, s3, r1, 1, y
+        x.sib_rm 0x48, 0x89, r1, s3, r0, 8, wb_disp[0]
+    else
+        wc.access wc.read1, r0, r1, offset, 1
+        x.sib_rm 0x48, 0x8b, r0, s3, r0, 1 << shift, wb_disp[0]
+        wb.consume i64
     end
 end

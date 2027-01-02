@@ -24,6 +24,11 @@ require at least six ranges and no stack moves on the indexed edges.
 When a loop starts with a checked byte load and a dense table, the x64
 rules can repeat that load at the back edge and share the table. Each
 repeated load checks the current memory size.
+The x64 rules also fold a scaled byte index into the address of an i64
+load or store. A successful byte read proves memory contains at least one
+64 KiB page. With a shift of at most three and a one- or two-byte
+displacement, the last byte is at most 16383 + 255 × 8 + 7. Longer
+displacements keep the ordinary bounds check.
 
 The image begins at the callable entry. Its final 24 bytes are little-endian
 64-bit counts of parameters, results and required 8-byte frame slots.
@@ -79,7 +84,7 @@ For direct calls, recursion and overlapping copies, run the following
 pairs of fixture and export through the same entry test.
 
 ```sh
-for pair in 'calls outer' 'calls count' 'recursive count' 'bulk bulk' 'multi multi' 'switch switch' 'pins pins' 'fetch fetch' 'indirect indirect' 'load load'
+for pair in 'calls outer' 'calls count' 'recursive count' 'bulk bulk' 'multi multi' 'switch switch' 'pins pins' 'fetch fetch' 'indirect indirect' 'load load' 'indexed table' 'indexed edge'
 do
     set -- $pair
     build/fiat0 "$t/$1.fi" build/input.wasm

@@ -1,6 +1,8 @@
 # Decisions
 
 Newest first. Date, what, why, what would change it.
+- 2027-01-02. Reuse the x64 dispatch and checked operand rules for scaled byte indices in raw Wasm. A successful byte read proves that page zero exists. One- and two-byte table displacements with shifts up to three cannot escape that page. Larger displacements retain the ordinary check. Matching a partial fetch sequence before the shift caused rule selection to fail on mixed shift forms in `fiat.wasm`. Keep that case on the ordinary local read and use the multi-instruction rules for complete indexed reads and stores. Revisit this split when the stack can retain more operands in registers.
+
 
 - 2027-01-02. On x64, let the binary rules count references per function and assign r15 to the most frequently used i32 local with at least four references. Use the existing call save and restore rules. Select the storage location with an `if` because the winner settles after decoding. Encoding preferences can only move in one direction. Revisit the static threshold with measured loop frequencies (#106).
 
