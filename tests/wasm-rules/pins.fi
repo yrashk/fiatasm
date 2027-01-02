@@ -1,0 +1,50 @@
+; Both functions use local zero at least four times. The callee changes
+; its own copy to zero. Losing the caller's counter exits the loop early.
+include "../../lib/wasm-mod.fi"
+wasm.module
+    wasm.types
+        wasm.sig11 i32, i32
+    wasm.types_end
+    wasm.funcs
+        wasm.func 0
+        wasm.func 0
+    wasm.funcs_end
+    wasm.exports
+        wasm.export_func "pins", 0
+    wasm.exports_end
+    wasm.codes
+        wasm.body
+            wasm.locals
+                wasm.local 1, i32
+            wasm.locals_end
+            i32.const 120
+            local.get 0
+            i32.div_s
+            local.set 1
+            loop void
+                local.get 1
+                i32.const 1
+                i32.add
+                local.set 1
+                local.get 0
+                i32.const 1
+                i32.sub
+                local.tee 0
+                w.call 1
+                drop
+                local.get 0
+                br_if 0
+            finish
+            local.get 1
+            i32.const 1
+            i32.sub
+        wasm.body_end
+        wasm.body0
+            local.get 0
+            local.get 0
+            i32.sub
+            local.set 0
+            local.get 0
+        wasm.body_end
+    wasm.codes_end
+wasm.endmodule

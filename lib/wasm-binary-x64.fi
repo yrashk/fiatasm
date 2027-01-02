@@ -15,3 +15,86 @@ rule wb.dispatch id, count
         wc.table count
     end
 end
+
+include "wasm-pin-x64.fi"
+
+; Only linked entries save r15. The wrapper owns no Wasm locals.
+rule wl.save_extra
+    if w_stateful[0]
+        next wl.save_extra
+    end
+    wc.pin 255, 255, 255, 255, 255, 255, 255, 255
+end
+
+@says "Choose the most frequently referenced i32 local in this function. The final score includes both arms of branches and every fused read or write."
+rule wb.allocate idx
+    ghost wb_best[idx] = 0
+    ghost wb_winner[idx] = 255
+    if wb_linked[0]
+        if last(wb_best[idx]) >= 4
+            wc.pin last(wb_winner[idx]), 255, 255, 255, 255, 255, 255, 255
+        else
+            wc.pin 255, 255, 255, 255, 255, 255, 255, 255
+        end
+    end
+end
+
+rule wb.declare idx
+    next wb.declare idx
+    if (idx < 255) & (w_loc_ty[idx] == i32) & wb_linked[0]
+        let .fn = wb_index[0]
+        let .key = .fn * 256 + idx
+        if !known(wb_refs[.key])
+            ghost wb_refs[.key] = 0
+        end
+        ghost wb_refs[.key] = wb_refs[.key] + 1
+        if wb_refs[.key] > wb_best[.fn]
+            ghost wb_best[.fn] = wb_refs[.key]
+            ghost wb_winner[.fn] = idx
+        end
+    end
+end
+
+rule wb.read d:reg, idx
+    if (idx == w_pin[0]) & (idx != 255)
+        mov d, ctx
+    else
+        next wb.read d, idx
+    end
+end
+
+rule wb.write idx, src:reg
+    if (idx == w_pin[0]) & (idx != 255)
+        mov ctx, src
+    else
+        next wb.write idx, src
+    end
+end
+
+@says "The same slot owns r15 on both sides of a back edge. wl.save_caller preserves it through nested calls."
+rule local.get idx
+    if (idx == w_pin[0]) & (idx != 255)
+        st [s0 + 0], ctx
+        add s0, 8
+        wl.push_ty i32
+    else
+        next local.get idx
+    end
+end
+rule local.set idx
+    if (idx == w_pin[0]) & (idx != 255)
+        wl.pop_ty i32
+        ld4 ctx, [s0 + -8]
+        sub s0, 8
+    else
+        next local.set idx
+    end
+end
+rule local.tee idx
+    if (idx == w_pin[0]) & (idx != 255)
+        assert w_ty[w_sp[0] - 1] == i32, "Wasm local.tee type mismatch"
+        ld4 ctx, [s0 + -8]
+    else
+        next local.tee idx
+    end
+end

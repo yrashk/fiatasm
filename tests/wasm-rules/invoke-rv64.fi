@@ -1,2 +1,2 @@
-include "../../lib/lira-rv64.fi"
+include "../../lib/wasm-binary-rv64.fi"
 include "invoke.fi"

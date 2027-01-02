@@ -17,6 +17,11 @@ They check the operand stack and emit Lira as they go. For example,
 a second local or a one-byte constant. It can write directly to the next
 local destination. Padded indices go through the ordinary decoder.
 
+On x86-64, linked functions can keep a frequently referenced i32 local
+in r15. The allocator counts both fused and ordinary uses. The pin lasts
+across loop edges and is saved across nested calls. Relative jump tables
+require at least six ranges and no stack moves on the indexed edges.
+
 The image begins at the callable entry. Its final 24 bytes are little-endian
 64-bit counts of parameters, results and required 8-byte frame slots.
 Use one zeroed frame per instance at a stable address. Pass its address
@@ -70,7 +75,7 @@ For direct calls, recursion and overlapping copies, run the following
 pairs of fixture and export through the same entry test.
 
 ```sh
-for pair in 'calls outer' 'calls count' 'recursive count' 'bulk bulk' 'multi multi' 'switch switch'
+for pair in 'calls outer' 'calls count' 'recursive count' 'bulk bulk' 'multi multi' 'switch switch' 'pins pins'
 do
     set -- $pair
     build/fiat0 "$t/$1.fi" build/input.wasm

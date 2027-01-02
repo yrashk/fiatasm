@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2027-01-02. On x64, let the binary rules count references per function and assign r15 to the most frequently used i32 local with at least four references. Use the existing call save and restore rules. Select the storage location with an `if` because the winner settles after decoding. Encoding preferences can only move in one direction. Revisit the static threshold with measured loop frequencies (#106).
+
 - 2027-01-02. Keep the binary Wasm input, validation, instance layout, optimization and lowering together in Fiat rules (#106). The caller supplies opaque bytes and an export name. The first version emits a separate image per export with a shared frame layout, so one instance can retain memory and globals between calls. Revisit separate images when module size and compilation measurements justify sharing compiled bodies.
 
 - 2027-01-02. Add `byteat(S, I)` to the expression language. A rule could measure and emit a file or assembled unit, but could not read one byte of it. Even checking the ELF class and byte order at offsets 4 and 5 required an external reader. Use the existing byte string representation and return unknown on bad types and out-of-range indices. Revisit if the language gains general string indexing.

@@ -1,7 +1,6 @@
 ; Linux test for an export with one i32 argument. The caller supplies its own
 ; zeroed frame. A nonzero exit reports a bad result or missing trap.
 ; All volatile registers may change across entry. s0..s4 are preserved.
-include "../../lib/wasm-binary.fi"
 include "../../lib/elf-seg.fi"
 ; Check the success and trap paths of each fixture.
 if byteat(arg(1), 0) == 99

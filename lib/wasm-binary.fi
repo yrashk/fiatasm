@@ -59,6 +59,10 @@ rule wb.next id
     ghost wb_state[0] = wb_section
 end
 
+rule wb.allocate idx => fill 0
+rule wb.read d:reg, idx => ld d, [s1 + idx * 8]
+rule wb.write idx, src:reg => st [s1 + idx * 8], src
+
 rule wb.locals
     if wb_left[0] == 0
         let .ty = wb_return[wb_types[wb_index[0]]]
@@ -72,6 +76,7 @@ rule wb.locals
             wl.fn_begin wb_index[0], wb_params[0], wb_slots[0] - wb_params[0], .ty
         end
         ghost w_arity[0] = wb_results[0]
+        wb.allocate wb_index[0]
         wb.ops
         ghost wb_state[0] = wb_code
     else
@@ -400,11 +405,11 @@ rule wb.pair x, kind, y, op
     wb.declare x
     assert w_loc_ty[x] == i32, "Wasm arithmetic operand type mismatch"
     ghost wb_pos[0] = wb_pos[0] + 5
-    ld r0, [s1 + x * 8]
+    wb.read r0, x
     if kind == 0x20
         wb.declare y
         assert w_loc_ty[y] == i32, "Wasm arithmetic operand type mismatch"
-        ld r1, [s1 + y * 8]
+        wb.read r1, y
     else
         set r1, y - 128 * (y >= 64)
     end
@@ -435,7 +440,7 @@ rule wb.pair x, kind, y, op
         if ((.store == 0x21) | (.store == 0x22)) & (.z < 128) & (.z < wb_slots[0])
             wb.declare .z
             assert w_loc_ty[.z] == i32, "Wasm arithmetic destination type mismatch"
-            st [s1 + .z * 8], r0
+            wb.write .z, r0
             ghost wb_pos[0] = .p + 2
             ghost wb_keep[0] = .store == 0x22
         end
