@@ -52,7 +52,10 @@ vector overlap takes the original Wasm loop. The selector uses no export
 names, fixed buffer addresses or benchmark sizes.
 
 The image begins at the callable entry. Its final 24 bytes are little-endian
-64-bit counts of parameters, results and required 8-byte frame slots.
+64-bit counts of argument slots, result slots and required frame slots.
+Each slot holds eight bytes. A scalar takes one slot. A `v128` takes
+two, low word first. For example, a function taking a vector and an
+i32 and returning a vector has counts 3 and 2.
 Use one zeroed frame per instance at a stable address. Pass its address
 in Lira r0, with arguments in the first slots. A successful call returns
 zero and writes results in order starting at slot zero. A nonzero status reports a trap.
@@ -61,13 +64,28 @@ The caller must serialize calls sharing a frame. For memory32 without a
 declared maximum the frame includes a 4 GiB reservation.
 
 The current subset includes numeric functions with multiple results,
-structured branches including `br_table`, direct calls, integer globals, one memory, active data,
+structured branches including `br_table`, direct calls, numeric and vector globals, one memory, active data,
 growth, copy, fill, typed function imports and indirect calls through one
 private funcref table with active function segments. Unsupported input fails
 assembly. Other import kinds, mutable tables,
 typed block signatures and general unreachable code still need work. An active
 data segment outside initial memory currently fails assembly. Use trusted
 fixtures while validation is incomplete.
+
+The [SIMD decoder](../lib/wasm-binary-simd.fi) checks the subopcode,
+lane numbers and memory alignment. Each vector has one Wasm index.
+The validator tracks its two words separately so two i64s cannot
+satisfy a vector argument. Only the selected operation sees the pair
+as i64 slots. The x86-64 SIMD rules require SSE4.2. AArch64 and RV64
+use the portable integer and floating-point lane rules.
+
+On the pinned Core 2.0 inputs, the x86-64 JIT passed 24,281 SIMD
+return checks and 54 trap checks across 57 scripts. It rejected 669
+invalid SIMD binaries. These counts exclude 510 malformed text cases
+and the linking script. The runner passed each original binary and
+export name to the rules and checked the result slots against the
+script, including lane-specific NaN expectations. The alignment and
+constant tests shared a frame across exports of the same instance.
 
 ### Reproduce the rules-only checks
 
@@ -111,6 +129,24 @@ do
     build/fiat0 "$t/$1.fi" build/input.wasm
     build/fiat-x64 "$t/invoke-x64.fi" build/invoke build/input.wasm "$2"
     build/invoke || exit 1
+done
+```
+
+The SIMD fixture passes a vector through a call and a branch, updates a
+mutable global and checks a store at the end of memory. It also tests
+four invalid variants. Run it with the same caller as above.
+
+```sh
+build/fiat0 "$t/simd.fi" build/input.wasm valid
+build/fiat-x64 "$t/invoke-x64.fi" build/invoke build/input.wasm vector
+build/invoke || exit 1
+for mode in scalar index alignment lane
+do
+    build/fiat0 "$t/simd.fi" build/input.wasm "$mode" || exit 1
+    if build/fiat-x64 "$t/invoke-x64.fi" build/invoke build/input.wasm vector
+    then
+        exit 1
+    fi
 done
 ```
 

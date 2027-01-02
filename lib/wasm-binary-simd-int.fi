@@ -1,0 +1,195 @@
+; Integer SIMD decoding for wasm-binary.fi. Use the existing two-slot
+; Lira rules only after checking every operand in the current frame.
+; s0 follows the Wasm stack. Preserve s1..s4 and ctx, clobber volatile
+; integer registers and the target SIMD scratch registers.
+
+rule wb.reduce n, id, op
+    if n == id
+        ghost wb_known[0] = 1
+        wb.unpack w_sp[0]
+        op
+    end
+end
+
+@says "The scalar shift count sits above the vector. The lowering checks its i32 type and masks it to the lane width."
+rule wb.shift_vector n, id, op
+    if n == id
+        ghost wb_known[0] = 1
+        wb.unpack w_sp[0] - 1
+        op
+        wb.pack
+    end
+end
+
+rule wb.splat n, id, op
+    if n == id
+        ghost wb_known[0] = 1
+        assert w_sp[0] > w_blk_sp[w_blk_depth[0] - 1], "Wasm splat operand missing"
+        op
+        wb.pack
+    end
+end
+
+@from "WebAssembly Core 2.0, §5.4.8 Vector Instructions"
+rule wb.simd_integer n
+    if n < 35
+        wb.vector n, 14, 2, i8x16.swizzle
+        wb.splat n, 15, i8x16.splat
+        wb.splat n, 16, i16x8.splat
+        wb.splat n, 17, i32x4.splat
+        wb.splat n, 18, i64x2.splat
+        wb.splat n, 19, f32x4.splat
+        wb.splat n, 20, f64x2.splat
+    end
+    if (n >= 35) & (n < 65)
+        wb.vector n, 35, 2, i8x16.eq
+        wb.vector n, 36, 2, i8x16.ne
+        wb.vector n, 37, 2, i8x16.lt_s
+        wb.vector n, 38, 2, i8x16.lt_u
+        wb.vector n, 39, 2, i8x16.gt_s
+        wb.vector n, 40, 2, i8x16.gt_u
+        wb.vector n, 41, 2, i8x16.le_s
+        wb.vector n, 42, 2, i8x16.le_u
+        wb.vector n, 43, 2, i8x16.ge_s
+        wb.vector n, 44, 2, i8x16.ge_u
+        wb.vector n, 45, 2, i16x8.eq
+        wb.vector n, 46, 2, i16x8.ne
+        wb.vector n, 47, 2, i16x8.lt_s
+        wb.vector n, 48, 2, i16x8.lt_u
+        wb.vector n, 49, 2, i16x8.gt_s
+        wb.vector n, 50, 2, i16x8.gt_u
+        wb.vector n, 51, 2, i16x8.le_s
+        wb.vector n, 52, 2, i16x8.le_u
+        wb.vector n, 53, 2, i16x8.ge_s
+        wb.vector n, 54, 2, i16x8.ge_u
+        wb.vector n, 55, 2, i32x4.eq
+        wb.vector n, 56, 2, i32x4.ne
+        wb.vector n, 57, 2, i32x4.lt_s
+        wb.vector n, 58, 2, i32x4.lt_u
+        wb.vector n, 59, 2, i32x4.gt_s
+        wb.vector n, 60, 2, i32x4.gt_u
+        wb.vector n, 61, 2, i32x4.le_s
+        wb.vector n, 62, 2, i32x4.le_u
+        wb.vector n, 63, 2, i32x4.ge_s
+        wb.vector n, 64, 2, i32x4.ge_u
+    end
+    if (n >= 77) & (n < 84)
+        wb.vector n, 77, 1, v128.not
+        wb.vector n, 78, 2, v128.and
+        wb.vector n, 79, 2, v128.andnot
+        wb.vector n, 80, 2, v128.or
+        wb.vector n, 81, 2, v128.xor
+        wb.vector n, 82, 3, v128.bitselect
+        wb.reduce n, 83, v128.any_true
+    end
+    if (n >= 96) & (n < 128)
+        wb.vector n, 96, 1, i8x16.abs
+        wb.vector n, 97, 1, i8x16.neg
+        wb.vector n, 98, 1, i8x16.popcnt
+        wb.reduce n, 99, i8x16.all_true
+        wb.reduce n, 100, i8x16.bitmask
+        wb.vector n, 101, 2, i8x16.narrow_i16x8_s
+        wb.vector n, 102, 2, i8x16.narrow_i16x8_u
+        wb.shift_vector n, 107, i8x16.shl
+        wb.shift_vector n, 108, i8x16.shr_s
+        wb.shift_vector n, 109, i8x16.shr_u
+        wb.vector n, 110, 2, i8x16.add
+        wb.vector n, 111, 2, i8x16.add_sat_s
+        wb.vector n, 112, 2, i8x16.add_sat_u
+        wb.vector n, 113, 2, i8x16.sub
+        wb.vector n, 114, 2, i8x16.sub_sat_s
+        wb.vector n, 115, 2, i8x16.sub_sat_u
+        wb.vector n, 118, 2, i8x16.min_s
+        wb.vector n, 119, 2, i8x16.min_u
+        wb.vector n, 120, 2, i8x16.max_s
+        wb.vector n, 121, 2, i8x16.max_u
+        wb.vector n, 123, 2, i8x16.avgr_u
+        wb.vector n, 124, 1, i16x8.extadd_pairwise_i8x16_s
+        wb.vector n, 125, 1, i16x8.extadd_pairwise_i8x16_u
+        wb.vector n, 126, 1, i32x4.extadd_pairwise_i16x8_s
+        wb.vector n, 127, 1, i32x4.extadd_pairwise_i16x8_u
+    end
+    if (n >= 128) & (n < 160)
+        wb.vector n, 128, 1, i16x8.abs
+        wb.vector n, 129, 1, i16x8.neg
+        wb.vector n, 130, 2, i16x8.q15mulr_sat_s
+        wb.reduce n, 131, i16x8.all_true
+        wb.reduce n, 132, i16x8.bitmask
+        wb.vector n, 133, 2, i16x8.narrow_i32x4_s
+        wb.vector n, 134, 2, i16x8.narrow_i32x4_u
+        wb.vector n, 135, 1, i16x8.extend_low_i8x16_s
+        wb.vector n, 136, 1, i16x8.extend_high_i8x16_s
+        wb.vector n, 137, 1, i16x8.extend_low_i8x16_u
+        wb.vector n, 138, 1, i16x8.extend_high_i8x16_u
+        wb.shift_vector n, 139, i16x8.shl
+        wb.shift_vector n, 140, i16x8.shr_s
+        wb.shift_vector n, 141, i16x8.shr_u
+        wb.vector n, 142, 2, i16x8.add
+        wb.vector n, 143, 2, i16x8.add_sat_s
+        wb.vector n, 144, 2, i16x8.add_sat_u
+        wb.vector n, 145, 2, i16x8.sub
+        wb.vector n, 146, 2, i16x8.sub_sat_s
+        wb.vector n, 147, 2, i16x8.sub_sat_u
+        wb.vector n, 149, 2, i16x8.mul
+        wb.vector n, 150, 2, i16x8.min_s
+        wb.vector n, 151, 2, i16x8.min_u
+        wb.vector n, 152, 2, i16x8.max_s
+        wb.vector n, 153, 2, i16x8.max_u
+        wb.vector n, 155, 2, i16x8.avgr_u
+        wb.vector n, 156, 2, i16x8.extmul_low_i8x16_s
+        wb.vector n, 157, 2, i16x8.extmul_high_i8x16_s
+        wb.vector n, 158, 2, i16x8.extmul_low_i8x16_u
+        wb.vector n, 159, 2, i16x8.extmul_high_i8x16_u
+    end
+    if (n >= 160) & (n < 192)
+        wb.vector n, 160, 1, i32x4.abs
+        wb.vector n, 161, 1, i32x4.neg
+        wb.reduce n, 163, i32x4.all_true
+        wb.reduce n, 164, i32x4.bitmask
+        wb.vector n, 167, 1, i32x4.extend_low_i16x8_s
+        wb.vector n, 168, 1, i32x4.extend_high_i16x8_s
+        wb.vector n, 169, 1, i32x4.extend_low_i16x8_u
+        wb.vector n, 170, 1, i32x4.extend_high_i16x8_u
+        wb.shift_vector n, 171, i32x4.shl
+        wb.shift_vector n, 172, i32x4.shr_s
+        wb.shift_vector n, 173, i32x4.shr_u
+        wb.vector n, 174, 2, i32x4.add
+        wb.vector n, 177, 2, i32x4.sub
+        wb.vector n, 181, 2, i32x4.mul
+        wb.vector n, 182, 2, i32x4.min_s
+        wb.vector n, 183, 2, i32x4.min_u
+        wb.vector n, 184, 2, i32x4.max_s
+        wb.vector n, 185, 2, i32x4.max_u
+        wb.vector n, 186, 2, i32x4.dot_i16x8_s
+        wb.vector n, 188, 2, i32x4.extmul_low_i16x8_s
+        wb.vector n, 189, 2, i32x4.extmul_high_i16x8_s
+        wb.vector n, 190, 2, i32x4.extmul_low_i16x8_u
+        wb.vector n, 191, 2, i32x4.extmul_high_i16x8_u
+    end
+    if (n >= 192) & (n < 224)
+        wb.vector n, 192, 1, i64x2.abs
+        wb.vector n, 193, 1, i64x2.neg
+        wb.reduce n, 195, i64x2.all_true
+        wb.reduce n, 196, i64x2.bitmask
+        wb.vector n, 199, 1, i64x2.extend_low_i32x4_s
+        wb.vector n, 200, 1, i64x2.extend_high_i32x4_s
+        wb.vector n, 201, 1, i64x2.extend_low_i32x4_u
+        wb.vector n, 202, 1, i64x2.extend_high_i32x4_u
+        wb.shift_vector n, 203, i64x2.shl
+        wb.shift_vector n, 204, i64x2.shr_s
+        wb.shift_vector n, 205, i64x2.shr_u
+        wb.vector n, 206, 2, i64x2.add
+        wb.vector n, 209, 2, i64x2.sub
+        wb.vector n, 213, 2, i64x2.mul
+        wb.vector n, 214, 2, i64x2.eq
+        wb.vector n, 215, 2, i64x2.ne
+        wb.vector n, 216, 2, i64x2.lt_s
+        wb.vector n, 217, 2, i64x2.gt_s
+        wb.vector n, 218, 2, i64x2.le_s
+        wb.vector n, 219, 2, i64x2.ge_s
+        wb.vector n, 220, 2, i64x2.extmul_low_i32x4_s
+        wb.vector n, 221, 2, i64x2.extmul_high_i32x4_s
+        wb.vector n, 222, 2, i64x2.extmul_low_i32x4_u
+        wb.vector n, 223, 2, i64x2.extmul_high_i32x4_u
+    end
+end

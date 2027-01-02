@@ -6,6 +6,9 @@
 ; u64 words after the return describe parameters, results and frame slots.
 include "wasm-entry.fi"
 include "wasm-binary-ops.fi"
+include "wasm-binary-simd.fi"
+include "wasm-simd.fi"
+include "wasm-binary-simd-int.fi"
 include "wasm-binary-module.fi"
 include "wasm-binary-state.fi"
 include "wasm-binary-imports.fi"
@@ -35,6 +38,7 @@ let wb_groups = 18
 let wb_run = 19
 
 rule wb.begin data, selector
+    ghost wb_wide[0] = 0
     ghost wb_table[0] = 0
     ghost wb_elements[0] = 0
     ghost wb_entries[0] = 0
@@ -42,6 +46,7 @@ rule wb.begin data, selector
     ghost w_nglobals[0] = 0
     ghost wb_memory[0] = 0
     ghost wb_globals[0] = 0
+    ghost wb_global_count[0] = 0
     ghost wb_min[0] = 0
     ghost wb_max[0] = 0
     ghost wb_by_index[0] = 0
@@ -90,6 +95,10 @@ end
 
 @says "Read each vector within its section. Code and function counts must agree."
 rule wb.field state, num
+    if state == wb_vinit
+        assert num == 12, "expected Wasm vector initializer"
+        wb.raw_global 16
+    end
     if state == wb_size
         ghost wb_limit[0] = wb_pos[0] + num
         assert wb_limit[0] <= len(wb_data[0]), "truncated Wasm section"
@@ -133,7 +142,7 @@ rule wb.field state, num
             ghost wb_state[0] = wb_mem_flags
         end
         if wb_expected[0] == 6
-            ghost wb_globals[0] = num
+            ghost wb_global_count[0] = num
             ghost wb_state[0] = wb_gtype
         end
         if wb_expected[0] == 11
@@ -181,6 +190,7 @@ rule wb.field state, num
     if state == wb_nparams
         assert num <= 65536, "too many Wasm parameters"
         ghost wb_params[0] = num
+        ghost wb_param_count[wb_index[0]] = num
         ghost wb_slots[0] = num
         ghost wb_left[0] = num
         ghost wb_state[0] = wb_param
@@ -237,7 +247,7 @@ rule wb.field state, num
             assert num < wb_memory[0], "unknown Wasm memory"
         end
         if wb_export_kind[0] == 3
-            assert num < wb_globals[0], "unknown Wasm global"
+            assert num < wb_global_count[0], "unknown Wasm global"
         end
         assert !known(wb_exported[wb_prefix[0]]), "duplicate Wasm export"
         ghost wb_exported[wb_prefix[0]] = num
@@ -252,6 +262,8 @@ rule wb.field state, num
         assert wb_body_end[0] <= wb_limit[0], "Wasm body exceeds section"
         let .sig = wb_types[wb_index[0]]
         ghost wb_params[0] = wb_inputs[.sig]
+        ghost wb_names[0] = wb_param_count[.sig]
+        ghost wb_wide[0] = wb_names[0] != wb_params[0]
         ghost wb_slots[0] = wb_params[0]
         ghost wb_results[0] = wb_outputs[.sig]
         ghost wb_state[0] = wb_groups
@@ -264,6 +276,8 @@ rule wb.field state, num
     if state == wb_run
         assert wb_slots[0] + num <= 65536, "too many Wasm locals"
         ghost wb_slots[0] = wb_slots[0] + num
+        ghost wb_run_size[0] = num
+        ghost wb_names[0] = wb_names[0] + num
         ghost wb_state[0] = wb_local
     end
 end
@@ -298,7 +312,7 @@ rule wb.byte octet
     if (.s != wb_header) & (.s != wb_section) & (.s != wb_size) & (.s != wb_complete)
         assert .p < wb_limit[0], "Wasm section overrun"
     end
-    if ((.s >= wb_size) & (.s < wb_gvalue)) | (.s >= wb_table_min)
+    if ((.s >= wb_size) & (.s < wb_gvalue)) | (.s >= wb_table_min) | (.s == wb_vinit)
         wb.unsigned .s, octet
     end
     if (.s == wb_offset) | (.s == wb_gvalue)
@@ -351,25 +365,8 @@ rule wb.byte octet
         assert octet == 0x60, "invalid Wasm function type"
         ghost wb_state[0] = wb_nparams
     end
-    if .s == wb_param
-        assert (octet >= f64) & (octet <= i32), "expected numeric parameter"
-        ghost wb_param_type[wb_index[0] * 65536 + wb_params[0] - wb_left[0]] = octet
-        ghost wb_left[0] = wb_left[0] - 1
-        if wb_left[0] == 0
-            ghost wb_state[0] = wb_nresults
-        end
-    end
-    if .s == wb_result
-        assert (octet >= f64) & (octet <= i32), "expected numeric result"
-        let .j = wb_results[0] - wb_left[0]
-        ghost wb_result_type[wb_index[0] * 65536 + .j] = octet
-        if .j == 0
-            ghost wb_return[wb_index[0]] = octet
-        end
-        ghost wb_left[0] = wb_left[0] - 1
-        if wb_left[0] == 0
-            wb.signature
-        end
+    if (.s == wb_param) | (.s == wb_result)
+        wb.signature_byte .s, octet
     end
     if .s == wb_char
         wb.character octet
@@ -385,8 +382,14 @@ rule wb.byte octet
         end
     end
     if .s == wb_local
-        assert (octet >= f64) & (octet <= i32), "expected numeric local"
+        assert (octet >= wb_vlo) & (octet <= i32), "expected numeric local"
         let .group = wb_ngroups[0] - wb_left[0]
+        ghost wb_name_end[.group] = wb_names[0]
+        if octet == wb_vlo
+            ghost wb_wide[0] = 1
+            ghost wb_slots[0] = wb_slots[0] + wb_run_size[0]
+            assert wb_slots[0] <= 65536, "too many Wasm local slots"
+        end
         ghost wb_group_end[.group] = wb_slots[0]
         ghost wb_group_type[.group] = octet
         ghost wb_left[0] = wb_left[0] - 1
@@ -493,7 +496,7 @@ rule wb.step
     let .p = wb_pos[0]
     let .b = byteat(wb_data[0], .p)
     if (wb_state[0] == wb_code) & (.p + 5 <= len(wb_data[0])) & (.b == 0x20)
-        if (wb_pending[0] == 0) & (wb_terminal[0] == 0) & (.p + 5 <= wb_body_end[0])
+        if (wb_wide[0] == 0) & (wb_pending[0] == 0) & (wb_terminal[0] == 0) & (.p + 5 <= wb_body_end[0])
             let .x = byteat(wb_data[0], .p + 1)
             let .kind = byteat(wb_data[0], .p + 2)
             let .y = byteat(wb_data[0], .p + 3)

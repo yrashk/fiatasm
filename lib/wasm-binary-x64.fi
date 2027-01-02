@@ -5,6 +5,8 @@ include "lira-x64.fi"
 include "wasm-binary.fi"
 include "wasm-fp-x64.fi"
 include "wasm-fp.fi"
+include "wasm-simd-fp.fi"
+include "wasm-simd-int.fi"
 include "wasm-cache-x64.fi"
 include "wasm-peephole-x64.fi"
 

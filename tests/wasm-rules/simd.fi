@@ -1,0 +1,92 @@
+; SIMD binary fixture for the one-i32 Linux caller. At 3 return 42
+; from the high lane through a vector call, local and unaligned store.
+; At 65535 the vector store must trap. Invalid modes break one invariant.
+include "../../lib/wasm-mod.fi"
+let vector_type = 0x7b
+let mode = byteat(arg(0), 0)
+@from "WebAssembly Core 2.0, §5.4.8 Vector Instructions"
+@says "Bypass the encoder only for the invalid alignment and lane in rejection tests."
+rule store_vector
+    if mode == byteat("alignment", 0)
+        emit 1, 0xfd, 11, 5, 0
+    else
+        v128.store 0, 0
+    end
+end
+@from "WebAssembly Core 2.0, §5.4.8 Vector Instructions"
+rule extract_high
+    if mode == byteat("lane", 0)
+        emit 1, 0xfd, 27, 4
+    else
+        i32x4.extract_lane 3
+    end
+end
+wasm.module
+    wasm.types
+        wasm.sig21 vector_type, i32, vector_type
+        wasm.sig11 i32, i32
+    wasm.types_end
+    wasm.funcs
+        wasm.func 0
+        wasm.func 1
+    wasm.funcs_end
+    wasm.memories
+        wasm.memory_bounded 1, 1
+    wasm.memories_end
+    wasm.globals
+        emit 1, vector_type, 1
+        v128.const 0, 0xc21c000000000000
+        finish
+        ghost wasm_cnt[WASM_SEC_GLOBAL] = wasm_cnt[WASM_SEC_GLOBAL] + 1
+        wasm.global_i32 0, 1
+    wasm.globals_end
+    wasm.exports
+        wasm.export_func "vector", 1
+    wasm.exports_end
+    wasm.codes
+        wasm.body
+            wasm.locals
+                wasm.local 2, vector_type
+                wasm.local 1, i32
+            wasm.locals_end
+            local.get 1
+            local.set 4
+            block vector_type
+                local.get 0
+                local.get 4
+                i32x4.splat
+                i32x4.add
+                local.tee 3
+                br 0
+            finish
+            local.set 2
+            if mode == byteat("index", 0)
+                local.get 5
+                drop
+            end
+            local.get 2
+        wasm.body_end
+        wasm.body0
+            local.get 0
+            if mode == byteat("scalar", 0)
+                i64.const 0
+                i64.const 0
+            else
+                global.get 0
+                f32x4.abs
+                i32x4.trunc_sat_f32x4_s
+            end
+            local.get 0
+            w.call 0
+            global.set 0
+            global.get 0
+            v128.const 0, 0
+            global.get 1
+            select
+            store_vector
+            local.get 0
+            v128.load 0, 0
+            extract_high
+        wasm.body_end
+    wasm.codes_end
+wasm.endmodule

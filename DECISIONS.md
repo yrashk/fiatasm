@@ -1,6 +1,8 @@
 # Decisions
 
 Newest first. Date, what, why, what would change it.
+- 2027-01-02. Keep Wasm indices separate from slot offsets in the binary rules. A vector takes two words in the Lira frame. Treating those words as ordinary i64s during validation would let a scalar pair satisfy a vector parameter. Tag each half until the selected SIMD instruction consumes it. Skip scalar local lookahead in functions with vector locals until it can translate every index through the slot map.
+
 - 2027-01-02. Match complete byte transfers and counted loops in the binary reader. Recognizing individual loads left repeated bounds checks and stack traffic inside the dispatch loop. A single checked span covers the byte indices. Keep separate checks for computed addresses. Reuse the x64 loop bodies with guards, leaving the ordinary decoder to validate every loop. Revisit the lookahead when Lira can carry these range facts across instructions.
 
 - 2027-01-02. Select scalar maps directly from the binary in shared Fiat rules. Previously the x64 map rules matched sequences of lowered statements produced by the C compiler. The binary reader emitted each instruction separately, leaving a checked call inside every iteration. Look ahead from the start of a leaf and a loop with a separate cursor, then share the same guarded native loops. Retain the original loop and validate every byte. Extend selection to forward calls once the summary can be resolved without changing decoder decisions between passes.

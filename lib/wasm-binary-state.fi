@@ -10,6 +10,7 @@ let wb_segment = 22
 let wb_data_size = 23
 let wb_gvalue = 24
 let wb_offset = 25
+let wb_vinit = 26
 let wb_mem_flags = 32
 let wb_gtype = 33
 let wb_mut = 34
@@ -53,7 +54,7 @@ rule wb.initializer state, b
         if state == wb_offset
             ghost wb_state[0] = wb_offset_end
         else
-            ghost wb_initial[wb_index[0]] = wb_bits[0]
+            ghost wb_initial[wb_global_slot[wb_index[0]]] = wb_bits[0]
             ghost wb_state[0] = wb_gend
         end
     end
@@ -75,9 +76,15 @@ rule wb.state_byte state, b
         ghost wb_state[0] = wb_minimum
     end
     if state == wb_gtype
-        assert (b == i32) | (b == i64), "unsupported Wasm global type"
+        assert (b >= wb_vlo) & (b <= i32), "unsupported Wasm global type"
         ghost wb_constant[0] = b
-        wl.global wb_index[0], b
+        let .slot = wb_globals[0]
+        ghost wb_global_slot[wb_index[0]] = .slot
+        wl.global .slot, b
+        if b == wb_vlo
+            wl.global .slot + 1, wb_vhi
+        end
+        ghost wb_globals[0] = .slot + 1 + (b == wb_vlo)
         ghost wb_state[0] = wb_mut
     end
     if state == wb_mut
@@ -86,8 +93,17 @@ rule wb.state_byte state, b
         ghost wb_state[0] = wb_init_op
     end
     if state == wb_init_op
-        assert b == 0x41 + (wb_constant[0] == i64), "expected integer initializer"
-        ghost wb_state[0] = wb_gvalue
+        if wb_constant[0] == wb_vlo
+            assert b == 0xfd, "expected Wasm vector initializer"
+            ghost wb_state[0] = wb_vinit
+        else
+            assert b == 0x41 + i32 - wb_constant[0], "wrong Wasm initializer type"
+            if wb_constant[0] >= i64
+                ghost wb_state[0] = wb_gvalue
+            else
+                wb.raw_global 4 + 4 * (wb_constant[0] == f64)
+            end
+        end
     end
     if state == wb_gend
         assert b == 11, "unterminated global initializer"
@@ -268,10 +284,15 @@ end
 rule wb.memory_op code, n
     let .base = w_blk_sp[w_blk_depth[0] - 1]
     if code == 0x24
-        assert n < wb_globals[0], "unknown Wasm global"
+        assert n < wb_global_count[0], "unknown Wasm global"
         assert wb_mutable[n], "immutable Wasm global"
         assert w_sp[0] > .base, "missing global value"
-        global.set n
+        let .slot = wb_global_slot[n]
+        if w_glob_ty[.slot] == wb_vlo
+            wb.check_vector w_sp[0]
+            global.set .slot + 1
+        end
+        global.set .slot
     else
         assert wb_memory[0], "no Wasm memory"
         if code < 0x3f
@@ -336,5 +357,29 @@ rule wb.bulk op
         else
             memory.fill 0
         end
+    end
+end
+
+@says "Read float and vector initializers as raw little-endian bits. Limit every byte to the global section and keep NaN payloads unchanged."
+rule wb.raw_global width
+    let .p = wb_pos[0]
+    assert .p + width <= wb_limit[0], "truncated Wasm global initializer"
+    if (.p + width <= wb_limit[0]) & (.p + width <= len(wb_data[0]))
+        let .slot = wb_global_slot[wb_index[0]]
+        ghost wb_initial[.slot] = 0
+        if width == 16
+            ghost wb_initial[.slot + 1] = 0
+        end
+        wb.raw_byte .slot, .p, 0, width
+        ghost wb_pos[0] = .p + width
+        ghost wb_state[0] = wb_gend
+    end
+end
+
+rule wb.raw_byte slot, pos, i, width
+    let .dest = slot + (i >> 3)
+    ghost wb_initial[.dest] = wb_initial[.dest] | (byteat(wb_data[0], pos + i) << ((i & 7) * 8))
+    if i + 1 < width
+        wb.raw_byte slot, pos, i + 1, width
     end
 end

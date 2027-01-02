@@ -70,7 +70,11 @@ rule wb.leb b
                     i64.const .value
                 end
             else
-                wb.index .code, .value
+                if (.code == 0xfd) | (.code == wb_valign) | (.code == wb_vdisp)
+                    wb.vector_field .code, .value
+                else
+                    wb.index .code, .value
+                end
             end
         end
     end
@@ -155,6 +159,9 @@ rule wb.table_edge depth
             if wb_direct[0]
                 wc.target depth
             end
+            if (depth < .frame) & (w_arity[.frame - depth] == 2)
+                wb.check_vector w_sp[0]
+            end
             if depth == .frame
                 wb.results wb_types[wb_index[0]], w_sp[0] - .arity, 0, .arity, 0
             end
@@ -183,7 +190,11 @@ rule wb.operand code, value
             if code == 0x10
                 wb.call value
             else
-                wb.local code, value
+                if wb_wide[0]
+                    wb.wide_local code, value
+                else
+                    wb.local code, value
+                end
             end
         end
     end
@@ -191,8 +202,12 @@ end
 
 rule wb.access code, value
         if code == 0x23
-            assert value < wb_globals[0], "unknown Wasm global"
-            global.get value
+            assert value < wb_global_count[0], "unknown Wasm global"
+            let .slot = wb_global_slot[value]
+            global.get .slot
+            if w_glob_ty[.slot] == wb_vlo
+                global.get .slot + 1
+            end
         else
             if code == 0xfc
                 if (value == 10) | (value == 11)
@@ -248,8 +263,8 @@ rule wb.simple b
     ghost wb_known[0] = 0
     if b < 0x45
         wb.case b, 0x01, 0, nop
-        wb.case b, 0x1a, 1, drop
-        wb.case b, 0x1b, 3, select
+        wb.case b, 0x1a, 1, wb.drop
+        wb.case b, 0x1b, 3, wb.select
     else
         if b < 0x67
             wb.case b, 0x45, 1, i32.eqz
@@ -335,6 +350,9 @@ rule wb.branch depth, conditional
         let .need = w_blk_sp[.frame] + w_arity[.frame - depth] + conditional
         assert w_sp[0] >= .need, "Wasm branch arguments missing"
         if w_sp[0] >= .need
+            if (depth < .frame) & (w_arity[.frame - depth] == 2)
+                wb.check_vector w_sp[0] - conditional
+            end
             if depth == .frame
                 let .base = w_sp[0] - conditional - wb_results[0]
                 wb.results wb_types[wb_index[0]], .base, 0, wb_results[0], 0
@@ -354,7 +372,7 @@ end
 rule wb.open kind, ty
     ghost wb_enclosing[w_blk_depth[0]] = wb_terminal[0]
     ghost wb_terminal[0] = 0
-    assert (ty == void) | ((ty >= f64) & (ty <= i32)), "unsupported Wasm block type"
+    assert (ty == void) | ((ty >= wb_vlo) & (ty <= i32)), "unsupported Wasm block type"
     if kind == 2
         block ty
     end
@@ -365,12 +383,15 @@ rule wb.open kind, ty
         assert w_sp[0] > w_blk_sp[w_blk_depth[0] - 1], "missing Wasm if condition"
         w.if ty
     end
+    if ty == wb_vlo
+        wl.shape 0, 2
+    end
 end
 
 @says "Validate each arm before the existing Lira rules restore the enclosing stack."
 rule wb.close b
     let .frame = w_blk_depth[0] - 1
-    let .result = w_blk_res[.frame] != void
+    let .result = (w_blk_res[.frame] != void) + (w_blk_res[.frame] == wb_vlo)
     ; An unconditional transfer can supply missing results at the frame
     ; floor. Concrete values above it still need ordinary type checks.
     if (wb_terminal[0] == 0) | (w_sp[0] != w_blk_sp[.frame])
@@ -381,6 +402,9 @@ rule wb.close b
             assert w_sp[0] == w_blk_sp[.frame] + .result, "wrong Wasm block result count"
             if .result
                 assert w_ty[w_blk_sp[.frame]] == w_blk_res[.frame], "wrong Wasm block result type"
+                if .result == 2
+                    wb.check_vector w_sp[0]
+                end
             end
         end
     end
@@ -402,6 +426,9 @@ rule wb.close b
         else
             ghost wb_terminal[0] = wb_enclosing[.frame]
             finish
+            if .result == 2
+                wl.push_ty wb_vhi
+            end
         end
     end
 end
@@ -423,7 +450,7 @@ rule wb.op b
         if (b == 0x0b) | (b == 5)
             wb.close b
         else
-            if (b == 0xfc) | (b == 0x41) | (b == 0x42) | (b == 0x10) | (b == 0x11) | ((b >= 0x20) & (b <= 0x24)) | ((b >= 0x28) & (b <= 0x40)) | ((b >= 0x0c) & (b <= 0x0e)) | ((b >= 2) & (b <= 4))
+            if (b == 0xfd) | (b == 0xfc) | (b == 0x41) | (b == 0x42) | (b == 0x10) | (b == 0x11) | ((b >= 0x20) & (b <= 0x24)) | ((b >= 0x28) & (b <= 0x40)) | ((b >= 0x0c) & (b <= 0x0e)) | ((b >= 2) & (b <= 4))
                 ghost wb_pending[0] = b
                 ghost wb_imm_shift[0] = 0
                 ghost wb_imm_value[0] = 0
