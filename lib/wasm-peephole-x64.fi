@@ -267,3 +267,18 @@ rule wc.byte_store8 a:reg, v:reg, o, bound
         wc.store8 a, v, o
     end
 end
+
+@from "Intel SDM vol 2, TEST r/m8,r8 (84 /r), REX selects low bytes"
+@says "the masked intersection is nonzero exactly when TEST on the two low bytes clears ZF"
+rule
+    wc.i32.and d:reg, s:reg
+    wc.const s, 255
+    wc.i32.and d, s
+    wc.const s, 0
+    wc.i32.ne d, s
+=> if d != s
+    let .b : reg8 = d
+    emit 1, 0x40 | ((s >> 3) << 2) | (d >> 3), 0x84, 0xc0 | ((s & 7) << 3) | (d & 7)
+    setne .b
+    movzx d, .b
+end

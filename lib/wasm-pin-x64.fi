@@ -1,6 +1,6 @@
 ; x64 Wasm local allocation. All references to selected i32 locals
-; use wc.get/set. Only leaf loops with free scratch registers can pin
-; extra locals in t0, r5 and r4. The caller owns no volatile pins.
+; use wc.get/set. Only integer loops with free scratch registers can pin
+; extra locals in t0, r5 and r4. Spill volatile pins at calls.
 ; The host entry preserves r15 even if only nested functions pin locals.
 ; No Wasm rule uses the Lira device table. Host calls preserve r15.
 
@@ -12,28 +12,90 @@ rule wl.save_extra
 end
 
 @says "select a fresh pin after establishing and zeroing this function's frame"
-rule wc.pin slot, x, y, z
+rule wc.pin slot, x, y, z, a, b, c, e
     ghost w_pin[0] = slot
     ghost wc_head[0] = -1
     ghost w_extra[0] = x
     ghost w_extra[1] = y
     ghost w_extra[2] = z
-    if x != 255
-        ld4 t0, [s1 + x * 8]
-    end
-    if y != 255
-        ld4 r5, [s1 + y * 8]
-    end
-    if z != 255
-        ld4 r4, [s1 + z * 8]
-    end
+    ghost w_vec[0] = a
+    ghost w_vec[1] = b
+    ghost w_vec[2] = c
+    ghost w_vec[3] = e
+    wl.restore_volatile
     if slot != 255
         ld4 ctx, [s1 + slot * 8]
     end
 end
 
+; XMM0..8 are scratch for packed loop rules. Use the low word of
+; XMM9..12 for i32 locals. r3 is free before argument setup and
+; after return. r6 must survive the reloads for trap propagation.
+@says "the caller owns its frame slots even during a recursive call"
+rule wc.transfer i, save
+    if i < 4
+        let .slot = w_vec[i]
+        if .slot != 255
+            let .v : xmm = 9 + i
+            if save
+                movd ecx, .v
+                st [s1 + .slot * 8], r3
+            else
+                ld4 r3, [s1 + .slot * 8]
+                movd .v, ecx
+            end
+        end
+        wc.transfer i + 1, save
+    end
+end
+rule wl.save_volatile
+    if w_extra[0] != 255
+        st [s1 + w_extra[0] * 8], t0
+    end
+    if w_extra[1] != 255
+        st [s1 + w_extra[1] * 8], r5
+    end
+    if w_extra[2] != 255
+        st [s1 + w_extra[2] * 8], r4
+    end
+    wc.transfer 0, 1
+end
+rule wl.restore_volatile
+    if w_extra[0] != 255
+        ld4 t0, [s1 + w_extra[0] * 8]
+    end
+    if w_extra[1] != 255
+        ld4 r5, [s1 + w_extra[1] * 8]
+    end
+    if w_extra[2] != 255
+        ld4 r4, [s1 + w_extra[2] * 8]
+    end
+    wc.transfer 0, 0
+end
+
+@says "resolve the local at assembly time and zero extend i32 reads"
+rule wc.vec i, slot, d:reg, ty, write
+| (i == 4) | (slot >= 32)
+    if write
+        st [s1 + slot * 8], d
+    else
+        wc.frame_get d, slot, ty
+    end
+| w_vec[i] == slot
+    let .v : xmm = 9 + i
+    let .d : reg32 = d
+    if write
+        movd .v, .d
+    else
+        movd .d, .v
+    end
+|
+    wc.vec i + 1, slot, d, ty, write
+end
+
 @says "keep the caller's local and SysV alignment across a nested call"
 rule wl.save_caller
+    wl.save_volatile
     if w_pin[0] != 255
         push ctx
         push ctx
@@ -42,6 +104,7 @@ end
 
 @says "restore the caller before testing trap status, so both edges unwind identically"
 rule wl.restore_caller
+    wl.restore_volatile
     if w_pin[0] != 255
         pop ctx
         pop ctx
@@ -68,7 +131,7 @@ rule wc.get d:reg, slot, ty
                 if (slot < 32) & (slot == w_extra[2])
                     mov d, r4
                 else
-                    wc.frame_get d, slot, ty
+                    wc.vec 0, slot, d, ty, 0
                 end
             end
         end
@@ -87,7 +150,7 @@ rule wc.set slot, src:reg
                 if (slot < 32) & (slot == w_extra[2])
                     mov r4, src
                 else
-                    st [s1 + slot * 8], src
+                    wc.vec 0, slot, src, i32, 1
                 end
             end
         end
@@ -157,3 +220,4 @@ include "wasm-loop-x64.fi"
 include "wasm-switch-x64.fi"
 include "wasm-scan-x64.fi"
 include "wasm-insert-x64.fi"
+include "wasm-copy-x64.fi"

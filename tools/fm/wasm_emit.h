@@ -97,13 +97,13 @@ static void emit_entry(Reader *r, uint32_t extra) {
     memset(l->local_uses, 0, sizeof l->local_uses);
     l->pin_at = 0;
     l->cache_peak = l->uses_selector = 0;
-    l->loop_seen = 0;
+    l->loop_seen = l->calls_seen = 0;
     l->extra_pins_safe = 1;
     if (l->module && !strcmp(l->arch, "x64")) {
         /* Reserve a byte per register. Only the full body tells us whether
          * every use of this local went through the register cache. */
         l->pin_at = l->len + strlen("wc.pin 0x");
-        emit_line(r, "wc.pin 0xff, 0xff, 0xff, 0xff\n");
+        emit_line(r, "wc.pin 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff\n");
     }
     if (words(result) > 1) emit_line(r, "wl.shape 0, %zu\n", words(result));
     for (size_t i = 0; i < count; ++i) {
@@ -112,6 +112,21 @@ static void emit_entry(Reader *r, uint32_t extra) {
         if (t == V128) emit_line(r, "wl.local %zu, i64\n", l->local_slots[i] + 1);
     }
     l->active = 1;
+}
+
+/* Stack rules audited to leave r8..r10 and XMM9..12 alone. Local
+ * accesses outside the cache disqualify that individual slot below. */
+static int pin_safe_stack_rule(const char *name) {
+    static const char *const safe[] = {
+        "br", "br_if", "w.return", "local.set", "local.tee", "global.get",
+        "global.set", "select", "memory.fill", "memory.copy", "i32.load8_s",
+        "i32.store", "i32.store8", "i32.store16", "i32.eq", "i32.ne",
+        "i32.eqz", "i32.gt_s", "i32.lt_s", "i32.ge_s", "i32.le_s",
+        "i32.add", "i32.sub", "i32.mul", "i32.or", "i32.shl"
+    };
+    for (size_t i = 0; i < sizeof safe / sizeof *safe; ++i)
+        if (!strcmp(name, safe[i])) return 1;
+    return 0;
 }
 
 static void select_pin(Lower *l) {
@@ -123,10 +138,13 @@ static void select_pin(Lower *l) {
      * A switch reserves r9 for its selector. */
     int loop = l->loop_seen && l->extra_pins_safe;
     unsigned available[] = {1, loop, loop && !l->uses_selector && l->cache_peak < 5,
-                            loop && l->cache_peak < 4};
-    for (unsigned reg = 0; reg < 4; ++reg) {
+                            loop && l->cache_peak < 4, loop, loop, loop, loop};
+    for (unsigned reg = 0; reg < sizeof available / sizeof *available; ++reg) {
         if (!available[reg]) continue;
         unsigned best = loop ? 3 : l->nested ? 7 : 31, slot = 255;
+        /* MOVD transfers and caller saves cost more than a GPR move. */
+        if (loop && l->calls_seen) best = 7;
+        if (reg >= 4) best = 15;
         for (unsigned i = 0; i < sizeof l->local_uses; ++i) {
             if (l->local_uses[i] <= best || l->local_uses[i] == 255) continue;
             best = l->local_uses[i];
@@ -232,18 +250,15 @@ static void emit_instruction(Reader *r, const struct opcode *op, uint64_t value,
         int handled = cache_instruction(r, op, value, second);
         if (l->cached > l->cache_peak) l->cache_peak = l->cached;
         /* Only admit loops whose rules never need Lira's t0 scratch.
-         * Calls and unrecognized stack operations keep the ABI pin alone. */
+         * Calls spill volatile pins. Indirect calls reserve the selector. */
         if (l->extra_pins_safe) {
             if (!strcmp(name, "loop")) l->loop_seen = 1;
             if (op->imm == W_LABELS) l->uses_selector = 1;
-            if (handled) {
-                if (!strcmp(name, "i32.div_u") || !strcmp(name, "i64.div_u"))
-                    l->extra_pins_safe = 0;
-            } else if (op->imm != W_BLOCK && op->imm != W_END && op->imm != W_ELSE &&
-                       op->imm != W_LABELS && strcmp(name, "br") &&
-                       strcmp(name, "local.set") && strcmp(name, "local.tee") &&
-                       strcmp(name, "global.get") && strcmp(name, "global.set") &&
-                       strcmp(name, "select") && strcmp(name, "i32.sub"))
+            if (!strcmp(name, "w.call") || !strcmp(name, "call_indirect")) {
+                l->calls_seen = 1;
+                if (!strcmp(name, "call_indirect")) l->uses_selector = 1;
+            } else if (!handled && op->imm != W_BLOCK && op->imm != W_END && op->imm != W_ELSE &&
+                       op->imm != W_LABELS && !pin_safe_stack_rule(name))
                 l->extra_pins_safe = 0;
         }
         if (l->module && !strncmp(name, "local.", 6) &&

@@ -13,7 +13,7 @@ end
 @says "a change of register ownership without a move ends the current rewrite window"
 rule wc.reuse d:reg => fill 0
 rule wc.discard => fill 0
-rule wc.pin slot, x, y, z => fill 0
+rule wc.pin slot, x, y, z, a, b, c, e => fill 0
 rule wc.const d:reg, v => set d, v
 rule wc.get d:reg, slot, ty => wc.frame_get d, slot, ty
 rule wc.frame_get d:reg, slot, ty
@@ -274,4 +274,23 @@ rule wc.i32.rem_u_imm d:reg, n
             end
         end
     end
+end
+
+@from "Intel SDM vol 2, REP STOSB (F3 AA), System V AMD64 ABI section 3.2.1 (DF clear)"
+@says "check the entire guest range before filling RCX bytes at RDI with AL"
+rule memory.fill mem
+    assert mem == 0, "memory.fill requires memory zero"
+    wl.bulk_args
+    wl.bulk_range r0
+    add r0, s3
+    mov r3, r2
+    mov r6, r1
+    emit 1, 0xf3, 0xaa
+end
+
+@says "use the free count register directly so variable shifts leave the r10 pin intact"
+rule i32.shl
+    wl.pop2 i32
+    wc.i32.shl r0, r1
+    wl.put_top i32
 end

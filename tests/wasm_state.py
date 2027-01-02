@@ -307,6 +307,171 @@ def multilocal(lib):
         print('multiple locals: loop edges, snapshots and nested calls passed')
 
 
+def copy_words(lib):
+    lib.fw_instance_grow.argtypes = [c.c_void_p, c.c_uint32]
+    lib.fw_instance_grow.restype = c.c_int
+    with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+        path = Path(tmp) / 'copy.wasm'
+        subprocess.run(['build/fiat0', 'tests/wasm_copy.fi', path], check=True)
+        module = Module(lib, stack, path.read_bytes())
+        module.link(['copy'])
+        guest = module.instance()
+        module.check(guest, 'copy', [0, 0, 0], (123, 123), 14)
+        if platform.machine() == 'x86_64':
+            code = image(lib, module.programs['copy'])[0]
+            assert bytes.fromhex('498d4ef8') in code, 'expected byte length minus eight'
+
+        def trial(dst, src, limit, length):
+            # Sparse model. Only touch the first and last 128 bytes.
+            data = dict(zip([*range(128), *range(length - 128, length)], range(256)))
+            addresses = []
+            for state in (guest, module.aot):
+                size = c.c_size_t()
+                p = lib.fw_instance_memory(state, c.byref(size))
+                assert size.value == length
+                c.memmove(p, bytes(range(128)), 128)
+                c.memmove(p + length - 128, bytes(range(128, 256)), 128)
+                addresses.append(p)
+            a, b = dst, src
+            while True:
+                if max(a, b) + 8 > length:
+                    expected, trap = (123, 123), 14
+                    break
+                word = bytes(data[b+i] for i in range(8))
+                data.update(zip(range(a, a+8), word))
+                a, b = (a + 8) & 0xffffffff, (b + 8) & 0xffffffff
+                if a >= limit:
+                    expected, trap = (a, b), 0
+                    break
+            module.check(guest, 'copy', [dst, src, limit], expected, trap)
+            for p in addresses:
+                actual = c.string_at(p, 128) + c.string_at(p + length - 128, 128)
+                assert actual == bytes(data.values()), (dst, src, limit)
+
+        for state in (guest, module.aot):
+            assert lib.fw_instance_grow(state, 1) == 0
+        for args in [(24, 0, 0), (0, 0, 23), (3, 0, 33), (0, 3, 33),
+                     (65528, 0, 65536), (65519, 0, 65536), (0, 65519, 32),
+                     (0xffffffff, 0, 8), (0, 0xffffffff, 8), (8, 0, 40)]:
+            trial(*args, 65536)
+        # The runtime reserves address space lazily. No large host copy.
+        for state in (guest, module.aot):
+            assert lib.fw_instance_grow(state, 65535) == 1
+        for args in [(0xfffffff8, 32, 0), (0xfffffff8, 32, 16),
+                     (32, 0xfffffff8, 48), (0xfffffff9, 0, 0)]:
+            trial(*args, 1 << 32)
+        print('copy: overlap, cursor wrap and partial writes before traps passed')
+
+
+def many(lib):
+    """Keep eight hot i32 slots live across loops, nested calls and host calls."""
+    from wasm_selfhost import Binding, Host
+    import struct
+
+    mask = 0xffffffff
+    observed = []
+    failure = 0
+
+    @Host
+    def adjust(context, slots, memory, size):
+        observed.append(slots[0])
+        slots[0] = (slots[0] * 19 + 7) & mask
+        return failure
+
+    tag = (c.c_uint8 * 1)(0x7f)
+    binding = Binding(b'test', b'adjust', tag, tag, 1, 1, adjust, None)
+    lib.fw_instance_link.argtypes = [c.c_void_p, c.POINTER(Binding), c.c_size_t,
+                                     c.POINTER(c.c_void_p)]
+    lib.fw_instance_link.restype = c.c_char_p
+
+    class Many(Module):
+        def instance(self):
+            return own(self.stack, lib.fw_instance_free, lib.fw_instance_link,
+                       self.handle, c.byref(binding), 1)
+
+    def update(words):
+        for i in range(8):
+            total = words[i] + words[(i + 1) % 8]
+            words[i] = (total ^ words[(i + 5) % 8]) & mask
+
+    def reference(name, seed, depth, trace):
+        words = [seed ^ (i * 0x1010101) for i in range(1, 9)]
+        for _ in range((depth & 7) + 1):
+            update(words)
+            update(words)
+            update(words)
+            if name == 'indirect':
+                trace.append(words[2])
+                words[7] = (words[7] + 19 * words[2] + 7) & mask
+            if name == 'nested':
+                result, _ = reference('recur', words[2], 3, trace)
+                words[7] = (words[7] + result) & mask
+        if name == 'recur':
+            if depth:
+                result, _ = reference(name, words[4], depth - 1, trace)
+            else:
+                trace.append(words[5])
+                result = (19 * words[5] + 7) & mask
+            words[1] ^= result
+        update(words)
+        if name == 'leaf':
+            bit = int(bool(words[0] & words[1] & 255))
+            words[7] = (words[7] + (bit << (seed & 31))) & mask
+        checksum = 0
+        for word in words:
+            checksum = (checksum * 31 + word) & mask
+        return checksum, words
+
+    with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+        path = Path(tmp) / 'many.wasm'
+        subprocess.run(['build/fiat0', 'tests/wasm_many.fi', path], check=True)
+        module = Many(lib, stack, path.read_bytes())
+        module.link(['leaf', 'nested', 'recur', 'indirect'])
+        if platform.machine() == 'x86_64':
+            # MOVD from ECX initializes each XMM pin and reloads it after calls.
+            for name, minimum in [('leaf', 1), ('nested', 2), ('recur', 3), ('indirect', 2)]:
+                code = image(lib, module.linked[name][0])[0]
+                for reg in range(9, 13):
+                    opcode = bytes([0x66, 0x44, 0x0f, 0x6e, 0xc1 + 8 * (reg - 8)])
+                    assert code.count(opcode) >= minimum, (name, reg)
+        guest = module.instance()
+        memory = []
+        for instance in (guest, module.aot):
+            size = c.c_size_t()
+            address = lib.fw_instance_memory(instance, c.byref(size))
+            assert address and size.value >= 32
+            memory.append(address)
+
+        def check(name, seed, depth, trap=0):
+            trace = []
+            if trap == 15:
+                result = None
+            else:
+                result, words = reference(name, seed, depth, trace)
+            # The first host callback fails before any frame stores its words.
+            expected = bytes([0xa5]) * 32 if trap else struct.pack('<8I', *words)
+            for address in memory:
+                c.memset(address, 0xa5, 32)
+            observed.clear()
+            module.check(guest, name, [seed, depth], None if trap else result, trap)
+            assert observed == (trace[:1] if trap else trace) * 2, (name, seed, depth)
+            for address in memory:
+                assert c.string_at(address, 32) == expected, (name, seed, depth)
+
+        for seed in (0, 1, 31, 32, 33, 1 << 31, 0x12345678, 0xdeadbeef, mask):
+            for depth in (0, 1, 2, 3, 7, 8, 17):
+                for name in module.linked:
+                    check(name, seed, depth)
+        check('recur', mask, 10000, 15)
+        check('recur', mask, 7)
+        failure = 101
+        check('nested', 123, 3, failure)
+        check('indirect', 123, 3, failure)
+        failure = 0
+        check('nested', 123, 3)
+        print('eight locals: loops, direct calls, recursion, callbacks and recovery passed')
+
+
 def window(lib):
     with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
         path = Path(tmp) / 'window.wasm'
@@ -766,6 +931,8 @@ if __name__ == '__main__':
     cached_operands(lib)
     pinned_local(lib)
     multilocal(lib)
+    copy_words(lib)
+    many(lib)
     window(lib)
     scan(lib)
     insert(lib)

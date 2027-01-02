@@ -14,6 +14,8 @@ include "wasm-trunc.fi"
 ; Target overlays may reserve an extra preserved register for the entry.
 rule wl.save_extra => fill 0
 rule wl.restore_extra => fill 0
+rule wl.save_volatile => fill 0
+rule wl.restore_volatile => fill 0
 rule wl.save_caller => fill 0
 rule wl.restore_caller => fill 0
 
@@ -209,6 +211,7 @@ rule wl.host slot, nargs, nresults
     if nargs > 0
         sub s0, nargs * 8
     end
+    wl.save_volatile
     ld r4, [s2 + slot * 8]
     ld r0, [s2 + slot * 8 + 8]
     mov r1, s0
@@ -223,6 +226,7 @@ rule wl.host slot, nargs, nresults
     end
     ld r5, [s2 + -32]
     ld s4, [r5 + 0]
+    wl.restore_volatile
     jne r6, 0, wasm.propagate
     if nresults > 0
         add s0, nresults * 8
@@ -306,6 +310,7 @@ rule wl.foreign typeidx, nargs, nresults
     if nargs > 0
         sub s0, nargs * 8
     end
+    wl.save_volatile
     ld r0, [s2 + -64]
     mov r1, s0
     mov r2, r5
@@ -320,6 +325,7 @@ rule wl.foreign typeidx, nargs, nresults
     end
     ld r5, [s2 + -32]
     ld s4, [r5 + 0]
+    wl.restore_volatile
     jne r6, 0, wasm.propagate
     if nresults > 0
         add s0, nresults * 8

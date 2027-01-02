@@ -167,3 +167,35 @@ rule
 .done:
     wc.tail depth
 end
+
+; In byte dispatch handlers a compact SIB access moves later branch
+; sites. Keep the previous checked address sequence for plain accesses.
+@says "Use the checked exclusive end as the address in the dispatch region."
+rule wc.load1 d:reg, o
+| (wc_head[0] != -1) & (o == 0)
+    wc.addr d, 0, 1
+    ld1 d, [r3 + -1]
+|
+    wc.access wc.read1, d, d, o, 1
+end
+rule wc.load4 d:reg, o
+| (wc_head[0] != -1) & (o == 0)
+    wc.addr d, 0, 4
+    ld4 d, [r3 + -4]
+|
+    wc.access wc.read4, d, d, o, 4
+end
+rule wc.store1 a:reg, v:reg, o
+| (wc_head[0] != -1) & (o == 0)
+    wc.addr a, 0, 1
+    st1 [r3 + -1], v
+|
+    wc.access wc.write1, v, a, o, 1
+end
+rule wc.store4 a:reg, v:reg, o
+| (wc_head[0] != -1) & (o == 0)
+    wc.addr a, 0, 4
+    st4 [r3 + -4], v
+|
+    wc.access wc.write4, v, a, o, 4
+end

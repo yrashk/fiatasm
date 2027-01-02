@@ -1,0 +1,44 @@
+; x64 register cache: forward eight-byte copies with an unsigned end test.
+; Keep dst, src and limit in r0..r2. r3 is the last valid starting
+; address and r6 carries the word. The stack and pinned registers remain
+; live across the loop. Commit both updated locals on normal exit.
+;
+; The original loop header keeps its block ID for the trailing finish
+; and any branch that follows the conditional back edge.
+
+@from "Intel SDM vol 2B, MOV r64,r/m64 and MOV r/m64,r64 (REX.W 8B and 89 /r)"
+@says "Check each word before its store. A signed limit of -8 rejects every address in an empty memory."
+rule
+    loop void
+    wc.get a:reg, dst, i32
+    wc.get b:reg, src, i32
+    wc.load8 b, 0
+    wc.store8 a, b, 0
+    wc.get a, src, i32
+    wc.const b, 8
+    wc.i32.add a, b
+    wc.set src, a
+    wc.get a, dst, i32
+    wc.const b, 8
+    wc.i32.add a, b
+    wc.set dst, a
+    wc.get b, limit, i32
+    wc.i32.lt_u a, b
+    wc.br_if a, 0
+=> if (src != dst) & (src != limit) & (dst != limit) & (a != b)
+    loop void
+    wc.get r0, dst, i32
+    wc.get r1, src, i32
+    wc.get r2, limit, i32
+    lea r3, [s4 + -8]
+.again:
+    jgt r1, r3, wasm.trap_oob
+    jgt r0, r3, wasm.trap_oob
+    x.sib_rm 0x48, 0x8b, r6, s3, r1, 1, 0
+    x.sib_rm 0x48, 0x89, r6, s3, r0, 1, 0
+    wc.imm32 0, r1, 8
+    wc.imm32 0, r0, 8
+    jb r0, r2, .again
+    wc.set src, r1
+    wc.set dst, r0
+end
