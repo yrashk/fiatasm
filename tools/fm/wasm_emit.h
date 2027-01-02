@@ -96,11 +96,14 @@ static void emit_entry(Reader *r, uint32_t extra) {
     }
     memset(l->local_uses, 0, sizeof l->local_uses);
     l->pin_at = 0;
+    l->cache_peak = l->uses_selector = 0;
+    l->loop_seen = 0;
+    l->extra_pins_safe = 1;
     if (l->module && !strcmp(l->arch, "x64")) {
-        /* Reserve two hex digits. Only the full body tells us whether
+        /* Reserve a byte per register. Only the full body tells us whether
          * every use of this local went through the register cache. */
-        emit_line(r, "wc.pin 0xff\n");
-        l->pin_at = l->len - 3;
+        l->pin_at = l->len + strlen("wc.pin 0x");
+        emit_line(r, "wc.pin 0xff, 0xff, 0xff, 0xff\n");
     }
     if (words(result) > 1) emit_line(r, "wl.shape 0, %zu\n", words(result));
     for (size_t i = 0; i < count; ++i) {
@@ -115,12 +118,25 @@ static void select_pin(Lower *l) {
     if (!l->pin_at) return;
     /* A nested body shares the outer ABI save/restore cost across
      * invocations. A count of 255 marks a slot used by a stack rule. */
-    unsigned best = l->nested ? 7 : 31;
-    for (unsigned i = 0; i < sizeof l->local_uses; ++i) {
-        if (l->local_uses[i] <= best || l->local_uses[i] == 255) continue;
-        best = l->local_uses[i];
-        l->text[l->pin_at] = "0123456789abcdef"[i >> 4];
-        l->text[l->pin_at + 1] = "0123456789abcdef"[i & 15];
+    /* r10 is free in the restricted integer subset below. r9 and
+     * r8 are free only if the operand cache never grows into them.
+     * A switch reserves r9 for its selector. */
+    int loop = l->loop_seen && l->extra_pins_safe;
+    unsigned available[] = {1, loop, loop && !l->uses_selector && l->cache_peak < 5,
+                            loop && l->cache_peak < 4};
+    for (unsigned reg = 0; reg < 4; ++reg) {
+        if (!available[reg]) continue;
+        unsigned best = loop ? 3 : l->nested ? 7 : 31, slot = 255;
+        for (unsigned i = 0; i < sizeof l->local_uses; ++i) {
+            if (l->local_uses[i] <= best || l->local_uses[i] == 255) continue;
+            best = l->local_uses[i];
+            slot = i;
+        }
+        if (slot == 255) break;
+        size_t pos = l->pin_at + reg * strlen("0xff, ");
+        l->text[pos] = "0123456789abcdef"[slot >> 4];
+        l->text[pos + 1] = "0123456789abcdef"[slot & 15];
+        l->local_uses[slot] = 0;
         l->pinned = 1;
     }
 }
@@ -214,6 +230,22 @@ static void emit_instruction(Reader *r, const struct opcode *op, uint64_t value,
     if (!l->nested) l->peak = l->body_peak;
     if (!l->register_leaf && !strcmp(l->arch, "x64")) {
         int handled = cache_instruction(r, op, value, second);
+        if (l->cached > l->cache_peak) l->cache_peak = l->cached;
+        /* Only admit loops whose rules never need Lira's t0 scratch.
+         * Calls and unrecognized stack operations keep the ABI pin alone. */
+        if (l->extra_pins_safe) {
+            if (!strcmp(name, "loop")) l->loop_seen = 1;
+            if (op->imm == W_LABELS) l->uses_selector = 1;
+            if (handled) {
+                if (!strcmp(name, "i32.div_u") || !strcmp(name, "i64.div_u"))
+                    l->extra_pins_safe = 0;
+            } else if (op->imm != W_BLOCK && op->imm != W_END && op->imm != W_ELSE &&
+                       op->imm != W_LABELS && strcmp(name, "br") &&
+                       strcmp(name, "local.set") && strcmp(name, "local.tee") &&
+                       strcmp(name, "global.get") && strcmp(name, "global.set") &&
+                       strcmp(name, "select") && strcmp(name, "i32.sub"))
+                l->extra_pins_safe = 0;
+        }
         if (l->module && !strncmp(name, "local.", 6) &&
             local_at(r, (uint32_t)value) == I32) {
             size_t slot = l->local_slots[value];

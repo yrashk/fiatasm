@@ -1,0 +1,168 @@
+; A short-circuit pair of byte comparisons. When both bytes are
+; accessible, test them together and then check the terminator.
+; At the last byte keep the original conditional, wrapping address
+; increment. The first byte is always written to its local.
+
+@says "combine two adjacent byte tests only when the lookahead is in bounds"
+rule
+    wc.set addr, a:reg
+    wc.load1 a, 0
+    wc.set saved, a
+    wc.const b:reg, first
+    wc.i32.eq a, b
+    wc.br_if a, 0
+    wc.get a, saved, i32
+    wc.br_if a, 1
+    wc.const a, sentinel
+    wc.set result, a
+    br miss
+    finish
+    wc.get a, addr, i32
+    wc.const b, 1
+    wc.i32.add a, b
+    wc.load1 a, 0
+    wc.const b, second
+    wc.i32.eq a, b
+    wc.br_if a, hit
+    finish
+=> if (a != b) & (addr != saved) & (first > 0) & (first < 256) & (second < 256) & (w_blk_kind[w_blk_depth[0]-1] == 1) & (w_blk_sp[w_blk_depth[0]-1] == w_sp[0]) & (w_arity[w_blk_depth[0]-1] == 0) & (w_blk_kind[w_blk_depth[0]-2] == 1) & (w_arity[w_blk_depth[0]-2] == 0) & (w_blk_sp[w_blk_depth[0]-2] == w_sp[0])
+    wc.set addr, a
+    lea r3, [a + 2]
+    jb s4, r3, .edge
+    wc.read2 b, a, 0
+    mov a, b
+    wc.imm32 4, a, 255
+    wc.set saved, a
+    wc.imm32 7, b, first | (second << 8)
+    wc.flag_branch je, jne, hit + 1
+    wc.br_if a, 1
+    jmp .miss
+.edge:
+    wc.load1 a, 0
+    wc.set saved, a
+    wc.imm32 7, a, first
+    wc.flag_branch je, jne, 0
+    wc.br_if a, 1
+.miss:
+    wc.const a, sentinel
+    wc.set result, a
+    br miss
+    finish
+    wc.get a, addr, i32
+    wc.imm32 0, a, 1
+    wc.load1 a, 0
+    wc.imm32 7, a, second
+    wc.flag_branch je, jne, hit
+    finish
+end
+
+@says "a postincrement consumes the old address and keeps the loaded byte live for the branch"
+rule
+    wc.get a:reg, ptr, i32
+    wc.load1 a, 0
+    wc.set tmp, a
+    wc.get a, ptr, i32
+    wc.const b:reg, delta
+    wc.i32.add a, b
+    wc.set ptr, a
+    wc.get a, tmp, i32
+    wc.br_if a, n
+=> if (ptr != tmp) & (a != b)
+    wc.get a, ptr, i32
+    wc.access wc.read1, b, a, 0, 1
+    wc.set tmp, b
+    wc.imm32 0, a, delta
+    wc.set ptr, a
+    wc.br_if b, n
+end
+
+@says "compare the updated counter with a loop limit without reloading the counter"
+rule
+    wc.get a:reg, limit, i32
+    wc.get b:reg, index, i32
+    wc.const c:reg, delta
+    wc.i32.add b, c
+    wc.set index, b
+    wc.i32.ne a, b
+    wc.br_if a, n
+=> if (a != b) & (b != c) & (index == w_pin[0]) & (index != 255) & (limit != index)
+    wc.imm32 0, ctx, delta
+    wc.get a, limit, i32
+    cmp a, ctx
+    wc.flag_branch jne, je, n
+end
+
+; Four consecutive byte additions with saved partial sums. Read the
+; whole span before the additions on the fast path. Only the last
+; three addresses of a full 4 GiB memory can wrap successfully.
+@says "load a byte after incrementing a wrapping memory32 address"
+rule wc.next_byte d:reg
+    wc.imm32 0, t1, 1
+    wc.access wc.read1, d, t1, 0, 1
+end
+
+@says "keep partial sums available for both the frame and the following expression"
+rule
+    wc.set ptr, b:reg
+    wc.load1 b, 0
+    wc.i32.add a:reg, b
+    wc.set x, a
+    wc.get b, ptr, i32
+    wc.const c:reg, 1
+    wc.i32.add b, c
+    wc.load1 b, 0
+    wc.i32.add a, b
+    wc.set y, a
+    wc.get b, ptr, i32
+    wc.const c, 2
+    wc.i32.add b, c
+    wc.load1 b, 0
+    wc.i32.add a, b
+    wc.set z, a
+    wc.get b, ptr, i32
+    wc.const c, 3
+    wc.i32.add b, c
+    wc.load1 b, 0
+    wc.i32.add a, b
+    wc.set sum, a
+    wc.get b, z, i32
+    wc.get c, y, i32
+    wc.get d:reg, x, i32
+=> if (ptr != x) & (ptr != y) & (ptr != z) & (x != y) & (x != z) & (y != z) & (sum != x) & (sum != y) & (sum != z)
+    wc.set ptr, b
+    mov t1, b
+    lea r3, [b + 4]
+    jb s4, r3, .edge
+    wc.read1 d, t1, 0
+    wc.read1 c, t1, 1
+    wc.read1 b, t1, 2
+    wc.read1 t1, t1, 3
+    jmp .sum
+.edge:
+    wc.access wc.read1, d, t1, 0, 1
+    wc.next_byte c
+    wc.next_byte b
+    wc.next_byte t1
+.sum:
+    wc.i32.add d, a
+    wc.set x, d
+    wc.i32.add c, d
+    wc.set y, c
+    wc.i32.add b, c
+    wc.set z, b
+    mov a, t1
+    wc.i32.add a, b
+    wc.set sum, a
+end
+
+@says "avoid the counted initialization loop for small nested frames"
+rule wl.zero_locals base, count
+    if count > 12
+        wl.zero_range base, count
+    else
+        if count > 0
+            st [s1 + base * 8], r0
+            wl.zero_locals base + 1, count - 1
+        end
+    end
+end

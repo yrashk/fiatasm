@@ -1,0 +1,199 @@
+; Adjacent unrolled updates x <- m*x+c. In the ring of i32 words
+; the second result is m*m*x + (m+1)*c. Compute both from the old
+; value. The intermediate local is private and no call or control edge
+; can observe it. Reads and stores retain their original trap order.
+
+@from "Intel SDM vol 2A, IMUL r32, r/m32, imm32 (69 /r id)"
+@says "write the low word of the product with zero extension"
+rule wc.mul32 d:reg, s:reg, factor
+    emit 1, 0x40 | ((d >> 3) << 2) | (s >> 3), 0x69, 0xc0 | ((d & 7) << 3) | (s & 7)
+    emit 4, factor & 0xffffffff
+end
+
+@says "the immediate and its register are consumed by the multiplication"
+rule
+    wc.const t:reg, factor
+    wc.i32.mul d:reg, t
+=> if d != t
+    wc.mul32 d, d, factor
+end
+
+@says "evaluate the two affine updates on independent dependency chains"
+rule wc.pair32 d:reg, t:reg, slot, m, c
+    wc.get d, slot, i32
+    wc.mul32 t, d, m * m
+    wc.mul32 d, d, m
+    wc.imm32 0, t, ((m + 1) * c) & 0xffffffff
+    wc.imm32 0, d, c
+    wc.set slot, t
+end
+
+@says "forward the second update across a checked byte store"
+rule
+    wc.get d:reg, slot, i32
+    wc.const t:reg, m
+    wc.i32.mul d, t
+    wc.const t, c
+    wc.i32.add d, t
+    wc.set slot, d
+    wc.i32.shr_u_imm d, k
+    wc.store1 a:reg, d, off
+    wc.const d, delta
+    wc.i32.add a, d
+    wc.get d, slot, i32
+    wc.const t, m
+    wc.i32.mul d, t
+    wc.const t, c
+    wc.i32.add d, t
+    wc.set slot, d
+=> if (a != d) & (a != t) & (d != t)
+    wc.pair32 d, t, slot, m, c
+    wc.i32.shr_u_imm d, k
+    wc.store1 a, d, off
+    wc.imm32 0, a, delta
+    wc.get d, slot, i32
+end
+
+@says "forward the second update across a checked half store"
+rule
+    wc.get d:reg, slot, i32
+    wc.const t:reg, m
+    wc.i32.mul d, t
+    wc.const t, c
+    wc.i32.add d, t
+    wc.set slot, d
+    wc.i32.shr_u_imm d, k
+    wc.store2 a:reg, d, off
+    wc.const d, delta
+    wc.i32.add a, d
+    wc.get d, slot, i32
+    wc.const t, m
+    wc.i32.mul d, t
+    wc.const t, c
+    wc.i32.add d, t
+    wc.set slot, d
+=> if (a != d) & (a != t) & (d != t)
+    wc.pair32 d, t, slot, m, c
+    wc.i32.shr_u_imm d, k
+    wc.store2 a, d, off
+    wc.imm32 0, a, delta
+    wc.get d, slot, i32
+end
+
+@says "forward the second update across a checked lookup store"
+rule
+    wc.get d:reg, slot, i32
+    wc.const t:reg, m
+    wc.i32.mul d, t
+    wc.const t, c
+    wc.i32.add d, t
+    wc.set slot, d
+    wc.i32.shr_u_imm d, k
+    wc.const t, base
+    wc.i32.add d, t
+    wc.load1 d, 0
+    wc.store1 a:reg, d, off
+    wc.const d, delta
+    wc.i32.add a, d
+    wc.get d, slot, i32
+    wc.const t, m
+    wc.i32.mul d, t
+    wc.const t, c
+    wc.i32.add d, t
+    wc.set slot, d
+=> if (a != d) & (a != t) & (d != t)
+    wc.pair32 d, t, slot, m, c
+    wc.i32.shr_u_imm d, k
+    wc.imm32 0, d, base
+    wc.load1 d, 0
+    wc.store1 a, d, off
+    wc.imm32 0, a, delta
+    wc.get d, slot, i32
+end
+
+@says "forward the second update across a checked remainder store"
+rule
+    wc.get d:reg, slot, i32
+    wc.const t:reg, m
+    wc.i32.mul d, t
+    wc.const t, c
+    wc.i32.add d, t
+    wc.set slot, d
+    wc.i32.shr_u_imm d, k
+    wc.i32.rem_u_imm d, divisor
+    wc.const t, bias
+    wc.i32.add d, t
+    wc.store1 a:reg, d, off
+    wc.const d, delta
+    wc.i32.add a, d
+    wc.get d, slot, i32
+    wc.const t, m
+    wc.i32.mul d, t
+    wc.const t, c
+    wc.i32.add d, t
+    wc.set slot, d
+=> if (a != d) & (a != t) & (d != t)
+    wc.pair32 d, t, slot, m, c
+    wc.i32.shr_u_imm d, k
+    wc.i32.rem_u_imm d, divisor
+    wc.imm32 0, d, bias
+    wc.store1 a, d, off
+    wc.imm32 0, a, delta
+    wc.get d, slot, i32
+end
+
+@says "an independent address reload preserves the two affine updates"
+rule
+    wc.get d:reg, slot, i32
+    wc.const t:reg, m
+    wc.i32.mul d, t
+    wc.const t, c
+    wc.i32.add d, t
+    wc.set slot, d
+    wc.i32.shr_u_imm d, k
+    wc.store1 a:reg, d, off
+    wc.get a, ptr, i32
+    wc.const d, delta
+    wc.i32.add a, d
+    wc.get d, slot, i32
+    wc.const t, m
+    wc.i32.mul d, t
+    wc.const t, c
+    wc.i32.add d, t
+    wc.set slot, d
+=> if (ptr != slot) & (a != d) & (a != t) & (d != t)
+    wc.pair32 d, t, slot, m, c
+    wc.i32.shr_u_imm d, k
+    wc.store1 a, d, off
+    wc.get a, ptr, i32
+    wc.imm32 0, a, delta
+    wc.get d, slot, i32
+end
+
+@says "an independent address reload preserves the two affine updates"
+rule
+    wc.get d:reg, slot, i32
+    wc.const t:reg, m
+    wc.i32.mul d, t
+    wc.const t, c
+    wc.i32.add d, t
+    wc.set slot, d
+    wc.i32.shr_u_imm d, k
+    wc.store2 a:reg, d, off
+    wc.get a, ptr, i32
+    wc.const d, delta
+    wc.i32.add a, d
+    wc.get d, slot, i32
+    wc.const t, m
+    wc.i32.mul d, t
+    wc.const t, c
+    wc.i32.add d, t
+    wc.set slot, d
+=> if (ptr != slot) & (a != d) & (a != t) & (d != t)
+    wc.pair32 d, t, slot, m, c
+    wc.i32.shr_u_imm d, k
+    wc.store2 a, d, off
+    wc.get a, ptr, i32
+    wc.imm32 0, a, delta
+    wc.get d, slot, i32
+end

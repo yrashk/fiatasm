@@ -1,0 +1,250 @@
+; Backward scan over unsigned elements. Choose the local's existing pin
+; or a free register. Both the block and the loop have empty signatures,
+; and no live cache words cross either boundary.
+rule wc.scan_reg i, slot, fallback:reg
+    ghost wc_scan[i] = fallback
+    if (slot == w_pin[0]) & (slot != 255)
+        ghost wc_scan[i] = ctx
+    end
+    if slot < 32
+        if slot == w_extra[0]
+            ghost wc_scan[i] = t0
+        end
+        if slot == w_extra[1]
+            ghost wc_scan[i] = r5
+        end
+        if slot == w_extra[2]
+            ghost wc_scan[i] = r4
+        end
+    end
+end
+
+rule wc.scan width, read, write, ptr, tmp, key, count
+    wc.scan_reg 0, ptr, r0
+    wc.scan_reg 1, tmp, r6
+    wc.scan_reg 2, key, r1
+    wc.scan_reg 3, count, r2
+    let .p : reg = wc_scan[0]
+    let .v : reg = wc_scan[1]
+    let .k : reg = wc_scan[2]
+    let .n : reg = wc_scan[3]
+    if .p == r0
+        wc.get r0, ptr, i32
+    end
+    if .n == r2
+        wc.get r2, count, i32
+    end
+    if .k == r1
+        wc.get r1, key, i32
+    end
+    ; Highest exclusive store end and lowest read address, widened to
+    ; 64 bits. A zero count makes the distance huge, selecting the
+    ; checked loop, since this is a post-decrement test.
+    lea r3, [.p + 2 * width]
+    jb s4, r3, .slow
+    if width == 2
+        lea r3, [.n + .n * 1 + -2]
+    else
+        lea r3, [.n + -1]
+        if width == 4
+            shl r3, 2
+        end
+    end
+    jb .p, r3, .slow
+.again:
+    read .v, .p, 0
+    cmp .v, .k
+    jbe .stop
+    write .v, .p, width
+    wc.imm32 5, .p, width
+    wc.imm32 5, .n, 1
+    jne .again
+    jmp .stop
+.slow:
+    ; The store can be skipped or wrap independently of the read.
+    ; Check only when reached, leaving earlier writes visible on trap.
+    wc.check .p, 0, width
+    read .v, .p, 0
+    cmp .v, .k
+    jbe .stop
+    mov t1, .p
+    wc.imm32 0, t1, width
+    wc.check t1, 0, width
+    write .v, t1, 0
+    wc.imm32 5, .p, width
+    wc.imm32 5, .n, 1
+    jne .slow
+.stop:
+    if .p == r0
+        wc.set ptr, r0
+    end
+    if .v == r6
+        wc.set tmp, r6
+    end
+    if .n == r2
+        wc.set count, r2
+    end
+end
+
+@says "shift 1-byte elements backwards until the unsigned comparison succeeds or the count expires"
+rule
+    block ty
+    loop ty
+    wc.get a:reg, ptr, i32
+    wc.load1 a, 0
+    wc.set tmp, a
+    wc.get b:reg, key, i32
+    wc.i32.le_u a, b
+    wc.br_if a, 1
+    wc.get a, ptr, i32
+    wc.const b, 1
+    wc.i32.add a, b
+    wc.get b, tmp, i32
+    wc.store1 a, b, 0
+    wc.get a, ptr, i32
+    wc.const b, 4294967295
+    wc.i32.add a, b
+    wc.set ptr, a
+    wc.get a, count, i32
+    wc.const b, 0xffffffff
+    wc.i32.add a, b
+    wc.set count, a
+    wc.br_if a, 0
+    finish
+    wc.const a, 0
+    wc.set count, a
+    finish
+=> if (ty == void) & (ptr != tmp) & (ptr != key) & (ptr != count) & (tmp != key) & (tmp != count) & (key != count)
+    wc.scan 1, wc.read1, wc.write1, ptr, tmp, key, count
+end
+
+@says "shift 2-byte elements backwards until the unsigned comparison succeeds or the count expires"
+rule
+    block ty
+    loop ty
+    wc.get a:reg, ptr, i32
+    wc.load2 a, 0
+    wc.set tmp, a
+    wc.get b:reg, key, i32
+    wc.i32.le_u a, b
+    wc.br_if a, 1
+    wc.get a, ptr, i32
+    wc.const b, 2
+    wc.i32.add a, b
+    wc.get b, tmp, i32
+    wc.store2 a, b, 0
+    wc.get a, ptr, i32
+    wc.const b, 4294967294
+    wc.i32.add a, b
+    wc.set ptr, a
+    wc.get a, count, i32
+    wc.const b, 0xffffffff
+    wc.i32.add a, b
+    wc.set count, a
+    wc.br_if a, 0
+    finish
+    wc.const a, 0
+    wc.set count, a
+    finish
+=> if (ty == void) & (ptr != tmp) & (ptr != key) & (ptr != count) & (tmp != key) & (tmp != count) & (key != count)
+    wc.scan 2, wc.read2, wc.write2, ptr, tmp, key, count
+end
+
+@says "shift 4-byte elements backwards until the unsigned comparison succeeds or the count expires"
+rule
+    block ty
+    loop ty
+    wc.get a:reg, ptr, i32
+    wc.load4 a, 0
+    wc.set tmp, a
+    wc.get b:reg, key, i32
+    wc.i32.le_u a, b
+    wc.br_if a, 1
+    wc.get a, ptr, i32
+    wc.const b, 4
+    wc.i32.add a, b
+    wc.get b, tmp, i32
+    wc.store4 a, b, 0
+    wc.get a, ptr, i32
+    wc.const b, 4294967292
+    wc.i32.add a, b
+    wc.set ptr, a
+    wc.get a, count, i32
+    wc.const b, 0xffffffff
+    wc.i32.add a, b
+    wc.set count, a
+    wc.br_if a, 0
+    finish
+    wc.const a, 0
+    wc.set count, a
+    finish
+=> if (ty == void) & (ptr != tmp) & (ptr != key) & (ptr != count) & (tmp != key) & (tmp != count) & (key != count)
+    wc.scan 4, wc.read4, wc.write4, ptr, tmp, key, count
+end
+
+@from "Intel SDM vol 2A, LEA r32, m (8D /r), SIB scale field"
+@says "a scaled i32 index consumed by addition needs only the low word of the effective address"
+rule
+    wc.i32.shl_imm index:reg, shift
+    wc.i32.add base:reg, index
+=> if (base != index) & ((shift & 31) <= 3)
+    x.sib_rm 0x40, 0x8d, base, base, index, 1 << (shift & 31), 0
+end
+
+@says "the unsigned word load already clears all bits above 15"
+rule
+    wc.load2 d:reg, off
+    wc.set slot, d
+    wc.const t:reg, 65535
+    wc.i32.and d, t
+=> if d != t
+    wc.load2 d, off
+    wc.set slot, d
+end
+
+@says "compare the original index after saving its successor in a distinct local"
+rule
+    wc.get a:reg, idx, ty
+    wc.const b:reg, step
+    wc.i32.add a, b
+    wc.set dest, a
+    wc.get a, idx, ty
+    wc.get b, limit, ty
+    wc.i32.ne a, b
+    wc.br_if a, depth
+=> if (idx != dest) & (ty == i32) & (a != b)
+    wc.get a, idx, ty
+    mov b, a
+    wc.imm32 0, b, step
+    wc.set dest, b
+    wc.get b, limit, ty
+    cmp a, b
+    wc.flag_branch jne, je, depth
+end
+
+@from "Intel SDM vol 2A, LEA r32, m (8D /r), SIB scale field"
+@says "retain the input index across a checked indexed load and two local copies"
+rule
+    wc.set saved, index:reg
+    wc.i32.shl_imm index, shift
+    wc.i32.add addr:reg, index
+    wc.load2 addr, off
+    wc.set val, addr
+    wc.const index, 65535
+    wc.i32.and addr, index
+    wc.set key, addr
+    wc.get addr, source, ty
+    wc.set dest, addr
+    wc.get addr, saved, ty
+    wc.set n, addr
+=> if (ty == i32) & (addr != index) & ((shift & 31) <= 3) & (saved != val) & (saved != key) & (saved != dest)
+    wc.set saved, index
+    x.sib_rm 0x40, 0x8d, addr, addr, index, 1 << (shift & 31), 0
+    wc.load2 addr, off
+    wc.set val, addr
+    wc.set key, addr
+    wc.get addr, source, ty
+    wc.set dest, addr
+    mov addr, index
+    wc.set n, addr
+end

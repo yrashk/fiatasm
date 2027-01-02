@@ -1,6 +1,7 @@
 ; x64 Wasm register stack for straight-line integer code. Each live word
 ; occupies a distinct Lira register. i32 values have clear upper halves.
-; r3 is scratch. s0..s4 retain the stack, locals, globals, memory and limit
+; r3 is scratch. Keep t0 free for the optional loop allocation.
+; s0..s4 retain the stack, locals, globals, memory and limit
 ; conventions of wasm-on-lira.fi. Spill before control or host transfers.
 
 @says "commit one previously validated operand at its stack offset"
@@ -9,7 +10,7 @@ rule wc.spill src:reg, slot, ty
     wl.push_ty ty
 end
 
-rule wc.pin slot => fill 0
+rule wc.pin slot, x, y, z => fill 0
 rule wc.const d:reg, v => set d, v
 rule wc.get d:reg, slot, ty => wc.frame_get d, slot, ty
 rule wc.frame_get d:reg, slot, ty
@@ -42,36 +43,54 @@ rule wc.addr index:reg, offset, width
     wc.check index, offset, width
     add r3, s3
 end
-rule wc.load1 d:reg, o
-    wc.addr d, o, 1
-    ld1 d, [r3 + -1]
+@says "An in-bounds byte at offset zero needs just the unsigned index comparison. For larger spans keep the checked exclusive end in r3."
+rule wc.access op, value:reg, index:reg, offset, width
+    if (width == 1) & (offset == 0)
+        jae index, s4, wasm.trap_oob
+        op value, index, 0
+    else
+        wc.check index, offset, width
+        if fits(8, offset)
+            op value, index, offset
+        else
+            op value, r3, -width
+        end
+    end
 end
-rule wc.load2 d:reg, o
-    wc.addr d, o, 2
-    let .w : reg32 = d
-    movzx2 .w, [r3 + -2]
+
+@from "Intel SDM vol 2B, MOVZX r32, r/m8 (0F B6 /r) and r/m16 (0F B7 /r)"
+@says "r13 is the linear memory base. The 32-bit destination also clears the upper half."
+rule wc.read_small d:reg, i:reg, o, code
+    emit 1, 0x41 | ((d >> 3) << 2) | ((i >> 3) << 1), 0x0f, code
+    x.sib_mod d, s3, i, 1, o
 end
-rule wc.load4 d:reg, o
-    wc.addr d, o, 4
-    ld4 d, [r3 + -4]
-end
+rule wc.read1 d:reg, i:reg, o => wc.read_small d, i, o, 0xb6
+rule wc.read2 d:reg, i:reg, o => wc.read_small d, i, o, 0xb7
+@from "Intel SDM vol 2B, MOV r32, r/m32 (8B /r)"
+@says "a dword load clears the upper half of the destination"
+rule wc.read4 d:reg, i:reg, o => x.sib_rm 0x40, 0x8b, d, s3, i, 1, o
+rule wc.load1 d:reg, o => wc.access wc.read1, d, d, o, 1
+rule wc.load2 d:reg, o => wc.access wc.read2, d, d, o, 2
+rule wc.load4 d:reg, o => wc.access wc.read4, d, d, o, 4
 rule wc.load8 d:reg, o
     wc.addr d, o, 8
     ld d, [r3 + -8]
 end
-rule wc.store1 a:reg, v:reg, o
-    wc.addr a, o, 1
-    st1 [r3 + -1], v
+@from "Intel SDM vol 2B, MOV r/m8, r8 (88 /r)"
+@says "store the low byte at the checked address"
+rule wc.write1 v:reg, i:reg, o => x.sib_rm 0x40, 0x88, v, s3, i, 1, o
+@from "Intel SDM vol 2B, MOV r/m16, r16 (66 89 /r)"
+@says "store the low word at the checked address"
+rule wc.write2 v:reg, i:reg, o
+    emit 1, 0x66
+    x.sib_rm 0x40, 0x89, v, s3, i, 1, o
 end
-rule wc.store2 a:reg, v:reg, o
-    wc.addr a, o, 2
-    let .w : reg16 = v
-    mov [r3 + -2], .w
-end
-rule wc.store4 a:reg, v:reg, o
-    wc.addr a, o, 4
-    st4 [r3 + -4], v
-end
+@from "Intel SDM vol 2B, MOV r/m32, r32 (89 /r)"
+@says "store the low dword at the checked address"
+rule wc.write4 v:reg, i:reg, o => x.sib_rm 0x40, 0x89, v, s3, i, 1, o
+rule wc.store1 a:reg, v:reg, o => wc.access wc.write1, v, a, o, 1
+rule wc.store2 a:reg, v:reg, o => wc.access wc.write2, v, a, o, 2
+rule wc.store4 a:reg, v:reg, o => wc.access wc.write4, v, a, o, 4
 rule wc.byte_store8 a:reg, v:reg, o, bound => wc.store8 a, v, o
 rule wc.store8 a:reg, v:reg, o
     wc.addr a, o, 8
@@ -205,9 +224,35 @@ end
 rule wc.i32.div_u d:reg, s:reg => wc.i64.div_u d, s
 rule wc.i32.rem_u d:reg, s:reg => wc.i64.rem_u d, s
 
-; For x < 2^32, floor(x * floor(2^32 / n) / 2^32) underestimates
-; floor(x / n) by at most one. The 64-bit product cannot overflow.
-@says "subtract the approximate quotient times the divisor and correct once"
+; For a non-power-of-two divisor n < 2^31, let k = floor(log2 n)
+; and S = 2^(32+k) = m*n + r. Either r or n-r is at most 2^k.
+; Rounding up adds x*(n-r)/(S*n) < 1/n to x/n. Otherwise round
+; down and multiply x+1 instead, adding (1 - (x+1)*r/S)/n in [0,1/n).
+; Thus truncation gives the exact quotient. Both multipliers fit u32
+; and even (2^32)*m fits u64. Only r3 and Lira scratch t1 are clobbered.
+@says "choose a rounded reciprocal at assembly time to avoid a correction branch"
+rule wc.rem_recip d:reg, n
+    let .a = 16 * (n >= 65536)
+    let .b = .a + 8 * ((n >> .a) >= 256)
+    let .c = .b + 4 * ((n >> .b) >= 16)
+    let .e = .c + 2 * ((n >> .c) >= 4)
+    let .k = .e + ((n >> .e) >= 2)
+    let .scale = 1 << (32 + .k)
+    let .m = .scale / n
+    let .r = .scale - .m * n
+    if n - .r <= (1 << .k)
+        mov ecx, .m + 1
+        imul r3, d
+    else
+        mov ecx, .m
+        lea t1, [d + 1]
+        imul r3, t1
+    end
+    shr r3, 32 + .k
+    imul r3, r3, n
+    sub d, r3
+end
+
 rule wc.i32.rem_u_imm d:reg, n
     if n == 0
         jmp wasm.trap_div0
@@ -216,15 +261,14 @@ rule wc.i32.rem_u_imm d:reg, n
             and d, n - 1
         else
             if n < 0x80000000
-                set r3, 0x100000000 / n
-                mul r3, d
-                shr r3, 32
-                mul r3, n
-                sub d, r3
+                wc.rem_recip d, n
+            else
+                ; The quotient is zero or one. Keep x on unsigned borrow.
+                mov r11d, n
+                mov r3, d
+                sub r3, t1
+                cmovae d, r3
             end
-            jb d, n, .done
-            sub d, n
-.done:
         end
     end
 end

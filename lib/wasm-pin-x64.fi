@@ -1,4 +1,6 @@
-; Each function may pin one i32 local accessed only via wc.get/set.
+; x64 Wasm local allocation. All references to selected i32 locals
+; use wc.get/set. Only leaf loops with free scratch registers can pin
+; extra locals in t0, r5 and r4. The caller owns no volatile pins.
 ; The host entry preserves r15 even if only nested functions pin locals.
 ; No Wasm rule uses the Lira device table. Host calls preserve r15.
 
@@ -10,9 +12,21 @@ rule wl.save_extra
 end
 
 @says "select a fresh pin after establishing and zeroing this function's frame"
-rule wc.pin slot
+rule wc.pin slot, x, y, z
     ghost w_pin[0] = slot
     ghost wc_head[0] = -1
+    ghost w_extra[0] = x
+    ghost w_extra[1] = y
+    ghost w_extra[2] = z
+    if x != 255
+        ld4 t0, [s1 + x * 8]
+    end
+    if y != 255
+        ld4 r5, [s1 + y * 8]
+    end
+    if z != 255
+        ld4 r4, [s1 + z * 8]
+    end
     if slot != 255
         ld4 ctx, [s1 + slot * 8]
     end
@@ -45,14 +59,38 @@ rule wc.get d:reg, slot, ty
     if (w_pin[0] != 255) & (slot == w_pin[0])
         mov d, ctx
     else
-        wc.frame_get d, slot, ty
+        if (slot < 32) & (slot == w_extra[0])
+            mov d, t0
+        else
+            if (slot < 32) & (slot == w_extra[1])
+                mov d, r5
+            else
+                if (slot < 32) & (slot == w_extra[2])
+                    mov d, r4
+                else
+                    wc.frame_get d, slot, ty
+                end
+            end
+        end
     end
 end
 rule wc.set slot, src:reg
     if (w_pin[0] != 255) & (slot == w_pin[0])
         mov ctx, src
     else
-        st [s1 + slot * 8], src
+        if (slot < 32) & (slot == w_extra[0])
+            mov t0, src
+        else
+            if (slot < 32) & (slot == w_extra[1])
+                mov r5, src
+            else
+                if (slot < 32) & (slot == w_extra[2])
+                    mov r4, src
+                else
+                    st [s1 + slot * 8], src
+                end
+            end
+        end
     end
 end
 
@@ -114,3 +152,8 @@ rule
 end
 
 include "wasm-dispatch-x64.fi"
+include "wasm-affine-x64.fi"
+include "wasm-loop-x64.fi"
+include "wasm-switch-x64.fi"
+include "wasm-scan-x64.fi"
+include "wasm-insert-x64.fi"

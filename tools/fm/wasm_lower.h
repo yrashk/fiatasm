@@ -84,6 +84,7 @@ typedef struct {
     unsigned char local_uses[32];
     size_t pin_at;
     int pinned;
+    unsigned loop_seen, extra_pins_safe, cache_peak, uses_selector;
     unsigned cached;
     size_t constant_at;
     uint64_t constant_value;

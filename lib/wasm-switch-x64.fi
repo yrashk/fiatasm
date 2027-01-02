@@ -1,0 +1,229 @@
+; Small x64 switches. Predicate only complete, nontrapping updates of
+; the same pinned i32 with a common branch destination. The original
+; table and arm bodies stay available for all other inputs and edges.
+
+; A select consumed by local.set has no net effect on the operand stack.
+@says "The three cached i32 values have clear upper halves. Keep the chosen word in a register."
+rule
+    wc.spill a:reg, 0, i32
+    wc.spill b:reg, 1, i32
+    wc.spill c:reg, 2, i32
+    add s0, 24
+    select
+    local.set dst
+=>
+    test c, c
+    x.cmov 4, a, b
+    wc.set dst, a
+end
+
+; w_seq allocates unique IDs across all functions in the image.
+; Each target binds a block ID to an ordinal. Later, ws.arm records
+; pure arithmetic and sets the matching bit. last() makes the final
+; set available here. Limit speculative work to twelve candidates.
+; wc.selector follows a cache flush. Only r0..r3 and r6 are scratch.
+@from "Intel SDM vol 2A, BT r/m64,r64 (REX.W 0F A3 /r), CMOVE (0F 44 /r)"
+@says "Bounds precede the membership test. BT rdx, rcx sets carry for an eligible arm."
+rule
+    wc.selector a:reg
+    wc.table count
+=> if (count >= 6) & (count <= 12) & (w_pin[0] != 255)
+    let .sid = w_seq[0]
+    ghost w_seq[0] = .sid + 1
+    ghost ws_id[0] = .sid
+    ghost ws_join[.sid] = -1
+    ghost ws_mask[.sid] = 0
+    mov r3, a
+    jae r3, count, .default
+    let .mask = last(ws_mask[.sid])
+    if .mask != 0
+        if .mask != (1 << count) - 1
+            set r2, .mask
+            emit 1, 0x48, 0x0f, 0xa3, 0xca
+            jae .normal
+        end
+        mov r2, r3
+        ws.pick .sid, 0, count, .mask
+        mov ctx, r1
+        jmp last(w_blk_end[last(ws_join[.sid])])
+    end
+.normal:
+    lea r6, .base
+    wc.lookup r3
+    wc.jump_rax
+.base:
+    ghost wc_base[0] = .base
+    ghost ws_base[0] = .base
+    ghost ws_n[0] = 0
+    let .default = .base + count * 8
+end
+
+; r2 retains the selector. r1 accumulates the selected result.
+; Each candidate reads the original ctx and a local. 32-bit shift
+; instructions mask CL to five bits and zero the upper half of rdi.
+@from "Intel SDM vol 2B, SHL and SHR r/m32, CL (D3 /4 and D3 /5)"
+@says "Only the selected candidate commits its value after the last comparison."
+rule ws.pick sid, i, n, mask
+    if i < n
+        if (mask >> i) & 1
+            let .key = 16 * sid + i
+            let .op = last(ws_op[.key])
+            wc.get r3, last(ws_slot[.key]), i32
+            mov r0, ctx
+            if .op == 1
+                wc.i32.add r0, r3
+            end
+            if .op == 2
+                wc.i32.xor r0, r3
+            end
+            if .op == 3
+                emit 1, 0xd3, 0xe7
+            end
+            if .op == 4
+                emit 1, 0xd3, 0xef
+            end
+            if .op == 5
+                wc.imm32 1, r3, last(ws_imm[.key])
+                wc.i32.mul r0, r3
+            end
+            if (mask & ((1 << i) - 1)) == 0
+                mov r1, r0
+            else
+                cmp r2, i
+                x.cmov 4, r1, r0
+            end
+        end
+        ws.pick sid, i + 1, n, mask
+    end
+end
+
+; Keep the relative table format. Only ordinary forward blocks are
+; candidates. If two edges share a target, only the last is recorded
+; and earlier edges continue to use the table.
+@says "Associate forward targets with the table that references them."
+rule wc.target n
+    let .d = w_blk_depth[0] - 1 - n
+    let .id = w_blk_id[.d]
+    assert w_arity[.d] == 0, "table edge carries results"
+    assert w_blk_sp[.d] == w_sp[0], "table edge discards operands"
+    if known(ws_base[0])
+        if wc_base[0] == ws_base[0]
+            if w_blk_kind[.d] == 1
+                ghost ws_idx[.id] = ws_n[0]
+                ghost ws_id_for[.id] = ws_id[0]
+            end
+            ghost ws_n[0] = ws_n[0] + 1
+        end
+    end
+    if w_blk_kind[.d] == 2
+        emit 8, last(w_blk_start[.id]) - wc_base[0]
+    else
+        emit 8, last(w_blk_end[.id]) - wc_base[0]
+    end
+end
+
+; At finish the top block identifies this arm. depth counts outward
+; from the block below it. Both edges must preserve stack height.
+; Keys use four low bits for the ordinal (count <= 12).
+@says "The selected operation changes no other local, memory, or stack slot."
+rule ws.arm op, slot, imm, depth
+    let .id = w_blk_id[w_blk_depth[0]-1]
+    let .d = w_blk_depth[0] - 2 - depth
+    if known(ws_id_for[.id])
+        let .sid = ws_id_for[.id]
+        let .key = .sid * 16 + ws_idx[.id]
+        let .join = w_blk_id[.d]
+        if (w_arity[.d] == 0) & (w_blk_kind[.d] == 1) & (w_blk_sp[.d] == w_blk_sp[w_blk_depth[0]-1]) & ((ws_join[.sid] == -1) | (ws_join[.sid] == .join))
+            ghost ws_join[.sid] = .join
+            ghost ws_op[.key] = op
+            ghost ws_slot[.key] = slot
+            ghost ws_imm[.key] = imm
+            ghost ws_mask[.sid] = ws_mask[.sid] | (1 << ws_idx[.id])
+        end
+    end
+    finish
+end
+
+rule
+    finish
+    wc.get a:reg, other, i32
+    wc.get b:reg, dst, i32
+    wc.i32.add a, b
+    wc.set dst, a
+    br depth
+=> if (dst == w_pin[0]) & (dst != 255) & (a != b)
+    ws.arm 1, other, 0, depth
+    wc.get a, other, i32
+    wc.get b, dst, i32
+    wc.i32.add a, b
+    wc.set dst, a
+    br depth
+end
+
+rule
+    finish
+    wc.get a:reg, other, i32
+    wc.get b:reg, dst, i32
+    wc.i32.xor a, b
+    wc.set dst, a
+    br depth
+=> if (dst == w_pin[0]) & (dst != 255) & (a != b)
+    ws.arm 2, other, 0, depth
+    wc.get a, other, i32
+    wc.get b, dst, i32
+    wc.i32.xor a, b
+    wc.set dst, a
+    br depth
+end
+
+rule
+    finish
+    wc.get a:reg, dst, i32
+    wc.get b:reg, other, i32
+    wc.i32.shl a, b
+    wc.set dst, a
+    br depth
+=> if (dst == w_pin[0]) & (dst != 255) & (a != b)
+    ws.arm 3, other, 0, depth
+    wc.get a, dst, i32
+    wc.get b, other, i32
+    wc.i32.shl a, b
+    wc.set dst, a
+    br depth
+end
+
+rule
+    finish
+    wc.get a:reg, dst, i32
+    wc.get b:reg, other, i32
+    wc.i32.shr_u a, b
+    wc.set dst, a
+    br depth
+=> if (dst == w_pin[0]) & (dst != 255) & (a != b)
+    ws.arm 4, other, 0, depth
+    wc.get a, dst, i32
+    wc.get b, other, i32
+    wc.i32.shr_u a, b
+    wc.set dst, a
+    br depth
+end
+
+rule
+    finish
+    wc.get a:reg, other, i32
+    wc.const b:reg, imm
+    wc.i32.or a, b
+    wc.get b, dst, i32
+    wc.i32.mul a, b
+    wc.set dst, a
+    br depth
+=> if (dst == w_pin[0]) & (dst != 255) & (a != b)
+    ws.arm 5, other, imm, depth
+    wc.get a, other, i32
+    wc.const b, imm
+    wc.i32.or a, b
+    wc.get b, dst, i32
+    wc.i32.mul a, b
+    wc.set dst, a
+    br depth
+end

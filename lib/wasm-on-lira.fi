@@ -163,7 +163,8 @@ rule wl.fn_begin idx, nparams, nextra, res_ty
 end
 
 @says "zero count consecutive 8-byte local slots starting at slot base_idx"
-rule wl.zero_locals base_idx, count
+rule wl.zero_locals base_idx, count => wl.zero_range base_idx, count
+rule wl.zero_range base_idx, count
     if count > 0
         mov r1, s1
         add r1, base_idx * 8
