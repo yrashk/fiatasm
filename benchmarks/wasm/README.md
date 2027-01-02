@@ -28,6 +28,28 @@ bytes and 1,048,576 RGBA bytes. The decoded pixels also matched the source.
 Fiat used 27.7% less CPU on JSON and 2.5% less on the photo. Only JSON
 cleared the 5% target.
 
+A [540-trial repeat](real-x64-repeat.json) on the same CPU used the
+same library, module and fixture hashes. To reproduce it, change the
+real benchmark below to `--samples 540 --output repeat.json`.
+
+| Median CPU ms per input | Fiat 5f2cfae | Fiat 399b897 | Wasmtime | Fiat wins vs Wasmtime |
+|---|---:|---:|---:|---:|
+| jsmn, twitter.json | 5.652 | 3.570 | 4.905 | 503/540 |
+| QOI, astronaut | 2.579 | 2.307 | 2.370 | 312/540 |
+
+The repeat gave jsmn a 27.2% lead and QOI a 2.6% lead. Splitting
+both runs into consecutive blocks of 90 trials gives nine comparisons.
+Within each block we divided Fiat's median by Wasmtime's median.
+QOI used 0.9–8.8% less CPU and cleared 5% in two blocks. jsmn used
+24.5–30.4% less CPU and cleared 5% in all nine. These blocks describe
+variation on one shared machine.
+
+The photo uses the two-byte delta format for 159,063 of 235,564
+records. Testing that range directly with a signed byte comparison
+and carrying channel values across the branch into the index calculation
+both failed to improve the median in exploratory runs. Neither change
+is in the measured compiler.
+
 [Clang and scalar measurements](clang-x64-map.json) use the earlier
 `61c4c15` baseline. Each trial runs 10,000 guest calls for Clang or
 160,000 elements through the existing guest loops for the scalar exports.
