@@ -88,7 +88,18 @@ rule wb.index code, value
         if code == wb_table_depth
             wb.table_edge value
         else
-            wb.operand code, value
+            if code == 0x11
+                ghost wb_indirect_type[0] = value
+                ghost wb_pending[0] = wb_table_idx
+                ghost wb_imm_shift[0] = 0
+                ghost wb_imm_value[0] = 0
+            else
+                if code == wb_table_idx
+                    wb.indirect wb_indirect_type[0], value
+                else
+                    wb.operand code, value
+                end
+            end
         end
     end
 end
@@ -384,7 +395,7 @@ rule wb.op b
         if (b == 0x0b) | (b == 5)
             wb.close b
         else
-            if (b == 0xfc) | (b == 0x41) | (b == 0x42) | (b == 0x10) | ((b >= 0x20) & (b <= 0x24)) | ((b >= 0x28) & (b <= 0x40)) | ((b >= 0x0c) & (b <= 0x0e)) | ((b >= 2) & (b <= 4))
+            if (b == 0xfc) | (b == 0x41) | (b == 0x42) | (b == 0x10) | (b == 0x11) | ((b >= 0x20) & (b <= 0x24)) | ((b >= 0x28) & (b <= 0x40)) | ((b >= 0x0c) & (b <= 0x0e)) | ((b >= 2) & (b <= 4))
                 ghost wb_pending[0] = b
                 ghost wb_imm_shift[0] = 0
                 ghost wb_imm_value[0] = 0

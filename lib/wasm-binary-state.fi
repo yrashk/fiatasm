@@ -60,6 +60,15 @@ rule wb.initializer state, b
 end
 
 rule wb.state_byte state, b
+    if state == wb_ref_type
+        assert b == funcref, "expected funcref table"
+        ghost wb_state[0] = wb_table_flags
+    end
+    if state == wb_table_flags
+        assert b <= 1, "invalid Wasm table limits flag"
+        ghost wb_bounded[0] = b
+        ghost wb_state[0] = wb_table_min
+    end
     if state == wb_mem_flags
         assert b <= 1, "invalid Wasm limits flag"
         ghost wb_bounded[0] = b
@@ -91,7 +100,11 @@ rule wb.state_byte state, b
     end
     if state == wb_offset_end
         assert b == 11, "unterminated data offset"
-        ghost wb_state[0] = wb_data_size
+        if wb_expected[0] == 9
+            ghost wb_state[0] = wb_elem_size
+        else
+            ghost wb_state[0] = wb_data_size
+        end
     end
 end
 

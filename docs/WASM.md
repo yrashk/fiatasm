@@ -36,8 +36,9 @@ declared maximum the frame includes a 4 GiB reservation.
 
 The current subset includes numeric functions with multiple results,
 structured branches including `br_table`, direct calls, integer globals, one memory, active data,
-growth, copy, fill and typed function imports. Unsupported input fails
-assembly. Other import kinds, tables,
+growth, copy, fill, typed function imports and indirect calls through one
+private funcref table with active function segments. Unsupported input fails
+assembly. Other import kinds, mutable tables,
 typed block signatures and general unreachable code still need work. An active
 data segment outside initial memory currently fails assembly. Use trusted
 fixtures while validation is incomplete.
@@ -78,7 +79,7 @@ For direct calls, recursion and overlapping copies, run the following
 pairs of fixture and export through the same entry test.
 
 ```sh
-for pair in 'calls outer' 'calls count' 'recursive count' 'bulk bulk' 'multi multi' 'switch switch' 'pins pins' 'fetch fetch'
+for pair in 'calls outer' 'calls count' 'recursive count' 'bulk bulk' 'multi multi' 'switch switch' 'pins pins' 'fetch fetch' 'indirect indirect'
 do
     set -- $pair
     build/fiat0 "$t/$1.fi" build/input.wasm

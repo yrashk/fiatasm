@@ -9,6 +9,7 @@ include "wasm-binary-ops.fi"
 include "wasm-binary-module.fi"
 include "wasm-binary-state.fi"
 include "wasm-binary-imports.fi"
+include "wasm-binary-tables.fi"
 
 ; Raw octet states. The remaining states consume unsigned LEB32 fields.
 let wb_header = 0
@@ -34,6 +35,9 @@ let wb_groups = 18
 let wb_run = 19
 
 rule wb.begin data, selector
+    ghost wb_table[0] = 0
+    ghost wb_elements[0] = 0
+    ghost wb_entries[0] = 0
     ghost wb_imports[0] = 0
     ghost w_nglobals[0] = 0
     ghost wb_memory[0] = 0
@@ -114,6 +118,15 @@ rule wb.field state, num
             ghost wb_countdown[0] = wb_functions[0]
             ghost wb_state[0] = wb_typeidx
         end
+        if wb_expected[0] == 4
+            assert num == 1, "expected one Wasm table"
+            ghost wb_table[0] = 1
+            ghost wb_state[0] = wb_ref_type
+        end
+        if wb_expected[0] == 9
+            ghost wb_elements[0] = 1
+            ghost wb_state[0] = wb_elem_flags
+        end
         if wb_expected[0] == 5
             assert num == 1, "multiple Wasm memories"
             ghost wb_memory[0] = 1
@@ -136,7 +149,7 @@ rule wb.field state, num
             assert wb_found[0], "unknown Wasm export"
             assert num + wb_imports[0] == wb_functions[0], "Wasm code count mismatch"
             ghost wb_index[0] = wb_imports[0]
-            ghost wb_linked[0] = (wb_functions[0] > 1) | (wb_globals[0] > 0) | wb_memory[0]
+            ghost wb_linked[0] = (wb_functions[0] > 1) | (wb_globals[0] > 0) | wb_memory[0] | wb_table[0]
             ghost wb_calls[0] = 0
             if last(wb_calls[0])
                 ghost wb_linked[0] = 1
@@ -217,6 +230,9 @@ rule wb.field state, num
         if wb_export_kind[0] == 0
             assert num < wb_functions[0], "unknown Wasm function"
         end
+        if wb_export_kind[0] == 1
+            assert num < wb_table[0], "unknown Wasm table"
+        end
         if wb_export_kind[0] == 2
             assert num < wb_memory[0], "unknown Wasm memory"
         end
@@ -265,7 +281,11 @@ rule wb.unsigned state, octet
     else
         ghost wb_shift[0] = 0
         ghost wb_acc[0] = 0
-        wb.field state, .n
+        if state >= wb_table_min
+            wb.table_field state, .n
+        else
+            wb.field state, .n
+        end
     end
 end
 
@@ -278,13 +298,13 @@ rule wb.byte octet
     if (.s != wb_header) & (.s != wb_section) & (.s != wb_size) & (.s != wb_complete)
         assert .p < wb_limit[0], "Wasm section overrun"
     end
-    if (.s >= wb_size) & (.s < wb_gvalue)
+    if ((.s >= wb_size) & (.s < wb_gvalue)) | (.s >= wb_table_min)
         wb.unsigned .s, octet
     end
     if (.s == wb_offset) | (.s == wb_gvalue)
         wb.initializer .s, octet
     end
-    if .s >= wb_mem_flags
+    if (.s >= wb_mem_flags) & (.s < wb_table_min)
         wb.state_byte .s, octet
     end
     if .s == wb_header
@@ -306,7 +326,13 @@ rule wb.byte octet
             if (octet == 2) & (wb_expected[0] == 3) & (wb_imports[0] == 0)
                 ghost wb_expected[0] = 2
             end
+            if (octet == 9) & ((wb_expected[0] == 7) | (wb_expected[0] == 10)) & wb_table[0] & (wb_elements[0] == 0)
+                ghost wb_expected[0] = 9
+            end
             if wb_expected[0] == 7
+                if (octet == 4) & (wb_table[0] == 0) & (wb_memory[0] == 0) & (wb_globals[0] == 0)
+                    ghost wb_expected[0] = 4
+                end
                 if (octet == 5) & (wb_memory[0] == 0) & (wb_globals[0] == 0)
                     ghost wb_expected[0] = 5
                 end
@@ -349,7 +375,7 @@ rule wb.byte octet
         wb.character octet
     end
     if .s == wb_kind
-        assert (octet == 0) | (octet == 2) | (octet == 3), "unsupported Wasm export kind"
+        assert octet <= 3, "unsupported Wasm export kind"
         if wb_expected[0] == 2
             assert octet == 0, "expected a Wasm function import"
             ghost wb_state[0] = wb_typeidx

@@ -1,0 +1,40 @@
+; Table indices 0 and 3 point to a structurally equal signature. Slot 1
+; is null and slot 2 has the wrong type. The second segment replaces slot 3.
+include "../../lib/wasm-mod.fi"
+wasm.module
+    wasm.types
+        wasm.sig11 i32, i32
+        wasm.sig11 i32, i32
+        wasm.sig11 i64, i32
+    wasm.types_end
+    wasm.funcs
+        wasm.func 0
+        wasm.func 1
+        wasm.func 2
+    wasm.funcs_end
+    wasm.tables
+        wasm.table_funcref 4
+    wasm.tables_end
+    wasm.exports
+        wasm.export_func "indirect", 0
+    wasm.exports_end
+    emit 1, 9, 20, 3
+    emit 1, 0, 0x41, 0, 11, 1, 1
+    emit 1, 0, 0x41, 2, 11, 2, 2, 2
+    emit 1, 0, 0x41, 3, 11, 1, 1
+    wasm.codes
+        wasm.body0
+            i32.const 41
+            local.get 0
+            emit 1, 0x11, 0, 0
+        wasm.body_end
+        wasm.body0
+            local.get 0
+            i32.const 1
+            i32.add
+        wasm.body_end
+        wasm.body0
+            i32.const 99
+        wasm.body_end
+    wasm.codes_end
+wasm.endmodule

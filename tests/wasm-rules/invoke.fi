@@ -3,7 +3,7 @@
 ; All volatile registers may change across entry. s0..s4 are preserved.
 include "../../lib/elf-seg.fi"
 ; Check the success and trap paths of each fixture.
-if byteat(arg(1), 0) == 99
+if byteat(arg(1), 0) == byteat("count", 0)
     ghost expected[0] = 3
     ghost trap_input[0] = 600
     ghost expected_trap[0] = 15
@@ -11,17 +11,29 @@ else
     ghost expected[0] = 42
     ghost trap_input[0] = 0
     ghost expected_trap[0] = 12
-    if byteat(arg(1), 0) == 115
+    if byteat(arg(1), 0) == byteat("switch", 0)
         ghost trap_input[0] = 0xffffffff
     end
-    if byteat(arg(1), 0) == 102
+    if byteat(arg(1), 0) == byteat("fetch", 0)
         ghost trap_input[0] = 65535
         ghost expected_trap[0] = 14
     end
-    if byteat(arg(1), 0) == 98
+    if byteat(arg(1), 0) == byteat("bulk", 0)
         ghost trap_input[0] = 65534
         ghost expected_trap[0] = 14
     end
+end
+rule trap_case value, status
+    lea r0, bss_start
+    set r1, value
+    st [r0 + 0], r1
+    call entry
+    jne r0, status, .failed
+    jmp .done
+.failed:
+    set r0, 1
+    sys.exit
+.done:
 end
 elf.text
 start:
@@ -33,15 +45,17 @@ start:
     lea r0, bss_start
     ld r1, [r0 + 0]
     jne r1, expected[0], .fail
-    if byteat(arg(1), 0) == 109
+    if byteat(arg(1), 0) == byteat("multi", 0)
         ld r1, [r0 + 8]
         jne r1, 9, .fail
     end
-    lea r0, bss_start
-    set r1, trap_input[0]
-    st [r0 + 0], r1
-    call entry
-    jne r0, expected_trap[0], .fail
+    if byteat(arg(1), 0) == byteat("indirect", 0)
+        trap_case 1, 18
+        trap_case 2, 19
+        ghost trap_input[0] = 4
+        ghost expected_trap[0] = 17
+    end
+    trap_case trap_input[0], expected_trap[0]
     set r0, 0
     sys.exit
 .fail:

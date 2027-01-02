@@ -1,0 +1,133 @@
+; One private funcref table with active element segments. This subset
+; rejects table mutation and imports, so each initialized slot has one
+; statically known target. Uninitialized entries need no reservation.
+let wb_ref_type = 39
+let wb_table_flags = 40
+let wb_table_min = 50
+let wb_table_max = 51
+let wb_elem_flags = 52
+let wb_elem_size = 53
+let wb_elem_fn = 54
+let wb_table_idx = 513
+
+@from "WebAssembly Core Spec 2.0 §5.5.12 Element section"
+rule wb.table_field state, n
+    if state == wb_table_min
+        ghost wb_capacity[0] = n
+        if wb_bounded[0]
+            ghost wb_state[0] = wb_table_max
+        else
+            wb.next 7
+        end
+    end
+    if state == wb_table_max
+        assert n >= wb_capacity[0], "invalid table limits"
+        wb.next 7
+    end
+    if state == wb_elem_flags
+        assert n == 0, "expected an active function index segment"
+        ghost wb_state[0] = wb_offset_op
+    end
+    if state == wb_elem_size
+        assert wb_bits[0] + n <= wb_capacity[0], "element outside initial table"
+        ghost wb_element[0] = wb_bits[0]
+        ghost wb_left[0] = n
+        if n == 0
+            wb.advance wb_elem_flags, 10
+        else
+            ghost wb_state[0] = wb_elem_fn
+        end
+    end
+    if state == wb_elem_fn
+        assert n < wb_functions[0], "unknown element function"
+        let .slot = wb_element[0]
+        if !known(wb_element_fn[.slot])
+            ghost wb_initialized[wb_entries[0]] = .slot
+            ghost wb_entries[0] = wb_entries[0] + 1
+        end
+        ghost wb_element_fn[.slot] = n
+        ghost wb_element[0] = .slot + 1
+        ghost wb_left[0] = wb_left[0] - 1
+        if wb_left[0] == 0
+            wb.advance wb_elem_flags, 10
+        end
+    end
+end
+
+@says "Different type indices can denote identical function types. Compare their parameter and result vectors in order."
+rule wb.same_types a, b, first, count, results
+    if count == 1
+        let .x = a * 65536 + first
+        let .y = b * 65536 + first
+        if results
+            ghost wb_same[0] = wb_same[0] & (wb_result_type[.x] == wb_result_type[.y])
+        else
+            ghost wb_same[0] = wb_same[0] & (wb_param_type[.x] == wb_param_type[.y])
+        end
+    else
+        if count > 1
+            let .half = count >> 1
+            let .rest = count - .half
+            let .next = first + .half
+            wb.same_types a, b, first, .half, results
+            wb.same_types a, b, .next, .rest, results
+        end
+    end
+end
+
+@says "Only the selected slot invokes a function or raises a signature trap. Reset the abstract operand height between alternatives."
+rule wb.targets sig, first, count, join
+    if count == 1
+        let .slot = wb_initialized[first]
+        let .fn = wb_element_fn[.slot]
+        let .actual = wb_types[.fn]
+        set r0, .slot
+        jne r5, r0, .skip
+        let .np = wb_inputs[sig]
+        let .nr = wb_outputs[sig]
+        ghost wb_same[0] = (.np == wb_inputs[.actual]) & (.nr == wb_outputs[.actual])
+        if wb_same[0] & (.actual != sig)
+            wb.same_types sig, .actual, 0, .np, 0
+            wb.same_types sig, .actual, 0, .nr, 1
+        end
+        if wb_same[0]
+            let .before = w_sp[0]
+            wb.invoke .fn, .np, .nr
+            ghost w_sp[0] = .before
+            jmp join
+        else
+            jmp wasm.trap_indirect
+        end
+.skip:
+    else
+        if count > 1
+            let .half = count >> 1
+            let .rest = count - .half
+            let .next = first + .half
+            wb.targets sig, first, .half, join
+            wb.targets sig, .next, .rest, join
+        end
+    end
+end
+
+@from "WebAssembly Core Spec 2.0 §4.4.8 Control instructions"
+rule wb.indirect sig, table
+    assert wb_table[0] & (table == 0), "unknown Wasm table"
+    assert sig < wb_ntypes[0], "unknown indirect call type"
+    if wb_table[0] & (sig < wb_ntypes[0])
+        let .np = wb_inputs[sig]
+        assert w_sp[0] >= w_blk_sp[w_blk_depth[0] - 1] + .np + 1, "indirect call arguments missing"
+        wl.pop_ty i32
+        let .base = w_sp[0] - .np
+        wb.arguments sig, .base, 0, .np
+        ld4 r5, [s0 + -8]
+        sub s0, 8
+        set r0, wb_capacity[0]
+        jae r5, r0, wasm.trap_undefined
+        wb.targets sig, 0, wb_entries[0], .joined
+        jmp wasm.trap_uninitialized
+.joined:
+        ghost w_sp[0] = .base
+        wb.results sig, .base, 0, wb_outputs[sig], 1
+    end
+end
