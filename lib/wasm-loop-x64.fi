@@ -166,3 +166,60 @@ rule wl.zero_locals base, count
         end
     end
 end
+
+; Two iterations of a zero-terminated byte fold. A complete loop with
+; no escaping branches can defer all three local writes until exit.
+@says "evaluate (h*m + signed(x))*m + signed(y) with two independent multiplies"
+rule
+    loop void
+    wc.get a:reg, acc, i32
+    wc.const b:reg, m
+    wc.i32.mul a, b
+    wc.get b, ch, i32
+    wc.i32.extend8_s b
+    wc.i32.add a, b
+    wc.set acc, a
+    wc.get a, ptr, i32
+    wc.load1 a, 0
+    wc.set ch, a
+    wc.get a, ptr, i32
+    wc.const b, 1
+    wc.i32.add a, b
+    wc.set ptr, a
+    wc.get a, ch, i32
+    wc.br_if a, 0
+    finish
+=> if (a != b) & (ptr != acc) & (ch != acc) & (ptr != ch)
+    wc.get r0, acc, i32
+    wc.get r1, ch, i32
+    wc.get r2, ptr, i32
+.again:
+    lea r3, [r2 + 2]
+    jb s4, r3, .one
+    wc.read1 r6, r2, 0
+    test r6, r6
+    je .one
+    wc.mul32 r0, r0, m * m
+    wc.i32.extend8_s r1
+    wc.mul32 r1, r1, m
+    wc.i32.extend8_s r6
+    wc.i32.add r6, r1
+    wc.i32.add r0, r6
+    wc.read1 r1, r2, 1
+    wc.imm32 0, r2, 2
+    test r1, r1
+    jne .again
+    jmp .done
+.one:
+    wc.mul32 r0, r0, m
+    wc.i32.extend8_s r1
+    wc.i32.add r0, r1
+    wc.access wc.read1, r1, r2, 0, 1
+    wc.imm32 0, r2, 1
+    test r1, r1
+    jne .again
+.done:
+    wc.set acc, r0
+    wc.set ch, r1
+    wc.set ptr, r2
+end

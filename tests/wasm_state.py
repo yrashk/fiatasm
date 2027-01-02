@@ -310,7 +310,7 @@ def window(lib):
         path = Path(tmp) / 'window.wasm'
         subprocess.run(['build/fiat0', 'tests/wasm_window.fi', path], check=True)
         module = Module(lib, stack, path.read_bytes())
-        module.link(['pair', 'prefix', 'reuse'])
+        module.link(['pair', 'prefix', 'reuse', 'fold'])
         guest = module.instance()
         for addr, data in [(0, [65, 66, 65, 255]), (65532, [252, 253, 65, 4]),
                            (65533, None), (65534, None), (65535, None),
@@ -323,6 +323,14 @@ def window(lib):
                 module.check(guest, 'prefix', [addr, seed], sums * 2)
                 folded = (sums[0] + sums[1] + sums[3]) & 0xffffffff
                 module.check(guest, 'reuse', [addr, seed], folded)
+        for addr in range(5):
+            for initial in (0, 128, 0xffffffff):
+                h = 0xdeadbeef
+                for ch in [initial] + [65, 66, 65, 255][addr:]:
+                    signed = ((ch + 128) & 255) - 128
+                    h = (h * -19 + signed) & 0xffffffff
+                module.check(guest, 'fold', [addr, 0xdeadbeef, initial], (5, h, 0))
+        module.check(guest, 'fold', [65534, 0, 1], (123,) * 3, 14)
         # The match result and saved first byte survive both paths.
         for addr, last, expected in [(0, 0, (1, 65)), (2, 0, (0, 65)),
                                      (3, 0, (0, 255)), (4, 0, (99, 0)),
@@ -332,6 +340,10 @@ def window(lib):
                                      (0xffffffff, 0, None), (0, 4, (1, 65))]:
             module.check(guest, 'pair', [addr, last], expected or (123, 123),
                          14 if expected is None else 0)
+        # The last pair call stored 4. Replace it with a terminator
+        # so the fold can finish at the last byte without looking past it.
+        module.check(guest, 'pair', [0, 0], (1, 65))
+        module.check(guest, 'fold', [65535, 0, 255], (65536, 0xffffffff, 0))
         if platform.machine() == 'x86_64':
             pair, _ = image(lib, module.programs['pair'])
             prefix, _ = image(lib, module.programs['prefix'])

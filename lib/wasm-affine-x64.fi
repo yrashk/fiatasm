@@ -38,6 +38,7 @@ rule
     wc.set slot, d
     wc.i32.shr_u_imm d, k
     wc.store1 a:reg, d, off
+    wc.reuse a
     wc.const d, delta
     wc.i32.add a, d
     wc.get d, slot, i32
@@ -64,6 +65,7 @@ rule
     wc.set slot, d
     wc.i32.shr_u_imm d, k
     wc.store2 a:reg, d, off
+    wc.reuse a
     wc.const d, delta
     wc.i32.add a, d
     wc.get d, slot, i32
@@ -93,6 +95,7 @@ rule
     wc.i32.add d, t
     wc.load1 d, 0
     wc.store1 a:reg, d, off
+    wc.reuse a
     wc.const d, delta
     wc.i32.add a, d
     wc.get d, slot, i32
@@ -124,6 +127,7 @@ rule
     wc.const t, bias
     wc.i32.add d, t
     wc.store1 a:reg, d, off
+    wc.reuse a
     wc.const d, delta
     wc.i32.add a, d
     wc.get d, slot, i32

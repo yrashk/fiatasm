@@ -1,4 +1,4 @@
-; Wasm-on-Lira lookahead tests. All exports pin address parameter 0.
+; Wasm-on-Lira lookahead tests. Address parameter 0 is kept live.
 ; Pair returns the decision and saved first byte. Prefix returns the
 ; live partial sums and their local copies in descending prefix length.
 include "../lib/wasm-mod.fi"
@@ -31,11 +31,14 @@ wasm.module
         emit 1, 0x60, 2, i32, i32, 8, i32, i32, i32, i32, i32, i32, i32, i32
         ghost wasm_cnt[WASM_SEC_TYPE] = 2
         wasm.sig21 i32, i32, i32
+        emit 1, 0x60, 3, i32, i32, i32, 3, i32, i32, i32
+        ghost wasm_cnt[WASM_SEC_TYPE] = 4
     wasm.types_end
     wasm.funcs
         wasm.func 0
         wasm.func 1
         wasm.func 2
+        wasm.func 3
     wasm.funcs_end
     wasm.memories
         wasm.memory_bounded 1, 1
@@ -44,6 +47,7 @@ wasm.module
         wasm.export_func "pair", 0
         wasm.export_func "prefix", 1
         wasm.export_func "reuse", 2
+        wasm.export_func "fold", 3
     wasm.exports_end
     wasm.codes
         wasm.body
@@ -131,6 +135,30 @@ wasm.module
             local.get 3
             i32.add
             i32.add
+        wasm.body_end
+        wasm.body0
+            retain 16
+            loop void
+                local.get 1
+                i32.const -19
+                i32.mul
+                local.get 2
+                i32.extend8_s
+                i32.add
+                local.set 1
+                local.get 0
+                i32.load8_u 0, 0
+                local.set 2
+                local.get 0
+                i32.const 1
+                i32.add
+                local.set 0
+                local.get 2
+                br_if 0
+            finish
+            local.get 0
+            local.get 1
+            local.get 2
         wasm.body_end
     wasm.codes_end
     wasm.datas
