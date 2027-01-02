@@ -55,6 +55,10 @@ start:
         ghost trap_input[0] = 4
         ghost expected_trap[0] = 17
     end
+    if byteat(arg(1), 0) == byteat("xmap", 0)
+        ghost trap_input[0] = 65522
+        ghost expected_trap[0] = 14
+    end
     if byteat(arg(1), 0) == byteat("edge", 0)
         ghost trap_input[0] = 4
         ghost expected_trap[0] = 14

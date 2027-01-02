@@ -523,37 +523,7 @@ rule
     let .op = last(wm_kind[n])
     let .enabled = ((.op == wm_pop) & ((span & 15) == 0)) | (.op == wm_triangle)
     if .enabled
-        wm.guard n, 1, .slow
-        wc.get r0, base, i32
-        lea r4, [r0 + span]
-        jb s4, r4, .slow
-        mov r1, r0
-        wc.imm32 0, r1, offset
-        lea r3, [r1 + span]
-        jb s4, r3, .slow
-        if .op == wm_pop
-            jae r0, r3, .separate
-            jb r1, r4, .slow
-.separate:
-        end
-        add r0, s3
-        add r1, s3
-        add r4, s3
-        if .op == wm_pop
-            wm.pop4
-        else
-.again:
-            wm.triangle
-            st4 [r1 + 0], r6
-            add r0, 4
-            add r1, 4
-            jne r0, r4, .again
-        end
-        sub r0, s3
-        sub r0, 4
-        wc.set addr, r0
-        set r0, span
-        wc.set idx, r0
+        wm.run_unary base, idx, addr, offset, span, n, .op, .slow
     end
     if .enabled == 0
         jmp .slow
@@ -676,42 +646,85 @@ rule wm.pairs base, dst, idx, addr, span, n, width, stride, ty, loadop, storeop,
     let .op = last(wm_kind[n])
     let .enabled = ((width == 4) & ((.op == wm_gcd) | (.op == wm_div))) | ((width == 8) & ((.op == wm_madd) | (.op == wm_min)))
     if .enabled
-        wm.guard n, 2, .slow
-        wc.get r0, base, i32
-        lea r4, [r0 + span]
-        jb s4, r4, .slow
-        wc.get r1, dst, i32
-        lea r3, [r1 + (span >> 1)]
-        jb s4, r3, .slow
-        if (.op == wm_div) & ((span & 15) == 0)
-            jae r0, r3, .separate
-            jb r1, r4, .slow
-.separate:
-        end
-        add r0, s3
-        add r1, s3
-        add r4, s3
-        if (.op == wm_div) & ((span & 15) == 0)
-            wm.div2 .slow
-        else
-.again:
-            wm.binary .op, width, n
-            writeop [r1 + 0], r6
-            add r0, stride
-            add r1, width
-            jne r0, r4, .again
-        end
-        sub r0, s3
-        sub r0, stride
-        wc.set addr, r0
-        sub r1, s3
-        wc.i32.wrap_i64 r1
-        wc.set dst, r1
-        set r0, span
-        wc.set idx, r0
+        wm.run_pairs base, dst, idx, addr, span, n, width, stride, writeop, .op, .slow
     end
     if .enabled == 0
         jmp .slow
     end
 .done:
+end
+
+rule wm.read d:reg, slot => wc.get d, slot, i32
+rule wm.write slot, d:reg => wc.set slot, d
+
+@says "Both selectors use the same range, overlap and call guards. The caller supplies the original loop for a failed guard."
+rule wm.run_unary base, idx, addr, offset, span, n, op, slow
+    wm.guard n, 1, slow
+    wm.read r0, base
+    lea r4, [r0 + span]
+    jb s4, r4, slow
+    mov r1, r0
+    wc.imm32 0, r1, offset
+    lea r3, [r1 + span]
+    jb s4, r3, slow
+    if op == wm_pop
+        jae r0, r3, .separate
+        jb r1, r4, slow
+.separate:
+    end
+    add r0, s3
+    add r1, s3
+    add r4, s3
+    if op == wm_pop
+        wm.pop4
+    else
+.again:
+        wm.triangle
+        st4 [r1 + 0], r6
+        add r0, 4
+        add r1, 4
+        jne r0, r4, .again
+    end
+    sub r0, s3
+    sub r0, 4
+    wm.write addr, r0
+    set r0, span
+    wm.write idx, r0
+end
+
+@says "Preserve source and destination progression through the entire loop, including the final local values."
+rule wm.run_pairs base, dst, idx, addr, span, n, width, stride, writeop, op, slow
+    wm.guard n, 2, slow
+    wm.read r0, base
+    lea r4, [r0 + span]
+    jb s4, r4, slow
+    wm.read r1, dst
+    lea r3, [r1 + (span >> 1)]
+    jb s4, r3, slow
+    if (op == wm_div) & ((span & 15) == 0)
+        jae r0, r3, .separate
+        jb r1, r4, slow
+.separate:
+    end
+    add r0, s3
+    add r1, s3
+    add r4, s3
+    if (op == wm_div) & ((span & 15) == 0)
+        wm.div2 slow
+    else
+.again:
+        wm.binary op, width, n
+        writeop [r1 + 0], r6
+        add r0, stride
+        add r1, width
+        jne r0, r4, .again
+    end
+    sub r0, s3
+    sub r0, stride
+    wm.write addr, r0
+    sub r1, s3
+    wc.i32.wrap_i64 r1
+    wm.write dst, r1
+    set r0, span
+    wm.write idx, r0
 end

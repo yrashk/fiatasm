@@ -1,6 +1,8 @@
 # Decisions
 
 Newest first. Date, what, why, what would change it.
+- 2027-01-02. Select scalar maps directly from the binary in shared Fiat rules. Previously the x64 map rules matched sequences of lowered statements produced by the C compiler. The binary reader emitted each instruction separately, leaving a checked call inside every iteration. Look ahead from the start of a leaf and a loop with a separate cursor, then share the same guarded native loops. Retain the original loop and validate every byte. Extend selection to forward calls once the summary can be resolved without changing decoder decisions between passes.
+
 - 2027-01-02. Track unreachable code per control frame in the binary Wasm rules. Rejecting every instruction after an unconditional branch excluded valid Core labels. Validate explicit operands there, and let a missing operand at the frame floor take the type required by a numeric operation. The rules still reject unsupported polymorphic operations. Extend this to the remaining signatures as more Core tests run.
 
 - 2027-01-02. Reuse the x64 dispatch and checked operand rules for scaled byte indices in raw Wasm. A successful byte read proves that page zero exists. One- and two-byte table displacements with shifts up to three cannot escape that page. Larger displacements retain the ordinary check. Matching a partial fetch sequence before the shift caused rule selection to fail on mixed shift forms in `fiat.wasm`. Keep that case on the ordinary local read and use the multi-instruction rules for complete indexed reads and stores. Revisit this split when the stack can retain more operands in registers.

@@ -30,6 +30,16 @@ load or store. A successful byte read proves memory contains at least one
 displacement, the last byte is at most 16383 + 255 × 8 + 7. Longer
 displacements keep the ordinary bounds check.
 
+For a counted loop over 32-bit words or pairs of 32- or 64-bit words,
+the [x64 selector](../lib/wasm-binary-map-x64.fi) checks the complete
+loop and the body of an earlier, directly called function. It recognizes
+population count, triangular sums, GCD, guarded division, multiply-add
+and signed minimum. A match reuses the [map rules](../lib/wasm-map-x64.fi).
+The normal decoder still validates the entire module. A nonzero starting
+index, insufficient stack, a range crossing the memory boundary or unsafe
+vector overlap takes the original Wasm loop. The selector uses no export
+names, fixed buffer addresses or benchmark sizes.
+
 The image begins at the callable entry. Its final 24 bytes are little-endian
 64-bit counts of parameters, results and required 8-byte frame slots.
 Use one zeroed frame per instance at a stable address. Pass its address
@@ -84,7 +94,7 @@ For direct calls, recursion and overlapping copies, run the following
 pairs of fixture and export through the same entry test.
 
 ```sh
-for pair in 'calls outer' 'calls count' 'recursive count' 'bulk bulk' 'multi multi' 'switch switch' 'pins pins' 'fetch fetch' 'indirect indirect' 'load load' 'indexed table' 'indexed edge' 'negative negative'
+for pair in 'calls outer' 'calls count' 'recursive count' 'bulk bulk' 'multi multi' 'switch switch' 'pins pins' 'fetch fetch' 'indirect indirect' 'load load' 'indexed table' 'indexed edge' 'negative negative' 'maps xmap' 'maps xskip' 'maps xoverlap' 'maps xeffect'
 do
     set -- $pair
     build/fiat0 "$t/$1.fi" build/input.wasm

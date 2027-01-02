@@ -304,3 +304,6 @@ rule wb.frame_indexed slot, offset, shift, store, y
         wb.consume i64
     end
 end
+
+include "wasm-map-x64.fi"
+include "wasm-binary-map-x64.fi"
