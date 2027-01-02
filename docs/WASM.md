@@ -93,6 +93,12 @@ do
 done
 ```
 
+The `dead.fi` fixture checks validation after a branch. Assemble it with
+argument `valid` and invoke export `dead` as above. With argument `invalid`,
+compiling the module must fail with `Wasm operand type mismatch`. The
+branch can supply a missing operand in unreachable code. It cannot change
+an explicit i64 into the i32 required by `i32.xor`.
+
 ### Linking a function import
 
 Declare each expected import by index before compiling. For example,

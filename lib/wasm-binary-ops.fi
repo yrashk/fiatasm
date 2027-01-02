@@ -210,9 +210,35 @@ end
 rule wb.case b, code, inputs, insn
     if b == code
         ghost wb_known[0] = 1
-        assert w_sp[0] >= w_blk_sp[w_blk_depth[0] - 1] + inputs, "Wasm operand stack underflow"
-        if w_sp[0] >= w_blk_sp[w_blk_depth[0] - 1] + inputs
+        let .base = w_blk_sp[w_blk_depth[0] - 1]
+        if w_sp[0] >= .base + inputs
             insn
+        else
+            assert wb_terminal[0], "Wasm operand stack underflow"
+            if wb_terminal[0]
+                wb.dead_op code, .base
+            end
+        end
+    end
+end
+
+@from "WebAssembly Core Spec 2.0, §3.3 and Appendix A.3 Validation Algorithm"
+@says "After an unconditional transfer, missing operands at the current frame floor are polymorphic. Check any concrete right operand and record the result without emitting a machine stack read."
+rule wb.dead_op code, base
+    if code != 0x1a
+        assert (code >= 0x45) & (code <= 0xa6), "unsupported polymorphic Wasm operation"
+        if code < 0x67
+            let .ty = i32 - (code >= 0x50) - (code >= 0x5b) - (code >= 0x61)
+            if w_sp[0] > base
+                wl.pop_ty .ty
+            end
+            wl.push_ty i32
+        else
+            let .ty = i32 - (code >= 0x79) - (code >= 0x8b) - (code >= 0x99)
+            if w_sp[0] > base
+                wl.pop_ty .ty
+            end
+            wl.push_ty .ty
         end
     end
 end
@@ -326,6 +352,8 @@ end
 
 @says "Block types here have no parameters. A loop branches to its input, so it takes no branch arguments."
 rule wb.open kind, ty
+    ghost wb_enclosing[w_blk_depth[0]] = wb_terminal[0]
+    ghost wb_terminal[0] = 0
     assert (ty == void) | ((ty >= f64) & (ty <= i32)), "unsupported Wasm block type"
     if kind == 2
         block ty
@@ -343,10 +371,9 @@ end
 rule wb.close b
     let .frame = w_blk_depth[0] - 1
     let .result = w_blk_res[.frame] != void
-    if wb_terminal[0]
-        assert w_sp[0] == w_blk_sp[.frame], "unexpected values after terminal branch"
-        ghost wb_terminal[0] = 0
-    else
+    ; An unconditional transfer can supply missing results at the frame
+    ; floor. Concrete values above it still need ordinary type checks.
+    if (wb_terminal[0] == 0) | (w_sp[0] != w_blk_sp[.frame])
         if .frame == 0
             assert w_sp[0] == wb_results[0], "wrong Wasm function result count"
             wb.results wb_types[wb_index[0]], 0, 0, wb_results[0], 0
@@ -358,6 +385,7 @@ rule wb.close b
         end
     end
     if b == 5
+        ghost wb_terminal[0] = 0
         assert w_blk_kind[.frame] == 3, "unexpected Wasm else"
         if w_blk_kind[.frame] == 3
             w.else
@@ -372,6 +400,7 @@ rule wb.close b
                 wl.callee_end wb_index[0], wb_slots[0] - wb_params[0] + wb_peak[0]
             end
         else
+            ghost wb_terminal[0] = wb_enclosing[.frame]
             finish
         end
     end
@@ -391,7 +420,6 @@ rule wb.op b
             wb.leb b
         end
     else
-        assert (wb_terminal[0] == 0) | (b == 0x0b) | (b == 5), "unsupported instructions after terminal branch"
         if (b == 0x0b) | (b == 5)
             wb.close b
         else

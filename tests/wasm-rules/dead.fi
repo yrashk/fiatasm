@@ -1,0 +1,34 @@
+; Pass "valid" for a polymorphic left operand, or "invalid" for an
+; explicit i64 on the right of i32.xor. The nested block must restore
+; the outer unreachable state. Runtime takes the branch with 126 / n.
+include "../../lib/wasm-mod.fi"
+wasm.module
+    wasm.types
+        wasm.sig11 i32, i32
+    wasm.types_end
+    wasm.funcs
+        wasm.func 0
+    wasm.funcs_end
+    wasm.exports
+        wasm.export_func "dead", 0
+    wasm.exports_end
+    wasm.codes
+        wasm.body0
+            block i32
+                i32.const 126
+                local.get 0
+                i32.div_s
+                br 0
+                block void
+                    nop
+                finish
+                if byteat(arg(0), 0) == byteat("valid", 0)
+                    i32.const 2
+                else
+                    i64.const 2
+                end
+                i32.xor
+            finish
+        wasm.body_end
+    wasm.codes_end
+wasm.endmodule
