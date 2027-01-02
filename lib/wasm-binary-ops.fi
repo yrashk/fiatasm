@@ -9,6 +9,7 @@ rule wb.ops
     assert wb_params[0] <= wb_slots[0], "Wasm parameter count exceeds local slots"
     assert wb_results[0] == w_arity[0], "Wasm entry result mismatch"
     ghost wb_done[0] = 0
+    ghost wb_shape[0] = wb_types[wb_index[0]] + 1
     ghost wb_terminal[0] = 0
     ghost wb_peak[0] = 0
     ghost wb_pending[0] = 0
@@ -22,6 +23,10 @@ rule wb.local code, idx
         if code == 0x20
             local.get idx
         else
+            wb.supply 1
+            if wb_terminal[0]
+                wb.constrain w_sp[0] - 1, w_loc_ty[idx]
+            end
             assert w_sp[0] > w_blk_sp[w_blk_depth[0] - 1], "Wasm local write stack underflow"
             if code == 0x21
                 local.set idx
@@ -96,10 +101,10 @@ let wb_table_depth = 512
 
 rule wb.index code, value
     if code == 0x0e
+        wb.supply 1
         assert w_sp[0] > w_blk_sp[w_blk_depth[0] - 1], "missing Wasm branch selector"
         wl.switch
-        wb.table_begin value
-        wb.dispatch wb_pos[0], value
+        wb.switch value
     else
         if code == wb_table_depth
             wb.table_edge value
@@ -113,7 +118,11 @@ rule wb.index code, value
                 if code == wb_table_idx
                     wb.indirect wb_indirect_type[0], value
                 else
-                    wb.operand code, value
+                    if code <= 4
+                        wb.typed_block code, value
+                    else
+                        wb.operand code, value
+                    end
                 end
             end
         end
@@ -155,7 +164,7 @@ rule wb.table_edge depth
         else
             if wb_previous_depth[0] != depth
                 ghost wb_ranges[.id] = wb_ranges[.id] + 1
-                if wb_direct[0] == 0
+                if (wb_direct[0] == 0) & (wb_terminal[0] == 0)
                     wb.range .i, wb_previous_depth[0]
                 end
             end
@@ -164,6 +173,7 @@ rule wb.table_edge depth
         if .i == wb_cases[0]
             wb.branch depth, 0
         else
+            wb.supply .arity
             assert w_sp[0] >= w_blk_sp[.frame] + .arity, "Wasm table arguments missing"
             if (.arity != 0) | (w_sp[0] != w_blk_sp[.frame - depth])
                 ghost wb_flat[.id] = 0
@@ -171,12 +181,7 @@ rule wb.table_edge depth
             if wb_direct[0]
                 wc.target depth
             end
-            if (depth < .frame) & (w_arity[.frame - depth] == 2)
-                wb.check_vector w_sp[0]
-            end
-            if depth == .frame
-                wb.results wb_types[wb_index[0]], w_sp[0] - .arity, 0, .arity, 0
-            end
+            wb.label_types .frame - depth, w_sp[0]
             ghost wb_previous_depth[0] = depth
             ghost wb_case[0] = .i + 1
             wb.next_depth
@@ -247,35 +252,18 @@ end
 rule wb.case b, code, inputs, insn
     if b == code
         ghost wb_known[0] = 1
+        wb.supply inputs
         let .base = w_blk_sp[w_blk_depth[0] - 1]
+        assert w_sp[0] >= .base + inputs, "Wasm operand stack underflow"
         if w_sp[0] >= .base + inputs
-            insn
-        else
-            assert wb_terminal[0], "Wasm operand stack underflow"
-            if wb_terminal[0]
-                wb.dead_op code, .base
+            if wb_terminal[0] & (code == 0x1b)
+                wb.dead_select
+            else
+                if wb_terminal[0] & (code == 0xd1)
+                    wb.constrain w_sp[0] - 1, funcref
+                end
+                insn
             end
-        end
-    end
-end
-
-@from "WebAssembly Core Spec 2.0, §3.3 and Appendix A.3 Validation Algorithm"
-@says "After an unconditional transfer, missing operands at the current frame floor are polymorphic. Check any concrete right operand and record the result without emitting a machine stack read."
-rule wb.dead_op code, base
-    if code != 0x1a
-        assert (code >= 0x45) & (code <= 0xa6), "unsupported polymorphic Wasm operation"
-        if code < 0x67
-            let .ty = i32 - (code >= 0x50) - (code >= 0x5b) - (code >= 0x61)
-            if w_sp[0] > base
-                wl.pop_ty .ty
-            end
-            wl.push_ty i32
-        else
-            let .ty = i32 - (code >= 0x79) - (code >= 0x8b) - (code >= 0x99)
-            if w_sp[0] > base
-                wl.pop_ty .ty
-            end
-            wl.push_ty .ty
         end
     end
 end
@@ -370,20 +358,22 @@ rule wb.branch depth, conditional
     let .frame = w_blk_depth[0] - 1
     assert depth <= .frame, "unknown Wasm label"
     if depth <= .frame
+        wb.supply w_arity[.frame - depth] + conditional
         let .need = w_blk_sp[.frame] + w_arity[.frame - depth] + conditional
         assert w_sp[0] >= .need, "Wasm branch arguments missing"
         if w_sp[0] >= .need
-            if (depth < .frame) & (w_arity[.frame - depth] == 2)
-                wb.check_vector w_sp[0] - conditional
-            end
-            if depth == .frame
-                let .base = w_sp[0] - conditional - wb_results[0]
-                wb.results wb_types[wb_index[0]], .base, 0, wb_results[0], 0
-            end
+            wb.label_types .frame - depth, w_sp[0] - conditional
             if conditional
-                br_if depth
+                if wb_terminal[0]
+                    wl.pop_ty i32
+                    wb.fallthrough .frame - depth
+                else
+                    br_if depth
+                end
             else
-                wb.jump depth
+                if wb_terminal[0] == 0
+                    wb.jump depth
+                end
                 ghost w_sp[0] = w_blk_sp[.frame]
                 ghost wb_terminal[0] = 1
             end
@@ -391,9 +381,13 @@ rule wb.branch depth, conditional
     end
 end
 
-@says "Block types here have no parameters. A loop branches to its input, so it takes no branch arguments."
+@says "Inline signatures take no parameters. An indexed signature adjusts the frame with wl.shape after opening it."
 rule wb.open kind, ty
     ghost wb_enclosing[w_blk_depth[0]] = wb_terminal[0]
+    if (kind == 4) & wb_terminal[0]
+        wb.supply 1
+        wb.constrain w_sp[0] - 1, i32
+    end
     ghost wb_terminal[0] = 0
     assert (ty == void) | (ty == funcref) | (ty == externref) | ((ty >= wb_vlo) & (ty <= i32)), "unsupported Wasm block type"
     if kind == 2
@@ -414,31 +408,18 @@ end
 @says "Validate each arm before the existing Lira rules restore the enclosing stack."
 rule wb.close b
     let .frame = w_blk_depth[0] - 1
-    let .result = (w_blk_res[.frame] != void) + (w_blk_res[.frame] == wb_vlo)
-    ; An unconditional transfer can supply missing results at the frame
-    ; floor. Concrete values above it still need ordinary type checks.
-    if (wb_terminal[0] == 0) | (w_sp[0] != w_blk_sp[.frame])
-        if .frame == 0
-            assert w_sp[0] == wb_results[0], "wrong Wasm function result count"
-            wb.results wb_types[wb_index[0]], 0, 0, wb_results[0], 0
-        else
-            assert w_sp[0] == w_blk_sp[.frame] + .result, "wrong Wasm block result count"
-            if .result
-                assert w_ty[w_blk_sp[.frame]] == w_blk_res[.frame], "wrong Wasm block result type"
-                if .result == 2
-                    wb.check_vector w_sp[0]
-                end
-            end
-        end
-    end
+    wb.check_arm .frame
     if b == 5
         ghost wb_terminal[0] = 0
         assert w_blk_kind[.frame] == 3, "unexpected Wasm else"
         if w_blk_kind[.frame] == 3
             w.else
+            wb.false_arm .frame, 1
         end
     else
-        assert (w_blk_kind[.frame] != 3) | (.result == 0), "missing Wasm else"
+        if w_blk_kind[.frame] == 3
+            wb.false_arm .frame, 0
+        end
         if .frame == 0
             ghost wb_done[0] = 1
             if wb_linked[0] == 0
@@ -449,8 +430,14 @@ rule wb.close b
         else
             ghost wb_terminal[0] = wb_enclosing[.frame]
             finish
-            if .result == 2
-                wl.push_ty wb_vhi
+            if wb_shape[.frame]
+                let .sig = wb_shape[.frame] - 1
+                ghost w_sp[0] = w_blk_sp[.frame]
+                wb.results .sig, w_blk_sp[.frame], 0, wb_outputs[.sig], 1
+            else
+                if w_blk_res[.frame] == wb_vlo
+                    wl.push_ty wb_vhi
+                end
             end
         end
     end
@@ -464,8 +451,7 @@ rule wb.op b
     let .pending = wb_pending[0]
     if .pending
         if .pending <= 4
-            ghost wb_pending[0] = 0
-            wb.open .pending, b
+            wb.block_byte .pending, b
         else
             if .pending == 0xd0
                 ghost wb_pending[0] = 0

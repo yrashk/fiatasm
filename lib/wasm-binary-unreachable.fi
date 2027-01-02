@@ -1,0 +1,57 @@
+; Polymorphic operand stacks for the binary validator. A missing operand
+; is available only at the floor of an unreachable frame. Zero is not
+; a Wasm value type. It represents an as yet unconstrained operand.
+; All changes below are ghost state. No Lira registers are touched.
+let wb_any = 0
+
+@from "WebAssembly Core 2.0 Appendix A.3 Validation algorithm"
+@says "Complete a missing prefix below concrete operands. Copy backwards so a shift by one cannot overwrite the next source."
+rule wb.supply count
+    if wb_terminal[0]
+        let .base = w_blk_sp[w_blk_depth[0] - 1]
+        let .gap = .base + count - w_sp[0]
+        if .gap > 0
+            wb.shift_types .base, count, .gap, .base
+            ghost w_sp[0] = .base + count
+        end
+    end
+end
+
+rule wb.shift_types first, count, gap, base
+    if count == 1
+        if first < base + gap
+            ghost w_ty[first] = wb_any
+        else
+            ghost w_ty[first] = w_ty[first - gap]
+        end
+    else
+        let .half = count >> 1
+        wb.shift_types first + .half, count - .half, gap, base
+        wb.shift_types first, .half, gap, base
+    end
+end
+
+@says "Constrain an unknown operand at its consumer. The ordinary Lira rule still checks every concrete type."
+rule wb.constrain slot, ty
+    if w_ty[slot] == wb_any
+        ghost w_ty[slot] = ty
+    end
+end
+
+rule wl.pop_ty ty
+    if wb_terminal[0] & (w_sp[0] > 0)
+        wb.constrain w_sp[0] - 1, ty
+    end
+    next wl.pop_ty ty
+end
+
+@says "Untyped select with two unknown operands produces another unknown. An explicit alternative constrains the other one."
+rule wb.dead_select
+    wl.pop_ty i32
+    let .top = w_sp[0] - 1
+    wb.constrain .top, w_ty[.top - 1]
+    wb.constrain .top - 1, w_ty[.top]
+    assert w_ty[.top] == w_ty[.top - 1], "Wasm select operand type mismatch"
+    assert (w_ty[.top] != funcref) & (w_ty[.top] != externref), "reference select needs a type"
+    ghost w_sp[0] = .top
+end

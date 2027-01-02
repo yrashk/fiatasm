@@ -199,6 +199,7 @@ rule wb.indirect sig, table
     if (table < wb_table[0]) & (sig < wb_ntypes[0])
         assert wb_table_type[table] == funcref, "expected funcref table"
         let .np = wb_inputs[sig]
+        wb.supply .np + 1
         assert w_sp[0] >= w_blk_sp[w_blk_depth[0] - 1] + .np + 1, "indirect call arguments missing"
         wl.pop_ty i32
         let .base = w_sp[0] - .np

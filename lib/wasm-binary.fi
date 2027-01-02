@@ -6,6 +6,8 @@
 ; u64 words after the return describe parameters, results and frame slots.
 include "wasm-entry.fi"
 include "wasm-binary-ops.fi"
+include "wasm-binary-blocks.fi"
+include "wasm-binary-unreachable.fi"
 include "wasm-binary-simd.fi"
 include "wasm-simd.fi"
 include "wasm-binary-simd-int.fi"
@@ -41,6 +43,7 @@ let wb_groups = 18
 let wb_run = 19
 
 rule wb.begin data, selector
+    ghost wb_terminal[0] = 0
     ghost wb_start_id[0] = 0
     ghost wb_rank[0] = 0
     ghost wb_ntypes[0] = 0

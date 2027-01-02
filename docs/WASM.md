@@ -94,9 +94,41 @@ on success and zero on failure. Use one stable frame for the instance,
 sized for the largest of its callable images. Use a fresh zeroed frame
 to instantiate the module again.
 
+The [block rules](../lib/wasm-binary-blocks.fi) accept inline result
+types and signed 33-bit type indices. A loop back edge carries the
+loop's parameters. Other branches carry the target's results. The
+validator restores the original parameters at `else` and checks that
+an omitted `else` can return them unchanged. After an unconditional
+transfer, [the validator](../lib/wasm-binary-unreachable.fi) can supply
+missing operands at the current frame's floor. It still checks explicit
+values. For example, a `br_if` targeting an i64 result leaves an i64 on
+fallthrough even when the preceding instruction was `unreachable`.
+
+For a `br_table` with at least 32 entries, the reader checks whether the
+same two single-byte label depths repeat. If they do, one unsigned bounds
+check selects the default and the low bit selects the in-range target.
+Both labels and the default go through normal branch validation.
+The 33-entry [fixture](../tests/wasm-rules/typed.fi) produced a
+1,044-byte x86-64 image, down from 1,283 bytes with the ordinary table
+rule. A difference in one repeated pair kept the ordinary image intact.
+
 Use trusted fixtures while validation is incomplete. Non-function
-imports, typed block signatures and general unreachable code still
-need work.
+imports and some combinations of unreachable code with vector and
+reference operations still need work.
+
+The rules-only path passed 47,926 of 48,142 pinned return and trap
+checks. The other 216 cover globals (58), imports (34), linking (83),
+exports (9), elements (26) and imported memory and table growth (6).
+All 15 stack exhaustion checks returned status 15. Separately, 19 of 34
+instantiation traps passed. These counts include x86-64 JIT calls and
+the linked start tests. They do not imply full linked AOT coverage.
+
+The control-flow checks include 788 assertions in `block`, `loop`, `if`,
+`br`, `br_if`, `br_table`, `func`, `return` and `unreachable`. The
+[name fixture](../tests/wasm-rules/name-x64.fi) takes the original
+module and a file containing the exact UTF-8 export name. This keeps
+embedded zero bytes intact. It checked all 482 returns in `names` and
+25 returns and traps in `func_ptrs`, including the spectest bindings.
 
 On x86-64, 7,769 return and trap checks passed across 21 Core scripts
 covering memory, tables, references, bulk operations and select. This
@@ -156,7 +188,7 @@ For direct calls, recursion and overlapping copies, run the following
 pairs of fixture and export through the same entry test.
 
 ```sh
-for pair in 'calls outer' 'calls count' 'recursive count' 'bulk bulk' 'multi multi' 'switch switch' 'pins pins' 'fetch fetch' 'indirect indirect' 'load load' 'indexed table' 'indexed edge' 'negative negative' 'maps xmap' 'maps xskip' 'maps xoverlap' 'maps xeffect' 'transfers yload' 'transfers ystore' 'transfers zcopy' 'transfers zadd' 'vectors vpair' 'vectors vsum' 'segments use'
+for pair in 'calls outer' 'calls count' 'recursive count' 'bulk bulk' 'multi multi' 'switch switch' 'pins pins' 'fetch fetch' 'indirect indirect' 'load load' 'indexed table' 'indexed edge' 'negative negative' 'maps xmap' 'maps xskip' 'maps xoverlap' 'maps xeffect' 'transfers yload' 'transfers ystore' 'transfers zcopy' 'transfers zadd' 'vectors vpair' 'vectors vsum' 'segments use' 'typed repeat' 'typed switch'
 do
     set -- $pair
     build/fiat0 "$t/$1.fi" build/input.wasm
@@ -214,9 +246,8 @@ done
 
 The x86-64 instantiation entry rejected the original 719 malformed
 binaries and 2,146 invalid binaries. All 528 malformed UTF-8 cases
-reported encoding errors. These are rejection counts. In 66 invalid
-cases the first error was an unsupported block type, in 25 an unsupported
-polymorphic instruction and in 28 an unsupported or undeclared import.
+reported encoding errors. These are rejection counts. In 28 invalid
+cases the first error was an unsupported or undeclared import.
 The runner supplies no imports and does not reconstruct syntax lost in
 WABT conversion. Malformed text is outside this check.
 

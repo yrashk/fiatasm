@@ -302,6 +302,7 @@ rule wb.memory_op code, n
     if code == 0x24
         assert n < wb_global_count[0], "unknown Wasm global"
         assert wb_mutable[n], "immutable Wasm global"
+        wb.supply 1
         assert w_sp[0] > .base, "missing global value"
         let .slot = wb_global_slot[n]
         if w_glob_ty[.slot] == wb_vlo
@@ -322,11 +323,13 @@ rule wb.memory_op code, n
                 if code == 0x3f
                     memory.size
                 else
+                    wb.supply 1
                     assert w_sp[0] > .base, "missing memory growth delta"
                     memory.grow
                 end
             else
                 let .op = code - 256
+                wb.supply 1 + (.op >= 0x36)
                 assert w_sp[0] >= .base + 1 + (.op >= 0x36), "missing memory operand"
                 wb.memarg .op, 0x28, 2, n, i32.load
                 wb.memarg .op, 0x29, 3, n, i64.load

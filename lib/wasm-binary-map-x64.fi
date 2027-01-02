@@ -118,7 +118,7 @@ rule wx.leaf n
 end
 
 rule wb.open kind, ty
-    if (wb_wide[0] == 0) & (kind == 3) & (ty == void) & wb_memory[0] & (wb_terminal[0] == 0)
+    if (wb_shape[w_blk_depth[0]] == 0) & (wb_wide[0] == 0) & (kind == 3) & (ty == void) & wb_memory[0] & (wb_terminal[0] == 0)
         wx.loop
         wx.pairs
         wx.counted

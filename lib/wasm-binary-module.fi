@@ -85,6 +85,7 @@ rule wb.call idx
     if (idx < wb_functions[0]) & (wb_linked[0])
         let .type = wb_types[idx]
         let .np = wb_inputs[.type]
+        wb.supply .np
         assert w_sp[0] >= w_blk_sp[w_blk_depth[0] - 1] + .np, "call arguments missing"
         let .base = w_sp[0] - .np
         wb.arguments .type, .base, 0, .np
@@ -100,7 +101,7 @@ rule wb.results sig, base, start, count, producing
         if producing
             wl.push_ty .type
         else
-            assert w_ty[base + start] == .type, "Wasm result type mismatch"
+            assert (w_ty[base + start] == .type) | (w_ty[base + start] == wb_any), "Wasm result type mismatch"
         end
     else
         if count > 1
@@ -158,7 +159,7 @@ end
 @says "Compare every argument with its declared type before lowering a call."
 rule wb.arguments sig, base, start, count
     if count == 1
-        assert w_ty[base + start] == wb_param_type[sig * 65536 + start], "Wasm argument type mismatch"
+        assert (w_ty[base + start] == wb_param_type[sig * 65536 + start]) | (w_ty[base + start] == wb_any), "Wasm argument type mismatch"
     else
         if count > 1
             let .n = count >> 1

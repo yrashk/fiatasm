@@ -2,6 +2,10 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2027-01-02. Keep the indexed signature on each Wasm control frame. Slot counts alone cannot distinguish two i64 operands from one vector or tell which types a loop back edge needs. Reuse Lira's stack moves and restore each declared type on fallthrough. Keeping an unknown value after an unreachable conditional branch accepted an invalid i32 conversion of an i64 in Core. Revisit the representation if Lira stores complete label signatures itself.
+
+- 2027-01-02. Check repeated pairs of branch depths before emitting a table. The large Core table expanded thousands of alternating edges. A bounds check and a mask suffice once every byte agrees. Keep ordinary lowering on a mismatch or a multi-byte index. Revisit the minimum of 32 entries after measuring shorter tables on each target.
+
 - 2027-01-02. Start each Wasm instance from its shared frame. Separate export images must see the same successful start or the same failure, even if the first image is unmapped. Keep the outcome beside the size cell and preserve the original export arguments while start runs. Trap on active segment bounds at instantiation. Revisit the layout when shared imported storage needs to retain earlier writes after a later segment fails.
 
 - 2027-01-02. Resolve indirect calls from the current instance in the binary Wasm rules. Selecting a static call on one assembly pass and a mutable table lookup on another broke instruction selection in eleven Core modules. Store one-based function indices in the frame so later writes are visible across exports, including after a trap. Revisit static dispatch when the reader can prove immutability before selecting any calls.
