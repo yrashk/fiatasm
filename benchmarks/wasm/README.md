@@ -6,6 +6,30 @@ frequency varied, so compare engines within each run. Each section links the
 raw samples for that experiment. The mixed baseline uses the default C99 `-O2` build.
 Wasmtime 36.0.0 uses Cranelift's speed setting.
 
+## Checked byte indexing at `5e642ba`
+
+The x64 rules use scaled addressing for checked byte indices, update a
+pinned local in place and add relative dispatch offsets directly from
+memory. For `fiat.wasm` the callable image shrank from 59,957 to 53,805
+bytes. Both the linked executable and JIT reproduced the native compiler
+byte for byte.
+
+| CPU seconds to assemble `src/fiat-x64.fi` | First run | Second run |
+| --- | ---: | ---: |
+| Rules only | 18.30 | 25.12 |
+| Mixed `792935e` | 11.45 | 12.79 |
+| Wasmtime 36 | 14.58 | 16.18 |
+
+The [samples and hashes](rules-x64-5e642ba.json) also cover all 15
+[batch workloads](../../docs/WASM.md#check-the-clang-workloads-and-scalar-functions)
+under the same protocol as the previous run below. All outputs matched.
+Wasmtime won all 15 medians. The closest was GCD at 178.63 ns per call
+for the rules and 122.07 ns for Wasmtime. The self-host runs included
+device callbacks and excluded setup, compilation and verification.
+Each rules-only invocation used a fresh process and frame on CPU 1 after
+the comparison runs. Machine load varied during the repository checks.
+Two samples per engine leave the size of the speed change uncertain.
+
 ## Rules-only binary input at `8561058`
 
 The [shared binary rules](../../docs/WASM.md#compiling-raw-bytes-in-fiat-rules)
