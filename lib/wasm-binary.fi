@@ -15,6 +15,7 @@ include "wasm-binary-module.fi"
 include "wasm-binary-state.fi"
 include "wasm-binary-data.fi"
 include "wasm-binary-imports.fi"
+include "wasm-binary-shared.fi"
 include "wasm-binary-tables.fi"
 include "wasm-tables.fi"
 include "wasm-binary-refs.fi"
@@ -55,6 +56,15 @@ rule wb.begin data, selector
     ghost wb_items[0] = 0
     ghost wb_elements[0] = 0
     ghost wb_imports[0] = 0
+    ghost wb_total_imports[0] = 0
+    ghost wb_shared_memory[0] = 0
+    ghost wb_imported_globals[0] = 0
+    ghost wb_import_slots[0] = 0
+    ghost wb_offset_from[0] = 0
+    ghost wb_memory_bound[0] = 0
+    ghost wb_describe[0] = 0
+    ghost wb_selected[0] = 0
+    ghost wb_state_results[0] = 0
     ghost w_nglobals[0] = 0
     ghost wb_memory[0] = 0
     ghost wb_has_count[0] = 0
@@ -110,6 +120,9 @@ end
 
 @says "Read each vector within its section. Code and function counts must agree."
 rule wb.field state, num
+    if (state == wb_init_global) | (state == wb_offset_global)
+        wb.init_from num, state == wb_offset_global
+    end
     if state == wb_gfunc
         assert num < wb_functions[0], "unknown Wasm function in initializer"
         ghost wb_declared[num] = 1
@@ -187,12 +200,14 @@ rule wb.field state, num
     end
     if state == wb_typeidx
         assert num < wb_ntypes[0], "unknown Wasm type"
-        ghost wb_types[wb_index[0]] = num
         if wb_expected[0] == 2
             wb.check_import wb_index[0], num
-            ghost wb_field_name[0] = 0
-            wb.advance wb_nchars, 3
+            ghost wb_types[wb_imports[0]] = num
+            ghost wb_imports[0] = wb_imports[0] + 1
+            ghost wb_functions[0] = wb_imports[0]
+            wb.next_import
         else
+            ghost wb_types[wb_index[0]] = num
             wb.advance wb_typeidx, 7
         end
     end
@@ -228,9 +243,8 @@ rule wb.field state, num
         end
         assert !known(wb_exported[wb_prefix[0]]), "duplicate Wasm export"
         ghost wb_exported[wb_prefix[0]] = num
-        if wb_match[0] & (wb_by_index[0] == 0) & (wb_export_kind[0] == 0)
-            ghost wb_found[0] = 1
-            ghost wb_target[0] = num
+        if wb_match[0] & (wb_by_index[0] == 0)
+            wb.choose_export wb_export_kind[0], num
         end
         wb.advance wb_nchars, 10
     end
@@ -289,7 +303,7 @@ rule wb.byte octet
     if (.s != wb_header) & (.s != wb_section) & (.s != wb_size) & (.s != wb_complete)
         assert .p < wb_limit[0], "Wasm section overrun"
     end
-    if ((.s >= wb_size) & (.s < wb_gvalue)) | (.s >= wb_table_min) | (.s == wb_vinit) | (.s == wb_data_memory) | (.s == wb_gfunc)
+    if ((.s >= wb_size) & (.s < wb_gvalue)) | (.s >= wb_table_min) | (.s == wb_vinit) | (.s == wb_data_memory) | (.s == wb_gfunc) | (.s == wb_init_global) | (.s == wb_offset_global)
         wb.unsigned .s, octet
     end
     if (.s == wb_offset) | (.s == wb_gvalue)
@@ -336,8 +350,7 @@ rule wb.byte octet
     if .s == wb_kind
         assert octet <= 3, "unsupported Wasm export kind"
         if wb_expected[0] == 2
-            assert octet == 0, "expected a Wasm function import"
-            ghost wb_state[0] = wb_typeidx
+            wb.import_kind octet
         else
             ghost wb_export_kind[0] = octet
             ghost wb_state[0] = wb_funcidx
@@ -389,10 +402,11 @@ rule wb.end
         if wb_memory[0] | (wb_segments[0] > 0)
             jmp wb_ready[0]
         end
-        ghost wb_frame[0] = wb_stack_words + 6 + (wb_start_id[0] > 0) + wb_globals[0] + wb_imports[0] * 2 + wb_segments[0] + wb_table_words[0] + wb_max[0] * 8192
+        let .reservation = wb_shared_memory[0] + (1 - wb_shared_memory[0]) * wb_max[0] * 8192
+        ghost wb_frame[0] = wb_stack_words + 6 + (wb_start_id[0] > 0) + wb_globals[0] + wb_imports[0] * 2 + wb_segments[0] + wb_table_words[0] + .reservation
     end
     if wb_only[0]
-        emit 8, 0, 0, wb_frame[0]
+        emit 8, 0, wb_state_results[0], wb_frame[0]
     else
         let .sig = wb_types[wb_target[0]]
         emit 8, wb_inputs[.sig], wb_outputs[.sig], wb_frame[0]
@@ -531,8 +545,7 @@ rule wb.section_count num
         ghost wb_state[0] = wb_form
     end
     if wb_expected[0] == 2
-        ghost wb_imports[0] = num
-        ghost wb_functions[0] = num
+        ghost wb_total_imports[0] = num
         ghost wb_state[0] = wb_nchars
         ghost wb_field_name[0] = 0
     end
@@ -551,12 +564,14 @@ rule wb.section_count num
         ghost wb_state[0] = wb_elem_flags
     end
     if wb_expected[0] == 5
-        assert num <= 1, "multiple Wasm memories"
-        ghost wb_memory[0] = num
+        assert wb_memory[0] + num <= 1, "multiple Wasm memories"
+        ghost wb_memory[0] = wb_memory[0] + num
         ghost wb_state[0] = wb_mem_flags
     end
     if wb_expected[0] == 6
-        ghost wb_global_count[0] = num
+        ghost wb_index[0] = wb_imported_globals[0]
+        ghost wb_global_count[0] = wb_imported_globals[0] + num
+        ghost wb_countdown[0] = wb_global_count[0]
         ghost wb_state[0] = wb_gtype
     end
     if wb_expected[0] == 11

@@ -75,6 +75,18 @@ rule wb.setup_range first, count
             if (.kind & 1) == 0
                 set r4, 40 + (wb_tbase[wb_dest[.i]] + wb_start[.i]) * 8
                 add r4, r1
+                if wb_elem_from[.i]
+                    ld r5, [r1 + 40 + (wb_elem_from[.i] - 1) * 8]
+                    ld4 r5, [r5 + 0]
+                    set r6, .count
+                    add r6, r5
+                    set r3, wb_capacity[wb_dest[.i]]
+                    jae r3, r6, .fits
+                    wb.init_failure 16
+.fits:
+                    shl r5, 3
+                    add r4, r5
+                end
                 if wb_start[.i] + .count > wb_capacity[wb_dest[.i]]
                     wb.init_failure 16
                 else

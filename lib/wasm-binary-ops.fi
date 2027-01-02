@@ -221,9 +221,9 @@ rule wb.access code, value
         if code == 0x23
             assert value < wb_global_count[0], "unknown Wasm global"
             let .slot = wb_global_slot[value]
-            global.get .slot
+            wb.get_word .slot
             if w_glob_ty[.slot] == wb_vlo
-                global.get .slot + 1
+                wb.get_word .slot + 1
             end
         else
             if code == 0xfc

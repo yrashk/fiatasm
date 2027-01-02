@@ -1,0 +1,218 @@
+; Shared state for the Core binary reader. Import declarations use binary
+; order. Function and global indices each count only their own kind.
+; A state export writes three words into the caller's frame (kind, address,
+; type). Bind before first entry while the provider frame is live. Keep
+; both frames at stable addresses and serialize calls sharing state.
+; Binding preserves r0, r1 and s0..s4. It may clobber r2..r6.
+let wb_init_global = 29
+let wb_offset_global = 30
+
+rule wb.provide_state idx, namespace, field, kind
+    assert (kind == 2) | (kind == 3), "expected memory or global import"
+    ghost wb_namespace[idx] = namespace
+    ghost wb_field[idx] = field
+    ghost wb_binding_kind[idx] = kind
+end
+
+rule wb.import_kind kind
+    let .i = wb_index[0]
+    assert known(wb_binding_kind[.i]), "missing Wasm import declaration"
+    if known(wb_binding_kind[.i])
+        assert wb_binding_kind[.i] == kind, "Wasm import kind mismatch"
+        assert wb_namespace_match[0] & wb_match[0], "Wasm import name mismatch"
+    end
+    if kind == 0
+        ghost wb_state[0] = wb_typeidx
+    end
+    if kind == 2
+        assert wb_memory[0] == 0, "multiple Wasm memories"
+        ghost wb_memory[0] = 1
+        ghost wb_shared_memory[0] = 1
+        ghost wb_state[0] = wb_mem_flags
+    end
+    if kind == 3
+        ghost wb_import_global[.i] = wb_global_count[0]
+        ghost wb_state[0] = wb_gtype
+    end
+    assert (kind == 0) | (kind == 2) | (kind == 3), "unsupported Wasm import kind"
+end
+
+rule wb.next_import
+    ghost wb_field_name[0] = 0
+    wb.advance wb_nchars, 3
+end
+
+@says "An immutable imported global may initialize a definition. Copy its value once, including both words of a vector."
+rule wb.init_from idx, offset
+    assert idx < wb_imported_globals[0], "initializer needs imported Wasm global"
+    if idx < wb_imported_globals[0]
+        let .src = wb_global_slot[idx]
+        assert wb_mutable[idx] == 0, "mutable Wasm global in initializer"
+        assert w_glob_ty[.src] == wb_constant[0], "Wasm initializer type mismatch"
+        if offset
+            ghost wb_offset_from[0] = .src + 1
+            ghost wb_bits[0] = 0
+            ghost wb_state[0] = wb_offset_end
+        else
+            let .dest = wb_global_slot[wb_index[0]]
+            ghost wb_copy_from[.dest] = .src + 1
+            if wb_constant[0] == wb_vlo
+                ghost wb_copy_from[.dest + 1] = .src + 2
+            end
+            ghost wb_state[0] = wb_gend
+        end
+    end
+end
+
+@says "The imported prefix of the global slots holds pointers into provider frames. Definitions hold their own values."
+rule wb.get_word slot
+    if slot < wb_import_slots[0]
+        ld r1, [s2 + slot * 8]
+        ld r0, [r1 + 0]
+        st [s0 + 0], r0
+        add s0, 8
+        wl.push_ty w_glob_ty[slot]
+    else
+        global.get slot
+    end
+end
+
+rule wb.set_word slot
+    if slot < wb_import_slots[0]
+        wl.pop_ty w_glob_ty[slot]
+        ld r1, [s2 + slot * 8]
+        ld r0, [s0 + -8]
+        sub s0, 8
+        st [r1 + 0], r0
+    else
+        global.set slot
+    end
+end
+
+@says "A global selector normally returns its value. An explicit state export returns a binding descriptor instead."
+rule wb.export_state data, selector
+    wb.begin data, selector
+    ghost wb_describe[0] = 1
+    wb.scan len(wb_data[0])
+    wb.end
+end
+
+rule wb.choose_export kind, idx
+    if (kind == 0) & (wb_describe[0] == 0)
+        ghost wb_found[0] = 1
+        ghost wb_target[0] = idx
+    end
+    if (kind == 3) | ((kind == 2) & wb_describe[0])
+        ghost wb_found[0] = 1
+        ghost wb_target[0] = idx
+        ghost wb_selected[0] = kind
+        ghost wb_only[0] = 1
+        if wb_describe[0]
+            ghost wb_state_results[0] = 3
+        else
+            ghost wb_state_results[0] = 1 + (w_glob_ty[wb_global_slot[idx]] == wb_vlo)
+        end
+    end
+end
+
+@says "Return the original cell when re-exporting a global. Memory descriptors point at the live context with the current size pointer and maximum."
+rule wb.state_result idx
+    ghost w_arity[0] = wb_state_results[0]
+    if wb_describe[0]
+        if wb_selected[0] == 3
+            let .slot = wb_global_slot[idx]
+            if .slot < wb_import_slots[0]
+                ld r1, [s2 + .slot * 8]
+            else
+                mov r1, s2
+                add r1, .slot * 8
+            end
+            set r2, w_glob_ty[.slot] + 256 * wb_mutable[idx]
+        else
+            mov r1, s2
+            sub r1, 40
+            if wb_shared_memory[0]
+                set r2, wb_private[0]
+                add r2, s2
+                ld r2, [r2 + 8]
+            else
+                set r2, wb_memory_bound[0]
+            end
+        end
+        set r0, wb_selected[0]
+        st [s0 + 0], r0
+        st [s0 + 8], r1
+        st [s0 + 16], r2
+        add s0, 24
+    else
+        let .slot = wb_global_slot[idx]
+        wb.get_word .slot
+        if wb_state_results[0] == 2
+            wb.get_word .slot + 1
+        end
+    end
+end
+
+@says "Bind a trusted descriptor in r1 into the fresh consumer frame in r0. Reject incompatible kind, value type or mutability by leaving a null binding. Repeated calls cannot replace live state."
+rule wb.bind_state idx
+    assert (idx >= 0) & (idx < wb_total_imports[0]), "unknown Wasm state import"
+    let .kind = wb_binding_kind[idx]
+    assert (.kind == 2) | (.kind == 3), "expected Wasm state import"
+    set r2, wb_stack_words * 8
+    add r2, r0
+    ld r3, [r2 + 8]
+    jne r3, 0, .done
+    ld r3, [r1 + 0]
+    ld r4, [r1 + 8]
+    ld r5, [r1 + 16]
+    if .kind == 3
+        let .n = wb_import_global[idx]
+        let .slot = wb_global_slot[.n]
+        jne r3, 3, .bad
+        jne r5, w_glob_ty[.slot] + 256 * wb_mutable[.n], .bad
+        st [r2 + 40 + .slot * 8], r4
+        if w_glob_ty[.slot] == wb_vlo
+            add r4, 8
+            st [r2 + 48 + .slot * 8], r4
+        end
+        jmp .done
+.bad:
+        set r4, 0
+        st [r2 + 40 + .slot * 8], r4
+    else
+        set r6, 40 + wb_private[0]
+        add r2, r6
+        jeq r3, 2, .store
+        set r4, 0
+.store:
+        st [r2 + 0], r4
+        st [r2 + 8], r5
+    end
+.done:
+end
+
+@says "Use the provider's live size, including growth since its own instantiation. The declared maximum, when required, is an upper bound on the provider's maximum."
+rule wb.attach_memory
+    ld r3, [r2 + 0]
+    jeq r3, 0, .bad
+    ld r4, [r3 + 8]
+    jeq r4, 0, .bad
+    ld r5, [r4 + 0]
+    set r6, wb_min[0] * 65536
+    jb r5, r6, .bad
+    ld r5, [r3 + 16]
+    if wb_memory_bound[0]
+        ld r6, [r2 + 8]
+        jeq r6, 0, .bad
+        set r6, wb_max[0] * 65536
+        jb r6, r5, .bad
+    end
+    st [r1 + 8], r4
+    st [r1 + 16], r5
+    ld r2, [r3 + 0]
+    st [r1 + 0], r2
+    jmp .done
+.bad:
+    wb.init_failure 21
+.done:
+end

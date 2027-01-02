@@ -26,7 +26,12 @@ let wb_offset_end = 38
 rule wb.limits max_pages
     assert (max_pages >= wb_min[0]) & (max_pages <= 65536), "invalid Wasm memory limits"
     ghost wb_max[0] = max_pages
-    wb.next 7
+    ghost wb_memory_bound[0] = wb_bounded[0]
+    if wb_expected[0] == 2
+        wb.next_import
+    else
+        wb.next 7
+    end
 end
 
 @says "Sign-extend constant initializers at the last payload bit. The tenth byte has only one significant bit."
@@ -86,9 +91,16 @@ rule wb.state_byte state, b
         assert ((b >= wb_vlo) & (b <= i32)) | (b == funcref) | (b == externref), "unsupported Wasm global type"
         ghost wb_constant[0] = b
         let .slot = wb_globals[0]
-        ghost wb_global_slot[wb_index[0]] = .slot
+        if wb_expected[0] == 2
+            assert b != funcref, "imported function references need a provider identity"
+            ghost wb_global_slot[wb_global_count[0]] = .slot
+        else
+            ghost wb_global_slot[wb_index[0]] = .slot
+        end
+        ghost wb_copy_from[.slot] = 0
         wl.global .slot, b
         if b == wb_vlo
+            ghost wb_copy_from[.slot + 1] = 0
             wl.global .slot + 1, wb_vhi
         end
         ghost wb_globals[0] = .slot + 1 + (b == wb_vlo)
@@ -96,15 +108,26 @@ rule wb.state_byte state, b
     end
     if state == wb_mut
         assert b <= 1, "invalid Wasm mutability"
-        ghost wb_mutable[wb_index[0]] = b
-        ghost wb_state[0] = wb_init_op
+        if wb_expected[0] == 2
+            ghost wb_mutable[wb_global_count[0]] = b
+            ghost wb_global_count[0] = wb_global_count[0] + 1
+            ghost wb_imported_globals[0] = wb_global_count[0]
+            ghost wb_import_slots[0] = wb_globals[0]
+            wb.next_import
+        else
+            ghost wb_mutable[wb_index[0]] = b
+            ghost wb_state[0] = wb_init_op
+        end
     end
     if state == wb_gnull
         assert b == wb_constant[0], "wrong Wasm null initializer type"
         ghost wb_initial[wb_global_slot[wb_index[0]]] = 0
         ghost wb_state[0] = wb_gend
     end
-    if state == wb_init_op
+    if (state == wb_init_op) & (b == 0x23)
+        ghost wb_state[0] = wb_init_global
+    end
+    if (state == wb_init_op) & (b != 0x23)
         if (wb_constant[0] == funcref) | (wb_constant[0] == externref)
             assert (b == 0xd0) | ((b == 0xd2) & (wb_constant[0] == funcref)), "expected reference initializer"
             ghost wb_state[0] = wb_gnull
@@ -120,9 +143,14 @@ rule wb.state_byte state, b
         wb.advance wb_gtype, 7
     end
     if state == wb_offset_op
-        assert b == 0x41, "expected i32 data offset"
+        assert (b == 0x41) | (b == 0x23), "expected i32 segment offset"
         ghost wb_constant[0] = i32
-        ghost wb_state[0] = wb_offset
+        ghost wb_offset_from[0] = 0
+        if b == 0x23
+            ghost wb_state[0] = wb_offset_global
+        else
+            ghost wb_state[0] = wb_offset
+        end
     end
     if state == wb_offset_end
         assert b == 11, "unterminated data offset"
@@ -137,8 +165,20 @@ end
 @says "Initialize persistent globals in declaration order. The call stack cannot grow into these slots."
 rule wb.init_globals start, count
     if count == 1
-        set r3, wb_initial[start]
-        st [r1 + 40 + start * 8], r3
+        if start < wb_import_slots[0]
+            ld r3, [r1 + 40 + start * 8]
+            jne r3, 0, .bound
+            wb.init_failure 21
+.bound:
+        else
+            if wb_copy_from[start]
+                ld r3, [r1 + 40 + (wb_copy_from[start] - 1) * 8]
+                ld r3, [r3 + 0]
+            else
+                set r3, wb_initial[start]
+            end
+            st [r1 + 40 + start * 8], r3
+        end
     else
         if count > 1
             let .half = count >> 1
@@ -165,15 +205,20 @@ rule wb.instance
     ld r2, [r1 + 8]
     jne r2, 0, .ready
     mov r2, r1
-    set r3, 40 + (wb_start_id[0] > 0) * 8 + wb_globals[0] * 8 + wb_imports[0] * 16 + (wb_segments[0] + wb_table_words[0]) * 8
+    ghost wb_private[0] = (wb_start_id[0] > 0) * 8 + wb_globals[0] * 8 + wb_imports[0] * 16 + (wb_segments[0] + wb_table_words[0]) * 8
+    set r3, 40 + wb_private[0]
     add r2, r3
-    st [r1 + 8], r2
-    set r3, wb_min[0] * 65536
-    st [r2 + 0], r3
-    add r2, 8
-    st [r1 + 0], r2
-    set r3, wb_max[0] * 65536
-    st [r1 + 16], r3
+    if wb_shared_memory[0]
+        wb.attach_memory
+    else
+        st [r1 + 8], r2
+        set r3, wb_min[0] * 65536
+        st [r2 + 0], r3
+        add r2, 8
+        st [r1 + 0], r2
+        set r3, wb_max[0] * 65536
+        st [r1 + 16], r3
+    end
     st [r1 + 24], r1
     wb.init_globals 0, wb_globals[0]
     if wb_table_words[0] > 0
@@ -252,13 +297,32 @@ rule wb.active size
     let .start = wb_pos[0]
     let .offset = wb_bits[0]
     assert .start + size <= wb_limit[0], "truncated Wasm data"
-    if .offset + size > wb_min[0] * 65536
+    let .dynamic = wb_shared_memory[0] | (wb_offset_from[0] != 0)
+    if .dynamic
+        if wb_offset_from[0]
+            ld r5, [r1 + 40 + (wb_offset_from[0] - 1) * 8]
+            ld4 r5, [r5 + 0]
+        else
+            set r5, .offset
+        end
+        set r4, size
+        add r4, r5
+        ld r6, [r1 + 8]
+        ld r6, [r6 + 0]
+        jae r6, r4, .fits
         wb.init_failure 14
+.fits:
+    else
+        if .offset + size > wb_min[0] * 65536
+            wb.init_failure 14
+        end
     end
-    if (.offset + size <= wb_min[0] * 65536) & (size > 0) & (.start + size <= wb_limit[0]) & (wb_limit[0] <= len(wb_data[0]))
+    if (.dynamic | (.offset + size <= wb_min[0] * 65536)) & (size > 0) & (.start + size <= wb_limit[0]) & (wb_limit[0] <= len(wb_data[0]))
         lea r3, .bytes
         mov r4, r2
-        set r5, .offset
+        if .dynamic == 0
+            set r5, .offset
+        end
         add r4, r5
         set r5, size
 .copy:
@@ -307,9 +371,9 @@ rule wb.memory_op code, n
         let .slot = wb_global_slot[n]
         if w_glob_ty[.slot] == wb_vlo
             wb.check_vector w_sp[0]
-            global.set .slot + 1
+            wb.set_word .slot + 1
         end
-        global.set .slot
+        wb.set_word .slot
     else
         assert wb_memory[0], "no Wasm memory"
         if code < 0x3f

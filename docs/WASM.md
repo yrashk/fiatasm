@@ -70,6 +70,24 @@ passive segments. Each instance tracks which segments it has dropped.
 `memory.init` reads bytes from the calling image so another export can
 reuse the frame without keeping the first image mapped.
 
+Selecting a global with `wb.compile` reads its value. To share the cell
+or a memory, use `wb.export_state data, selector` on the provider.
+The result occupies three slots holding the kind, address and type or
+memory limit flag. Copy these slots before reusing the provider frame.
+Keep the provider and any intermediate frames alive at stable addresses.
+Serialize calls across instances sharing state.
+
+Declare `wb.provide_state ordinal, namespace, field, kind` before compiling
+the consumer. Kind 2 means memory and 3 means global. Declarations use
+import order across all kinds. Function callbacks still use function
+indices in `wb.bind`. After compiling, emit `wb.bind_state ordinal` with
+the fresh consumer frame in r0 and a trusted descriptor address in r1.
+Run this binding before entering the consumer. An absent or incompatible
+binding returns status 21 on entry. A memory import uses the provider's
+live size and maximum. Start status stays private to each instance.
+The [growth test](../tests/wasm-rules/growth-link.fi) links the three
+modules from the end of the Core memory growth script on all three targets.
+
 The [table rules](../lib/wasm-binary-refs.fi) support multiple private
 `funcref` and `externref` tables, including growth, copy, fill and
 initialization from passive element segments. An indirect call reads
@@ -112,13 +130,15 @@ The 33-entry [fixture](../tests/wasm-rules/typed.fi) produced a
 1,044-byte x86-64 image, down from 1,283 bytes with the ordinary table
 rule. A difference in one repeated pair kept the ordinary image intact.
 
-Use trusted fixtures while validation is incomplete. Non-function
-imports and some combinations of unreachable code with vector and
+Use trusted fixtures while validation is incomplete. Imported tables,
+imported funcref globals and some combinations of unreachable code with vector and
 reference operations still need work.
 
-The rules-only path passed 47,926 of 48,142 pinned return and trap
-checks. The other 216 cover globals (58), imports (34), linking (83),
-exports (9), elements (26) and imported memory and table growth (6).
+The rules-only path passed 47,996 of 48,142 pinned return and trap
+checks. The other 146 cover imports (34), linking (83), elements (26)
+and imported table growth (3). The new checks include 58 in
+[`global`](../tests/wasm-rules/globals-x64.fi), nine in `exports`
+and three in the linked memory growth test.
 All 15 stack exhaustion checks returned status 15. Separately, 19 of 34
 instantiation traps passed. These counts include x86-64 JIT calls and
 the linked start tests. They do not imply full linked AOT coverage.

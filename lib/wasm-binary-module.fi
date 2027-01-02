@@ -68,6 +68,10 @@ rule wb.wrapper idx
     if wb_start_id[0]
         wb.run_start
     end
+    if wb_selected[0]
+        ghost w_sp[0] = 0
+        wb.state_result idx
+    end
     if wb_only[0] == 0
         let .type = wb_types[idx]
         let .np = wb_inputs[.type]
@@ -178,14 +182,14 @@ rule wb.run_start
     set r2, wb_stack_words * 8 + 40
     sub s0, r2
 .check:
-    ld r2, [s2 + -32]
+    wb.start_cell
     ld r6, [r2 + -8]
     set r3, 0x100000000
     jeq r6, r3, .started
     jne r6, 0, wasm.propagate
     ghost w_sp[0] = 0
     wb.invoke wb_start_id[0] - 1, 0, 0
-    ld r2, [s2 + -32]
+    wb.start_cell
     set r6, 0x100000000
     st [r2 + -8], r6
 .started:
@@ -193,9 +197,21 @@ rule wb.run_start
     jeq s1, 0, wasm.propagate
 end
 
+rule wb.start_cell
+    if wb_shared_memory[0]
+        set r2, wb_private[0]
+        add r2, s2
+    else
+        ld r2, [s2 + -32]
+    end
+end
+
 @says "Remember a failed start at the outer exit. Later export traps leave successful initialization intact."
 rule wl.finish_instance
     if wb_start_id[0]
+        if wb_shared_memory[0]
+            wb.start_cell
+        end
         ld r3, [r2 + -8]
         jne r3, 0, .done
         st [r2 + -8], r6
