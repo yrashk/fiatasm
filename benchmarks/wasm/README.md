@@ -3,8 +3,51 @@
 These are exploratory results from a shared Intel Xeon Platinum 8573C
 running Linux. Some earlier runs overlapped other repository checks. Scheduling and CPU
 frequency varied, so compare engines within each run. Each section links the
-raw samples for that experiment. Fiat uses the default C99 `-O2` build.
+raw samples for that experiment. The mixed baseline uses the default C99 `-O2` build.
 Wasmtime 36.0.0 uses Cranelift's speed setting.
+
+## Rules-only binary input at `8561058`
+
+The [shared binary rules](../../docs/WASM.md#compiling-raw-bytes-in-fiat-rules)
+ran all 15 batch exports. The [raw thread CPU samples](rules-x64-8561058.json)
+include the input and output hashes. Every batch matched the Node oracle.
+The table shows median nanoseconds per guest call. Lower is faster.
+
+| Export | Rules only | Mixed `792935e` | Wasmtime 36 |
+| --- | ---: | ---: | ---: |
+| jsmn | 951.58 | 290.09 | 306.35 |
+| lz4 | 144.47 | 59.18 | 65.36 |
+| qoi | 1394.9 | 606.94 | 736.17 |
+| heatshrink | 10199.98 | 2082.08 | 2412.26 |
+| string_search | 462.83 | 88.42 | 149.86 |
+| sort | 783.22 | 137.37 | 305.5 |
+| djb2 | 616.59 | 131.61 | 208.25 |
+| adler32 | 797.08 | 179.88 | 264.01 |
+| interpreter | 1615.86 | 777.31 | 920.08 |
+| mul_add64 | 7.28 | 0.69 | 1.95 |
+| gcd | 167.96 | 67.84 | 112.09 |
+| sum | 9.82 | 0.47 | 2.29 |
+| popcnt | 7.85 | 0.47 | 1.47 |
+| quotient | 12.73 | 0.68 | 2.2 |
+| minimum64 | 13.37 | 0.56 | 1.71 |
+
+Each standalone executable ran three warmups and 31 checked samples on
+CPU 1. The existing project and Clang runners measured the mixed baseline
+and Wasmtime separately on that CPU. The runs used identical modules,
+inputs and expected outputs. The ELF calls its entry directly. The other
+runners include one host API call per batch. The repository gate was
+running during measurement, so these are exploratory comparisons.
+
+On `fiat.wasm`, two fresh instances of the rules-only x64 JIT assembled
+`src/fiat-x64.fi` in 31.73 and 27.29 CPU seconds. The mixed baseline took
+11.39 and 11.87 seconds, and Wasmtime took 13.60 and 15.10. All outputs
+matched the 32,628-byte native compiler. Timing includes device callbacks
+and excludes compilation, setup and checking. The rules-only image was
+mapped once for both calls. The linked ELF also produced the same bytes.
+
+## Earlier mixed C and Fiat measurements
+
+The sections below cover the compiler with a C reader and validator.
 
 ## Scalar maps and full inputs
 
