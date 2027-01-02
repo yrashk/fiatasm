@@ -14,7 +14,6 @@ rule wb.input idx, n, ty => ghost wb_in[idx * 65536 + n] = ty
 rule wb.output idx, n, ty => ghost wb_out[idx * 65536 + n] = ty
 
 rule wb.import_name idx, size
-    assert known(wb_namespace[idx]), "missing Wasm import declaration"
     ghost wb_match[0] = 0
     if known(wb_namespace[idx])
         if wb_field_name[0]
@@ -26,8 +25,11 @@ rule wb.import_name idx, size
     end
 end
 
+@says "Validate both UTF-8 names and the type index before looking for a matching binding."
 rule wb.check_import idx, sig
+    assert known(wb_namespace[idx]), "missing Wasm import declaration"
     if known(wb_namespace[idx])
+        assert wb_namespace_match[0] & wb_match[0], "Wasm import name mismatch"
         assert wb_inputs[sig] == wb_nin[idx], "Wasm import parameter count mismatch"
         assert wb_outputs[sig] == wb_nout[idx], "Wasm import result count mismatch"
         wb.check_types idx, sig, 0, wb_nin[idx], 0

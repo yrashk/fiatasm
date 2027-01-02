@@ -75,9 +75,15 @@ rule wb.setup_range first, count
             if (.kind & 1) == 0
                 set r4, 40 + (wb_tbase[wb_dest[.i]] + wb_start[.i]) * 8
                 add r4, r1
-            end
-            if .kind != 3
-                wb.write_items wb_first[.i], .count
+                if wb_start[.i] + .count > wb_capacity[wb_dest[.i]]
+                    wb.init_failure 16
+                else
+                    wb.write_items wb_first[.i], .count
+                end
+            else
+                if .kind == 1
+                    wb.write_items wb_first[.i], .count
+                end
             end
         end
     else

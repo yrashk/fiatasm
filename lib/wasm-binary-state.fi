@@ -1,5 +1,6 @@
 ; Stateful numeric modules for wasm-binary.fi. A zeroed caller allocation
-; contains guest slots, five context words, globals, size and reserved memory.
+; contains guest slots, five context words, globals, imports, segment and
+; table storage, an optional start status word, size and reserved memory.
 ; Its address must remain stable across calls. r0 points to the frame, r1
 ; to the context. Initialization uses r2..r6 and preserves s0..s4.
 ; Standard section sizes and all data offsets count bytes, never words.
@@ -164,7 +165,7 @@ rule wb.instance
     ld r2, [r1 + 8]
     jne r2, 0, .ready
     mov r2, r1
-    set r3, 40 + wb_globals[0] * 8 + wb_imports[0] * 16 + (wb_segments[0] + wb_table_words[0]) * 8
+    set r3, 40 + (wb_start_id[0] > 0) * 8 + wb_globals[0] * 8 + wb_imports[0] * 16 + (wb_segments[0] + wb_table_words[0]) * 8
     add r2, r3
     st [r1 + 8], r2
     set r3, wb_min[0] * 65536
@@ -184,12 +185,21 @@ rule wb.instance
 .ready:
     ghost wb_ready[0] = .ready
     jne r0, 0, .invoke
+    if wb_start_id[0]
+        push r1
+        call .invoke
+        pop r1
+        jeq r0, 0, .prepared
+        set r0, 0
+        return
+.prepared:
+    end
     mov r0, r1
     return
 .invoke:
 end
 
-@says "Initialize without invoking the export. Given a non-null frame in r0, return the private context in r0. The caller may then supply memory inputs."
+@says "Initialize without invoking the export. Given a non-null frame in r0, return the private context in r0 or zero on failure."
 rule wb.prepare
     assert last(wb_memory[0]), "expected a module with memory"
     call last(wb_prepare[0])
@@ -242,8 +252,10 @@ rule wb.active size
     let .start = wb_pos[0]
     let .offset = wb_bits[0]
     assert .start + size <= wb_limit[0], "truncated Wasm data"
-    assert .offset + size <= wb_min[0] * 65536, "active data outside initial memory"
-    if (size > 0) & (.start + size <= wb_limit[0]) & (wb_limit[0] <= len(wb_data[0]))
+    if .offset + size > wb_min[0] * 65536
+        wb.init_failure 14
+    end
+    if (.offset + size <= wb_min[0] * 65536) & (size > 0) & (.start + size <= wb_limit[0]) & (wb_limit[0] <= len(wb_data[0]))
         lea r3, .bytes
         mov r4, r2
         set r5, .offset
@@ -400,4 +412,17 @@ rule wb.numeric_initializer b
             wb.raw_global 4 + 4 * (wb_constant[0] == f64)
         end
     end
+end
+
+@says "A segment that cannot fit fails at instantiation. Leave the private frame unprepared so a retry cannot enter the guest. The prepare path has already saved its return address."
+rule wb.init_failure status
+    set r2, 0
+    st [r1 + 8], r2
+    jeq r0, 0, .prepare_failed
+    begin
+    set r0, status
+    mov r6, r0
+    return
+.prepare_failed:
+    return
 end

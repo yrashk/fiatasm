@@ -41,6 +41,11 @@ let wb_groups = 18
 let wb_run = 19
 
 rule wb.begin data, selector
+    ghost wb_start_id[0] = 0
+    ghost wb_rank[0] = 0
+    ghost wb_ntypes[0] = 0
+    ghost wb_only[0] = 0
+    ghost wb_functions[0] = 0
     ghost wb_wide[0] = 0
     ghost wb_table[0] = 0
     ghost wb_table_words[0] = 0
@@ -127,7 +132,11 @@ rule wb.field state, num
             ghost wb_has_count[0] = 1
             wb.next 10
         else
-            wb.section_count num
+            if wb_expected[0] == 8
+                wb.start_section num
+            else
+                wb.section_count num
+            end
         end
     end
     if state == wb_data_memory
@@ -289,6 +298,7 @@ rule wb.byte octet
     if .s == wb_header
         assert octet == ((0x16d736100 >> (.p * 8)) & 255), "bad Wasm magic or version"
         if .p == 7
+            ghost wb_limit[0] = 8
             ghost wb_state[0] = wb_section
         end
     end
@@ -297,35 +307,16 @@ rule wb.byte octet
         ghost wb_resume[0] = .s
         if .s == wb_complete
             assert .p == wb_limit[0], "Wasm code section size mismatch"
-            if octet != 0
-                assert (octet == 11) & (wb_expected[0] == 10), "unsupported section after Wasm code"
-                ghost wb_expected[0] = 11
+        end
+        if octet != 0
+            ; Data count (12) precedes code (10) and data (11).
+            let .rank = octet + (octet == 10) + (octet == 11) - 2 * (octet == 12)
+            assert (octet <= 12) & (.rank > wb_rank[0]), "unsupported or out-of-order Wasm section"
+            ghost wb_rank[0] = .rank
+            if (octet == 11) & (.s == wb_section)
+                wb.code_count 0
             end
-        else
-            if (octet == 2) & (wb_expected[0] == 3) & (wb_imports[0] == 0)
-                ghost wb_expected[0] = 2
-            end
-            if (octet == 9) & ((wb_expected[0] == 7) | (wb_expected[0] == 10)) & (wb_elements[0] == 0) & (wb_has_count[0] == 0)
-                ghost wb_expected[0] = 9
-            end
-            if wb_expected[0] == 7
-                if (octet == 4) & (wb_table[0] == 0) & (wb_memory[0] == 0) & (wb_globals[0] == 0)
-                    ghost wb_expected[0] = 4
-                end
-                if (octet == 5) & (wb_memory[0] == 0) & (wb_globals[0] == 0)
-                    ghost wb_expected[0] = 5
-                end
-                if (octet == 6) & (wb_globals[0] == 0)
-                    ghost wb_expected[0] = 6
-                end
-                if octet == 10
-                    ghost wb_expected[0] = 10
-                end
-            end
-            if (octet == 12) & ((wb_expected[0] == 7) | (wb_expected[0] == 10)) & (wb_has_count[0] == 0)
-                ghost wb_expected[0] = 12
-            end
-            assert (octet == wb_expected[0]) | (octet == 0), "unsupported or out-of-order Wasm section"
+            ghost wb_expected[0] = octet
         end
         ghost wb_state[0] = wb_size
     end
@@ -383,6 +374,9 @@ rule wb.byte octet
 end
 
 rule wb.end
+    if wb_state[0] == wb_section
+        wb.code_count 0
+    end
     assert wb_state[0] == wb_complete, "truncated Wasm module"
     assert (wb_segments[0] == 0) | wb_data_seen[0], "missing Wasm data section"
     assert wb_pos[0] == wb_limit[0], "truncated Wasm code section"
@@ -392,10 +386,14 @@ rule wb.end
         if wb_memory[0] | (wb_segments[0] > 0)
             jmp wb_ready[0]
         end
-        ghost wb_frame[0] = wb_stack_words + 6 + wb_globals[0] + wb_imports[0] * 2 + wb_segments[0] + wb_table_words[0] + wb_max[0] * 8192
+        ghost wb_frame[0] = wb_stack_words + 6 + (wb_start_id[0] > 0) + wb_globals[0] + wb_imports[0] * 2 + wb_segments[0] + wb_table_words[0] + wb_max[0] * 8192
     end
-    let .sig = wb_types[wb_target[0]]
-    emit 8, wb_inputs[.sig], wb_outputs[.sig], wb_frame[0]
+    if wb_only[0]
+        emit 8, 0, 0, wb_frame[0]
+    else
+        let .sig = wb_types[wb_target[0]]
+        emit 8, wb_inputs[.sig], wb_outputs[.sig], wb_frame[0]
+    end
 end
 
 @says "Keep a wrapping i32 operation in r0 until its consumer. The second operand is a local or a one-byte signed constant."
@@ -523,7 +521,6 @@ rule wb.compile_index data, idx
 end
 
 rule wb.section_count num
-    assert (num > 0) | (wb_expected[0] == 11), "missing Wasm section entry"
     ghost wb_index[0] = 0
     ghost wb_countdown[0] = num
     if wb_expected[0] == 1
@@ -532,6 +529,7 @@ rule wb.section_count num
     end
     if wb_expected[0] == 2
         ghost wb_imports[0] = num
+        ghost wb_functions[0] = num
         ghost wb_state[0] = wb_nchars
         ghost wb_field_name[0] = 0
     end
@@ -550,8 +548,8 @@ rule wb.section_count num
         ghost wb_state[0] = wb_elem_flags
     end
     if wb_expected[0] == 5
-        assert num == 1, "multiple Wasm memories"
-        ghost wb_memory[0] = 1
+        assert num <= 1, "multiple Wasm memories"
+        ghost wb_memory[0] = num
         ghost wb_state[0] = wb_mem_flags
     end
     if wb_expected[0] == 6
@@ -565,21 +563,56 @@ rule wb.section_count num
         ghost wb_state[0] = wb_nchars
     end
     if wb_expected[0] == 10
-        if wb_by_index[0]
-            assert (wb_target[0] >= 0) & (wb_target[0] < wb_functions[0]), "unknown Wasm function index"
-        end
-        assert wb_found[0], "unknown Wasm export"
-        assert num + wb_imports[0] == wb_functions[0], "Wasm code count mismatch"
-        ghost wb_index[0] = wb_imports[0]
-        ghost wb_linked[0] = (wb_functions[0] > 1) | (wb_globals[0] > 0) | wb_memory[0] | (wb_table[0] > 0) | (wb_elements[0] > 0) | (wb_segments[0] > 0)
-        wb.layout_tables
-        ghost wb_calls[0] = 0
-        if last(wb_calls[0])
-            ghost wb_linked[0] = 1
-        end
-        if wb_found[0] & wb_linked[0]
-            wb.wrapper wb_target[0]
-        end
-        ghost wb_state[0] = wb_body
+        wb.code_count num
+    end
+    if (num == 0) & (wb_expected[0] < 10)
+        wb.next wb_expected[0] + 1
+    end
+end
+
+@from "WebAssembly Core 2.0 §5.5.11 Start section"
+rule wb.start_section idx
+    assert idx < wb_functions[0], "unknown Wasm start function"
+    if idx < wb_functions[0]
+        let .sig = wb_types[idx]
+        assert (wb_inputs[.sig] == 0) & (wb_outputs[.sig] == 0), "Wasm start function must have no parameters or results"
+        ghost wb_start_id[0] = idx + 1
+    end
+    wb.next 10
+end
+
+@says "Build an entry with no arguments or results for modules without a callable export. Use the same instance layout as a selected export."
+rule wb.instantiate data
+    wb.begin data, ""
+    ghost wb_only[0] = 1
+    ghost wb_by_index[0] = 1
+    ghost wb_found[0] = 1
+    ghost wb_target[0] = 0
+    wb.scan len(wb_data[0])
+    wb.end
+end
+
+@says "An omitted code section is an empty vector. Emit the instance entry before any active data, even when the module defines no functions."
+rule wb.code_count num
+    if wb_by_index[0] & (wb_only[0] == 0)
+        assert (wb_target[0] >= 0) & (wb_target[0] < wb_functions[0]), "unknown Wasm function index"
+    end
+    assert wb_found[0], "unknown Wasm export"
+    assert num + wb_imports[0] == wb_functions[0], "Wasm code count mismatch"
+    ghost wb_index[0] = wb_imports[0]
+    ghost wb_linked[0] = wb_only[0] | (wb_start_id[0] > 0) | (wb_functions[0] > 1) | (wb_imports[0] > 0) | (wb_globals[0] > 0) | wb_memory[0] | (wb_table[0] > 0) | (wb_elements[0] > 0) | (wb_segments[0] > 0)
+    wb.layout_tables
+    ghost wb_calls[0] = 0
+    if last(wb_calls[0])
+        ghost wb_linked[0] = 1
+    end
+    if wb_found[0] & wb_linked[0]
+        wb.wrapper wb_target[0]
+    end
+    ghost wb_state[0] = wb_body
+    if num == 0
+        ghost wb_state[0] = wb_complete
+.empty_data:
+        ghost wb_data_start[0] = .empty_data
     end
 end

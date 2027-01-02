@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2027-01-02. Start each Wasm instance from its shared frame. Separate export images must see the same successful start or the same failure, even if the first image is unmapped. Keep the outcome beside the size cell and preserve the original export arguments while start runs. Trap on active segment bounds at instantiation. Revisit the layout when shared imported storage needs to retain earlier writes after a later segment fails.
+
 - 2027-01-02. Resolve indirect calls from the current instance in the binary Wasm rules. Selecting a static call on one assembly pass and a mutable table lookup on another broke instruction selection in eleven Core modules. Store one-based function indices in the frame so later writes are visible across exports, including after a trap. Revisit static dispatch when the reader can prove immutability before selecting any calls.
 
 - 2027-01-02. Keep Wasm indices separate from slot offsets in the binary rules. A vector takes two words in the Lira frame. Treating those words as ordinary i64s during validation would let a scalar pair satisfy a vector parameter. Tag each half until the selected SIMD instruction consumes it. Skip scalar local lookahead in functions with vector locals until it can translate every index through the slot map.

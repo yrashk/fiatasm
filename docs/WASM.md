@@ -79,17 +79,31 @@ function reference is its module index plus one. A table targeted by
 address space for an unbounded table. Other tables reserve their initial
 size.
 
+`wb.instantiate file(arg(0))` emits a callable with no arguments or
+results. It accepts modules with no exports or functions. Bind function
+imports before the first call. Active segments initialize first. A segment
+outside the initial memory or table traps at instantiation with status 14
+or 16. A start function must take and return no values. Its first call
+runs after the active segments, with the export arguments below its stack.
+If start traps, the frame remembers that status. A retry returns it
+without repeating any callbacks.
+
+For modules with a start function, calling an export directly or using
+`wb.prepare` also runs start once. The latter returns a context pointer
+on success and zero on failure. Use one stable frame for the instance,
+sized for the largest of its callable images. Use a fresh zeroed frame
+to instantiate the module again.
+
 Use trusted fixtures while validation is incomplete. Non-function
-imports, start functions, typed block signatures and general unreachable
-code still need work. An active data segment outside initial memory
-currently fails assembly.
+imports, typed block signatures and general unreachable code still
+need work.
 
 On x86-64, 7,769 return and trap checks passed across 21 Core scripts
 covering memory, tables, references, bulk operations and select. This
 excludes the imported instances after registration in `memory_grow` and
 `table_grow`. The rules also rejected 334 invalid binaries in this set.
-This is a rejection count only. For example, two `ref_func` cases hit a
-missing import declaration or unsupported start section first.
+This is a rejection count only. For example, `ref_func.2` hit a
+missing import declaration first.
 
 The [SIMD decoder](../lib/wasm-binary-simd.fi) checks the subopcode,
 lane numbers and memory alignment. Each vector has one Wasm index.
@@ -165,6 +179,61 @@ do
 done
 build/fiat-x64 "$t/table-link-x64.fi" build/check_t0 "$root/table_copy.1.wasm" check_t0 \
     build/ef0 build/ef1 build/ef2 build/ef3 build/ef4
+```
+
+The [start test](../tests/wasm-rules/start.fi) calls separate images of
+`get` and `inc` on one frame. The two modules each return 68, 69 and 70.
+The other cases check imported starts, a trap, and a callback that fails
+once even when the caller retries. With `root` set as above, run the
+following on x86-64. Substitute `a64` or `rv64` and run the resulting
+executables under QEMU for the other targets.
+
+```sh
+set -e
+t=tests/wasm-rules
+for i in 3 4 5 6 7 8
+do
+    if [ "$i" -le 4 ]; then
+        for name in get inc
+        do
+            build/fiat-x64 "$t/image-x64.fi" "build/$name" "$root/start.$i.wasm" "$name"
+        done
+    fi
+    build/fiat-x64 "$t/start-x64.fi" build/start "$root/start.$i.wasm" "$i" build/get build/inc
+    build/start
+done
+build/fiat-x64 "$t/start-x64.fi" build/start "$root/start.7.wasm" f
+build/start
+for name in data.27 data.28 data.29 data.30 data.31 data.33 data.35 data.36 data.37 data.39 \
+            elem.22 elem.23 elem.24 elem.25 elem.26 elem.28 elem.30 elem.32
+do
+    build/fiat-x64 "$t/start-x64.fi" build/start "$root/$name.wasm" "$name"
+    build/start
+done
+```
+
+The x86-64 instantiation entry rejected the original 719 malformed
+binaries and 2,146 invalid binaries. All 528 malformed UTF-8 cases
+reported encoding errors. These are rejection counts. In 66 invalid
+cases the first error was an unsupported block type, in 25 an unsupported
+polymorphic instruction and in 28 an unsupported or undeclared import.
+The runner supplies no imports and does not reconstruct syntax lost in
+WABT conversion. Malformed text is outside this check.
+
+```sh
+jq -r '.commands[] | select(.type == "assert_invalid" or
+    (.type == "assert_malformed" and .module_type == "binary")) | .filename' \
+    "$root"/*.json > build/invalid-modules
+test "$(wc -l < build/invalid-modules)" -eq 2865 || exit 1
+while read -r name
+do
+    if build/fiat-x64 "$t/instantiate-x64.fi" build/rejected "$root/$name" 2>build/reason
+    then
+        echo "Unexpected success for $name"
+        exit 1
+    fi
+    grep -q 'assert failed:' build/reason || exit 1
+done < build/invalid-modules
 ```
 
 The SIMD fixture passes a vector through a call and a branch, updates a

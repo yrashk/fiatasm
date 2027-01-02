@@ -58,15 +58,23 @@ end
 
 @says "Reserve stack space and a private memory-size cell before dispatching the requested export."
 rule wb.wrapper idx
-    let .type = wb_types[idx]
-    let .np = wb_inputs[.type]
-    let .ty = wb_return[.type]
     wb.instance
-    wl.entry .np, .ty, 1
-    ghost w_arity[0] = wb_outputs[.type]
+    if wb_only[0]
+        wl.entry 0, void, 1
+    else
+        wl.entry wb_inputs[wb_types[idx]], wb_return[wb_types[idx]], 1
+    end
     ghost w_seq[0] = 1
-    ghost w_sp[0] = .np
-    wb.invoke idx, .np, wb_outputs[.type]
+    if wb_start_id[0]
+        wb.run_start
+    end
+    if wb_only[0] == 0
+        let .type = wb_types[idx]
+        let .np = wb_inputs[.type]
+        ghost w_arity[0] = wb_outputs[.type]
+        ghost w_sp[0] = .np
+        wb.invoke idx, .np, wb_outputs[.type]
+    end
     wl.exit
 end
 
@@ -112,10 +120,10 @@ rule wb.name_end
         ghost wb_state[0] = wb_resume[0]
     else
         if wb_expected[0] == 2
-            assert wb_match[0], "Wasm import name mismatch"
             if wb_field_name[0]
                 ghost wb_state[0] = wb_kind
             else
+                ghost wb_namespace_match[0] = wb_match[0]
                 ghost wb_field_name[0] = 1
                 ghost wb_state[0] = wb_nchars
             end
@@ -159,5 +167,37 @@ rule wb.arguments sig, base, start, count
             wb.arguments sig, base, start, .n
             wb.arguments sig, base, .next, .rest
         end
+    end
+end
+
+@says "The word before the size cell is zero before start, 2^32 after success, or a saved 32-bit trap. Preserve export arguments below the start stack."
+rule wb.run_start
+    jne s1, 0, .check
+    mov s0, s2
+    set r2, wb_stack_words * 8 + 40
+    sub s0, r2
+.check:
+    ld r2, [s2 + -32]
+    ld r6, [r2 + -8]
+    set r3, 0x100000000
+    jeq r6, r3, .started
+    jne r6, 0, wasm.propagate
+    ghost w_sp[0] = 0
+    wb.invoke wb_start_id[0] - 1, 0, 0
+    ld r2, [s2 + -32]
+    set r6, 0x100000000
+    st [r2 + -8], r6
+.started:
+    set r6, 0
+    jeq s1, 0, wasm.propagate
+end
+
+@says "Remember a failed start at the outer exit. Later export traps leave successful initialization intact."
+rule wl.finish_instance
+    if wb_start_id[0]
+        ld r3, [r2 + -8]
+        jne r3, 0, .done
+        st [r2 + -8], r6
+.done:
     end
 end

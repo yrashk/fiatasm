@@ -1,0 +1,5 @@
+; Compile a Core module for instantiation without selecting an export.
+; The callable takes a zeroed frame in r0, preserves s0..s4 and returns
+; the instance status in r0 and r6. No host imports are supplied here.
+include "../../lib/wasm-binary-x64.fi"
+wb.instantiate file(arg(0))

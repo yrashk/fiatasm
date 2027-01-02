@@ -1,0 +1,3 @@
+; Linux Core start test. The shared caller checks the Lira frame ABI.
+include "../../lib/wasm-binary-a64.fi"
+include "start.fi"

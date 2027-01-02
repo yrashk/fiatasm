@@ -58,7 +58,6 @@ rule wb.table_field state, n
         if (wb_flags[.i] & 1) == 0
             assert .table < wb_table[0], "unknown Wasm element table"
             assert wb_etype[.i] == wb_table_type[.table], "Wasm element type mismatch"
-            assert wb_bits[0] + n <= wb_capacity[.table], "element outside initial table"
             ghost wb_start[.i] = wb_bits[0]
         else
             ghost wb_start[.i] = 0
