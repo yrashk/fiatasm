@@ -1,0 +1,55 @@
+; Exercise tests/wasm_host.fi through both a re-export and a nested call.
+; The callback receives the frame as context. Grow the instance by one
+; page and write the old size into the result slot. A second growth fails.
+include "../../lib/elf-seg.fi"
+wb.provide 0, "test", "grow", 1, 1
+wb.input 0, 0, i32
+wb.output 0, 0, i32
+elf.text
+start:
+    lea r0, bss_start
+    call guest
+    jne r0, 17, .fail
+    lea r0, bss_start
+    lea r1, callback
+    mov r2, r0
+    wb.bind 0
+    set r1, 1
+    st [r0 + 0], r1
+    call guest
+    jne r0, 0, .fail
+    lea r0, bss_start
+    ld r1, [r0 + 0]
+    if byteat(arg(1), 0) == 114
+        jne r1, 3, .fail
+    else
+        jne r1, 1, .fail
+    end
+    set r1, 1
+    st [r0 + 0], r1
+    call guest
+    jne r0, 100, .fail
+    set r0, 0
+    sys.exit
+.fail:
+    set r0, 1
+    sys.exit
+callback:
+    begin
+    mov r5, r1
+    ld4 r1, [r5 + 0]
+    wb.grow
+    jeq r0, -1, .failed
+    st [r5 + 0], r0
+    set r0, 0
+    mov r6, r0
+    return
+.failed:
+    set r0, 100
+    mov r6, r0
+    return
+guest:
+    wb.compile file(arg(0)), arg(1)
+elf.data
+    emit 8, 0
+elf.end wb_frame[0] * 8

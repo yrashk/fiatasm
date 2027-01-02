@@ -47,7 +47,7 @@ rule wb.character b
         end
     end
     if wb_match[0]
-        ghost wb_match[0] = b == byteat(wb_name[0], wb_at[0])
+        ghost wb_match[0] = b == byteat(wb_compare[0], wb_at[0])
     end
     ghost wb_at[0] = wb_at[0] + 1
     if wb_at[0] == wb_length[0]
@@ -66,7 +66,7 @@ rule wb.wrapper idx
     ghost w_arity[0] = wb_outputs[.type]
     ghost w_seq[0] = 1
     ghost w_sp[0] = .np
-    wl.invoke idx, .np, void
+    wb.invoke idx, .np, wb_outputs[.type]
     wl.exit
 end
 
@@ -80,7 +80,7 @@ rule wb.call idx
         assert w_sp[0] >= w_blk_sp[w_blk_depth[0] - 1] + .np, "call arguments missing"
         let .base = w_sp[0] - .np
         wb.arguments .type, .base, 0, .np
-        wl.invoke idx, .np, void
+        wb.invoke idx, .np, wb_outputs[.type]
         wb.results .type, .base, 0, wb_outputs[.type], 1
     end
 end
@@ -111,7 +111,17 @@ rule wb.name_end
         ghost wb_pos[0] = wb_limit[0]
         ghost wb_state[0] = wb_resume[0]
     else
-        ghost wb_state[0] = wb_kind
+        if wb_expected[0] == 2
+            assert wb_match[0], "Wasm import name mismatch"
+            if wb_field_name[0]
+                ghost wb_state[0] = wb_kind
+            else
+                ghost wb_field_name[0] = 1
+                ghost wb_state[0] = wb_nchars
+            end
+        else
+            ghost wb_state[0] = wb_kind
+        end
     end
 end
 

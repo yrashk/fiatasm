@@ -8,6 +8,7 @@ include "wasm-entry.fi"
 include "wasm-binary-ops.fi"
 include "wasm-binary-module.fi"
 include "wasm-binary-state.fi"
+include "wasm-binary-imports.fi"
 
 ; Raw octet states. The remaining states consume unsigned LEB32 fields.
 let wb_header = 0
@@ -33,6 +34,7 @@ let wb_groups = 18
 let wb_run = 19
 
 rule wb.begin data, selector
+    ghost wb_imports[0] = 0
     ghost w_nglobals[0] = 0
     ghost wb_memory[0] = 0
     ghost wb_globals[0] = 0
@@ -96,8 +98,15 @@ rule wb.field state, num
             ghost wb_ntypes[0] = num
             ghost wb_state[0] = wb_form
         end
+        if wb_expected[0] == 2
+            ghost wb_imports[0] = num
+            ghost wb_state[0] = wb_nchars
+            ghost wb_field_name[0] = 0
+        end
         if wb_expected[0] == 3
-            ghost wb_functions[0] = num
+            ghost wb_functions[0] = num + wb_imports[0]
+            ghost wb_index[0] = wb_imports[0]
+            ghost wb_countdown[0] = wb_functions[0]
             ghost wb_state[0] = wb_typeidx
         end
         if wb_expected[0] == 5
@@ -120,7 +129,8 @@ rule wb.field state, num
                 assert (wb_target[0] >= 0) & (wb_target[0] < wb_functions[0]), "unknown Wasm function index"
             end
             assert wb_found[0], "unknown Wasm export"
-            assert num == wb_functions[0], "Wasm code count mismatch"
+            assert num + wb_imports[0] == wb_functions[0], "Wasm code count mismatch"
+            ghost wb_index[0] = wb_imports[0]
             ghost wb_linked[0] = (wb_functions[0] > 1) | (wb_globals[0] > 0) | wb_memory[0]
             ghost wb_calls[0] = 0
             if last(wb_calls[0])
@@ -174,12 +184,22 @@ rule wb.field state, num
     if state == wb_typeidx
         assert num < wb_ntypes[0], "unknown Wasm type"
         ghost wb_types[wb_index[0]] = num
-        wb.advance wb_typeidx, 7
+        if wb_expected[0] == 2
+            wb.check_import wb_index[0], num
+            ghost wb_field_name[0] = 0
+            wb.advance wb_nchars, 3
+        else
+            wb.advance wb_typeidx, 7
+        end
     end
     if state == wb_nchars
         assert wb_pos[0] + num <= wb_limit[0], "Wasm name exceeds section"
         ghost wb_match[0] = (num == wb_len[0]) & (wb_custom[0] == 0)
+        ghost wb_compare[0] = wb_name[0]
         ghost wb_length[0] = num
+        if (wb_expected[0] == 2) & (wb_custom[0] == 0)
+            wb.import_name wb_index[0], num
+        end
         ghost wb_prefix[0] = 0
         ghost wb_cont[0] = 0
         ghost wb_at[0] = 0
@@ -278,6 +298,9 @@ rule wb.byte octet
                 ghost wb_expected[0] = 11
             end
         else
+            if (octet == 2) & (wb_expected[0] == 3) & (wb_imports[0] == 0)
+                ghost wb_expected[0] = 2
+            end
             if wb_expected[0] == 7
                 if (octet == 5) & (wb_memory[0] == 0) & (wb_globals[0] == 0)
                     ghost wb_expected[0] = 5
@@ -322,8 +345,13 @@ rule wb.byte octet
     end
     if .s == wb_kind
         assert (octet == 0) | (octet == 2) | (octet == 3), "unsupported Wasm export kind"
-        ghost wb_export_kind[0] = octet
-        ghost wb_state[0] = wb_funcidx
+        if wb_expected[0] == 2
+            assert octet == 0, "expected a Wasm function import"
+            ghost wb_state[0] = wb_typeidx
+        else
+            ghost wb_export_kind[0] = octet
+            ghost wb_state[0] = wb_funcidx
+        end
     end
     if .s == wb_local
         assert (octet >= f64) & (octet <= i32), "expected numeric local"
@@ -361,7 +389,7 @@ rule wb.end
         if wb_memory[0]
             jmp wb_ready[0]
         end
-        ghost wb_frame[0] = wb_stack_words + 6 + wb_globals[0] + wb_max[0] * 8192
+        ghost wb_frame[0] = wb_stack_words + 6 + wb_globals[0] + wb_imports[0] * 2 + wb_max[0] * 8192
     end
     let .sig = wb_types[wb_target[0]]
     emit 8, wb_inputs[.sig], wb_outputs[.sig], wb_frame[0]

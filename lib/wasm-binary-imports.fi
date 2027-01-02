@@ -1,0 +1,75 @@
+; Function imports use the wl.host ABI. Declare the expected names and
+; numeric signature in rules before compiling the module. The caller
+; supplies a callback and opaque context per instance. Never infer a
+; host binding from an untrusted module's type index or field name alone.
+
+rule wb.provide idx, namespace, field, inputs, outputs
+    ghost wb_namespace[idx] = namespace
+    ghost wb_field[idx] = field
+    ghost wb_nin[idx] = inputs
+    ghost wb_nout[idx] = outputs
+end
+
+rule wb.input idx, n, ty => ghost wb_in[idx * 65536 + n] = ty
+rule wb.output idx, n, ty => ghost wb_out[idx * 65536 + n] = ty
+
+rule wb.import_name idx, size
+    assert known(wb_namespace[idx]), "missing Wasm import declaration"
+    ghost wb_match[0] = 0
+    if known(wb_namespace[idx])
+        if wb_field_name[0]
+            ghost wb_compare[0] = wb_field[idx]
+        else
+            ghost wb_compare[0] = wb_namespace[idx]
+        end
+        ghost wb_match[0] = size == len(wb_compare[0])
+    end
+end
+
+rule wb.check_import idx, sig
+    if known(wb_namespace[idx])
+        assert wb_inputs[sig] == wb_nin[idx], "Wasm import parameter count mismatch"
+        assert wb_outputs[sig] == wb_nout[idx], "Wasm import result count mismatch"
+        wb.check_types idx, sig, 0, wb_nin[idx], 0
+        wb.check_types idx, sig, 0, wb_nout[idx], 1
+    end
+end
+
+rule wb.check_types idx, sig, first, count, results
+    if count == 1
+        if results
+            assert wb_result_type[sig * 65536 + first] == wb_out[idx * 65536 + first], "Wasm import result type mismatch"
+        else
+            assert wb_param_type[sig * 65536 + first] == wb_in[idx * 65536 + first], "Wasm import parameter type mismatch"
+        end
+    else
+        if count > 1
+            let .half = count >> 1
+            let .next = first + .half
+            let .rest = count - .half
+            wb.check_types idx, sig, first, .half, results
+            wb.check_types idx, sig, .next, .rest, results
+        end
+    end
+end
+
+@says "Bind r1 (function) and r2 (context) to the frame in r0 before calling the export. Preserve all three registers."
+rule wb.bind idx
+    assert (idx >= 0) & (idx < last(wb_imports[0])), "unknown Wasm import"
+    set r3, wb_stack_words * 8 + 40 + last(wb_globals[0]) * 8 + idx * 16
+    add r3, r0
+    st [r3 + 0], r1
+    st [r3 + 8], r2
+end
+
+@says "An unbound host function traps before the indirect call. Internal calls retain their frame and depth checks."
+rule wb.invoke idx, nargs, nresults
+    if idx < wb_imports[0]
+        let .slot = wb_globals[0] + idx * 2
+        ld r4, [s2 + .slot * 8]
+        jeq r4, 0, wasm.trap_undefined
+        wl.host .slot, nargs, nresults
+    else
+        wl.invoke idx, nargs, void
+    end
+end

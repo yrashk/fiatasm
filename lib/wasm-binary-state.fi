@@ -126,7 +126,7 @@ rule wb.instance
     ld r2, [r1 + 8]
     jne r2, 0, .ready
     mov r2, r1
-    set r3, 40 + wb_globals[0] * 8
+    set r3, 40 + wb_globals[0] * 8 + wb_imports[0] * 16
     add r2, r3
     st [r1 + 8], r2
     set r3, wb_min[0] * 65536
@@ -157,9 +157,33 @@ end
 @says "Extend a prepared memory by a constant page count. Return the start of the extension or zero in r0. The reservation is initially zeroed."
 rule wb.extend pages
     assert (pages >= 0) & (pages <= 65536), "invalid memory extension"
+    set r3, pages
+    wb.reserve
+end
+
+@says "A callback may grow a published memory. Pass its frame in r0 and an unsigned page count in r1. Return the previous page count or -1."
+rule wb.grow
+    set r2, wb_stack_words * 8
+    add r0, r2
+    mov r3, r1
+    wb.reserve
+    jeq r0, 0, .failed
+    mov r0, r2
+    shr r0, 16
+    jmp .done
+.failed:
+    set r0, -1
+.done:
+end
+
+@says "The context is in r0. Bound r3 before shifting and retain the old byte size in r2 on success."
+rule wb.reserve
+    set r4, 65537
+    jae r3, r4, .failed
+    shl r3, 16
     ld r1, [r0 + 8]
+    jeq r1, 0, .failed
     ld r2, [r1 + 0]
-    set r3, pages * 65536
     add r3, r2
     ld r4, [r0 + 16]
     jb r4, r3, .failed

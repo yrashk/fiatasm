@@ -28,7 +28,8 @@ declared maximum the frame includes a 4 GiB reservation.
 
 The current subset includes numeric functions with multiple results,
 structured branches including `br_table`, direct calls, integer globals, one memory, active data,
-growth, copy and fill. Unsupported input fails assembly. Imports, tables,
+growth, copy, fill and typed function imports. Unsupported input fails
+assembly. Other import kinds, tables,
 typed block signatures and general unreachable code still need work. An active
 data segment outside initial memory currently fails assembly. Use trusted
 fixtures while validation is incomplete.
@@ -77,6 +78,41 @@ do
     build/invoke || exit 1
 done
 ```
+
+### Linking a function import
+
+Declare each expected import by index before compiling. For example,
+`tests/wasm_host.fi` imports `test.grow` with one i32 argument and result.
+
+```fi
+wb.provide 0, "test", "grow", 1, 1
+wb.input 0, 0, i32
+wb.output 0, 0, i32
+```
+
+The reader checks both names and every parameter and result type. In
+linked code, `wb.bind 0` takes the frame, callback and opaque context in
+r0, r1 and r2. Bind before first use. An unbound call traps with status
+17. The callback receives the context, argument/result slots, memory base
+and byte size. It returns a status in the platform return register. Zero
+means success. A callback with the frame as its context can use `wb.grow`
+with the frame in r0 and page delta in r1. Growth returns the previous
+page count or -1 in r0. Keep the frame and callback alive across calls.
+
+```sh
+build/fiat0 tests/wasm_host.fi build/host.wasm
+for name in callback run
+do
+    build/fiat-x64 tests/wasm-rules/host-x64.fi build/host-run build/host.wasm "$name"
+    build/host-run || exit 1
+done
+```
+
+The two exports exercise a re-export and a nested call. Both check that
+growth persists and that a callback error unwinds cleanly. To check
+rejection, assemble `host-invalid.fi` with arguments `build/host.wasm grow`
+or `build/host.wasm swap`. The first has the wrong result type and the
+second has the wrong field name.
 
 ### Check upstream batches on Linux x86-64
 

@@ -1,0 +1,7 @@
+; SysV callback service for the self-host test. Arguments are frame and
+; page count. Return the previous page count in rax or -1 on failure.
+include "../../lib/wasm-binary-x64.fi"
+begin
+wb.grow
+mov r6, r0
+return
