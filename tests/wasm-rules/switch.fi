@@ -1,0 +1,30 @@
+; Cases 2 and 3 take the outer branch. Other values divide by zero.
+; The last case and the default have the same depth.
+include "../../lib/wasm-mod.fi"
+wasm.module
+    wasm.types
+        wasm.sig11 i32, i32
+    wasm.types_end
+    wasm.funcs
+        wasm.func 0
+    wasm.funcs_end
+    wasm.exports
+        wasm.export_func "switch", 0
+    wasm.exports_end
+    wasm.codes
+        wasm.body0
+            block void
+                block void
+                    local.get 0
+                    br_table.hdr 5
+                    emit 1, 0, 0, 1, 1, 0, 0
+                finish
+                i32.const 1
+                i32.const 0
+                i32.div_s
+                w.return
+            finish
+            i32.const 42
+        wasm.body_end
+    wasm.codes_end
+wasm.endmodule
