@@ -2,6 +2,10 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2027-01-02. Keep a fixed mapping for up to four i32 locals across x64 Wasm loop edges (#106). In the [Clang profiles](benchmarks/wasm/costs-dispatch.json), frame accesses accounted for 42% of sort samples and 36% of Adler32 samples. The additional registers are volatile, so only eligible leaf loops can use them. Revisit this restriction when per-operation clobber information can cover calls. A stack ownership change must remain visible to the matcher even when a local transfer emits no bytes.
+
+- 2027-01-02. Specialize complete checked loops using Fiat rules (#106). Range guards must run before any writes and preserve the scalar fallback on failure. For a contiguous insertion sweep the final iteration runs in scalar code to reconstruct all live locals. Revisit the four-vector prefix if the generated code size or the cost of matching long instruction sequences outweighs the execution benefit on other modules.
+
 - 2027-01-01. Let eligible x64 Wasm handlers share the original checked jump table and repeat the fetch at their own back edge (#106). This removes the jump back to the loop and gives the branch predictor a separate site per handler. Require an exact match with the fetch address, unchanged operand height and no branch arguments. A padded 256-entry table increased image size and lost to the checked variant in a short pilot. Reconsider replication if code growth hurts larger interpreters.
 
 - 2027-01-01. Select the pinned i32 separately in each nested Wasm function (#106). Save the caller's r15 before direct calls and restore it before trap propagation. This keeps the same callee epilogue on all paths. The provisional threshold of eight uses reflects the shared host save. Revisit it if profiling shows that short callees or repeated spills at call sites cost more than the saved loads.

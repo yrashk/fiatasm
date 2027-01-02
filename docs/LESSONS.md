@@ -4,6 +4,8 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 ## Entries
 
+- **Keep register ownership changes visible to rewrite rules** (#106). An elided Wasm local write let two apparent operands reuse one register. The prefix-sum rewrite returned 781 instead of 712. Emit a zero-byte marker when a transfer changes ownership and guard the registers that must remain distinct. The [window fixture](../tests/wasm_window.fi) exercises this case.
+
 - **Bind ghost operands before a private label.** Labels clear ghost registers, including operands captured by a rule. Save the operand in a local `let` before the label. Preserve `:reg` for register operands so the lowering reads the register instead of using its number as a constant. See `flow.bind` in `lib/flow.fi`.
 
 - **Mutate the operand token as well as its value** (#144). An immediate property can pass for every number while the assembler silently turns a register into its index. Check the class before arithmetic loses it. Pair each invalid spelling with a legal control so a broken fixture cannot pass.

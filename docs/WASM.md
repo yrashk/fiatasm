@@ -313,20 +313,66 @@ branch can jump directly to the target. Other branches still move results
 and discard extra operands on the taken path. A local stored just before
 a comparison can remain in its register on the fallthrough path.
 
-The [pinned local rules](../lib/wasm-pin-x64.fi) reserve r15 for one
-frequently accessed i32 local per function. The compiler counts references
-to the first 32 slots and chooses the most used eligible slot after
-reading the entire body. Any access through the ordinary stack rules
-disqualifies that slot. The threshold is 32 uses for the entry function
-and eight for a nested function, which shares the host save and restore
-cost across calls. The thresholds are heuristics.
+### Locals across loop back edges
 
-The outer entry saves r15 if any function pins a local. The callee
-initializes its pin after setting up its frame. A pinned caller saves
-its own value across a direct Wasm call and restores it before testing
-the return status. Both saves include a padding word to maintain SysV
-stack alignment. C callbacks preserve r15 under that ABI. Recursive
-calls use distinct saved values, including when a trap unwinds the chain.
+The [pinned local rules](../lib/wasm-pin-x64.fi) keep up to four i32
+locals in registers through all branches of a function. The compiler
+counts references to the first 32 slots. A stack-based access disqualifies
+that slot because its frame copy could be stale. After reading the entire
+body, the compiler selects the most frequently used eligible locals.
+Each incoming edge sees the same mapping.
+
+A leaf loop can use r15, r10, r9 and r8 with a threshold of four
+references per slot. The [lowering](../tools/fm/wasm_emit.h) restricts
+this allocation to a subset of instructions whose expansions leave r10
+free. It reserves r9 for switches and withholds r9 or r8 if the operand
+cache reaches five or four words respectively. New lowering rules in
+this subset must preserve those registers. Other functions can use
+r15 alone, with a threshold of 32 references at the entry and eight
+in a nested function. These thresholds are heuristics.
+
+The outer entry saves r15 if any function pins a local. A pinned caller
+saves its own r15 across direct calls and restores it before testing the
+return status. Both saves include a padding word to maintain SysV stack
+alignment. C callbacks preserve r15 under that ABI. Recursive calls use
+distinct saved values, including when a trap unwinds the chain.
+
+The [operand cache](../tools/fm/wasm_cache.h) emits `wc.reuse` when an
+inactive register becomes live again and `wc.discard` when a redundant
+store consumes a stack word. Neither emits machine code. They keep a
+rewrite from spanning a change in ownership unless it explicitly matches
+the transition. The [window tests](../tests/wasm_window.fi) include
+a redundant local write that frees a register between two partial sums.
+
+### Loop rules on x64
+
+* [Affine updates](../lib/wasm-affine-x64.fi) compute two successive
+  values of `m*x+c` from the original x. The second is
+  `m*m*x+(m+1)*c` modulo 2³². Only private local writes move.
+  Memory operations keep their order, including the first store on
+  a later trap.
+* [Byte windows](../lib/wasm-loop-x64.fi) share checks for adjacent
+  reads. The last byte of memory still uses a conditional lookahead.
+  Four-byte sums and signed-byte folds use wrapping scalar operations
+  at the boundary.
+* [Switch rules](../lib/wasm-switch-x64.fi) can replace a set of
+  unpredictable branches with conditional moves. Eligible arms of a
+  small table update the same pinned local, cannot trap and share the
+  same exit. A bit mask selects those arms. Other selectors use the
+  original checked table or its default path.
+* [Backward scans](../lib/wasm-scan-x64.fi) check the entire range in
+  widened arithmetic before moving a byte, word or dword sequence.
+  When that proof fails, each read and conditional store keeps its
+  own check so writes before a trap remain visible.
+* [Insertion sweeps](../lib/wasm-insert-x64.fi) recognize a complete
+  pair of loops on unsigned 16-bit keys. A checked contiguous sweep
+  starting at index one can build a sorted prefix in four SSE2
+  registers. Each lane computes `min(current, max(previous, key))`.
+  Only the live prefix is copied back. The scalar loop handles larger
+  inputs and always executes the last insertion so the final key,
+  indices and last compared word are available to subsequent code.
+  An inconsistent predecessor address or an unproved range selects
+  the original checked scan before any memory changes.
 
 ### Fetch and dispatch
 

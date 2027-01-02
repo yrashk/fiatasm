@@ -1,0 +1,102 @@
+{
+  "_start": {
+    "profile": "profile-assembler-reuse.json",
+    "image_sha256": "8ffc48cfb674da6b0461ad13248494ab2d48f8ffb05021d675441081a7e23e0f",
+    "in_image": 4388,
+    "samples": {
+      "other memory operand": 1418,
+      "other": 701,
+      "address calculation": 692,
+      "other comparison": 495,
+      "indirect jump": 443,
+      "memory end comparison": 342,
+      "register or immediate move": 144,
+      "local frame": 80,
+      "direct jump": 34,
+      "memory base addition": 32,
+      "operand stack": 6,
+      "conditional jump": 1
+    }
+  },
+  "string_search": {
+    "profile": "profile-clang-reuse.json",
+    "image_sha256": "69e36fdad6f29a1db123123ff9e8cc668482ae70058617f35ab4cd64878df6dc",
+    "in_image": 1197,
+    "samples": {
+      "other": 467,
+      "other comparison": 248,
+      "register or immediate move": 205,
+      "other memory operand": 154,
+      "local frame": 77,
+      "address calculation": 15,
+      "operand stack": 15,
+      "memory end comparison": 11,
+      "direct jump": 4,
+      "conditional jump": 1
+    }
+  },
+  "sort": {
+    "profile": "profile-clang-reuse.json",
+    "image_sha256": "b23dee233cc22a33c141c85c185cf0f36b665eb4636336bf014476ca144d9da5",
+    "in_image": 1205,
+    "samples": {
+      "other": 466,
+      "register or immediate move": 439,
+      "other comparison": 84,
+      "other memory operand": 77,
+      "local frame": 58,
+      "address calculation": 29,
+      "memory end comparison": 19,
+      "conditional jump": 17,
+      "operand stack": 15,
+      "direct jump": 1
+    }
+  },
+  "djb2": {
+    "profile": "profile-clang-reuse.json",
+    "image_sha256": "c33dda9a35c6ff93c9d08d40c2b43873f25e6370575e1e38a6a65f8786c41bbd",
+    "in_image": 1253,
+    "samples": {
+      "register or immediate move": 539,
+      "other": 475,
+      "other comparison": 131,
+      "local frame": 64,
+      "other memory operand": 39,
+      "operand stack": 5
+    }
+  },
+  "adler32": {
+    "profile": "profile-clang-reuse.json",
+    "image_sha256": "a3451ec5165fc98e799a86b504cf39995b6f99c917476241abe8790d2eb91380",
+    "in_image": 1211,
+    "samples": {
+      "other": 377,
+      "register or immediate move": 287,
+      "other memory operand": 190,
+      "local frame": 178,
+      "other comparison": 129,
+      "address calculation": 17,
+      "memory end comparison": 13,
+      "direct jump": 10,
+      "operand stack": 6,
+      "conditional jump": 4
+    }
+  },
+  "interpreter": {
+    "profile": "profile-clang-reuse.json",
+    "image_sha256": "48109a333e188efa1de13500c92770c1e1349622330096bfba75a6a99399584e",
+    "in_image": 1238,
+    "samples": {
+      "local frame": 329,
+      "register or immediate move": 277,
+      "other": 213,
+      "other memory operand": 213,
+      "other comparison": 74,
+      "address calculation": 69,
+      "indirect jump": 32,
+      "conditional jump": 23,
+      "direct jump": 6,
+      "operand stack": 2
+    }
+  }
+}

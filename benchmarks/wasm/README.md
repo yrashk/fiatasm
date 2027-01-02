@@ -6,6 +6,110 @@ frequency varied, so compare engines within each run. Each section links the
 raw samples for that experiment. Fiat uses the default C99 `-O2` build.
 Wasmtime 36.0.0 uses Cranelift's speed setting.
 
+## Multiple loop locals and checked loop rules
+
+The [90-sample comparison](clang-x64-multi.json) on CPU 1 used
+`c19ba41` as the baseline and `0c8d4d7` as the current build. Each row
+gives median execution CPU nanoseconds per call. The last column counts
+paired wins over Wasmtime. Each sample ran 10,000 calls in Wasm.
+The driver verified the original Clang bodies and compared each output
+with Node. All three engines ran in rotating order.
+
+| Clang workload | Previous Fiat | New Fiat | Wasmtime 36 | Wins |
+|---|---:|---:|---:|---:|
+| string_search | 295.22 | 186.94 | 202.70 | 64/90 |
+| sort | 643.36 | 216.94 | 446.32 | 86/90 |
+| djb2 | 467.19 | 278.43 | 292.87 | 65/90 |
+| adler32 | 487.65 | 360.28 | 383.30 | 51/90 |
+| interpreter | 1,364.70 | 1,095.72 | 1,190.49 | 62/90 |
+
+Across these five workloads the geometric mean of per-workload speedups
+over the previous build was 1.68×. Fiat used 81.9% of Wasmtime's time.
+The same report includes six small scalar exports. Wasmtime won all six.
+These comparisons exclude compilation and host-side result checking.
+
+### Repeat after repository checks
+
+The [repeat](clang-x64-multi-repeat.json) used the same CPU, binaries,
+inputs, rotation and sample count. The repository checks had finished.
+Fiat won 435 of 450 pairs across the five workloads. The geometric mean
+speedup over `c19ba41` was 1.83× and the geometric mean time relative to
+Wasmtime was 69.9%. The differences between the two runs illustrate how
+sensitive these short workloads are to other activity on the host.
+
+| Clang workload | Previous Fiat (ns) | New Fiat (ns) | Wasmtime 36 (ns) | Wins |
+|---|---:|---:|---:|---:|
+| string_search | 180.77 | 105.04 | 149.56 | 85/90 |
+| sort | 416.03 | 143.37 | 283.23 | 90/90 |
+| djb2 | 285.41 | 141.49 | 205.77 | 88/90 |
+| adler32 | 311.59 | 212.88 | 262.54 | 85/90 |
+| interpreter | 1,055.63 | 753.12 | 895.82 | 87/90 |
+
+### What the profiles showed
+
+The [new rules](../../docs/WASM.md#loop-rules-on-x64) allow up to four
+i32 locals to survive a back edge in registers. The rules also combine
+successive arithmetic updates, eliminate redundant memory checks and
+predicate eligible switch arms. The table shows samples on local frame
+accesses as a fraction of samples in the generated image.
+
+| Workload | [Before](costs-dispatch.json) | [After](costs-multi.json) |
+|---|---:|---:|
+| string_search | 270/1,251 (21.6%) | 79/1,216 (6.5%) |
+| sort | 521/1,230 (42.4%) | 54/1,270 (4.3%) |
+| djb2 | 284/1,208 (23.5%) | 88/1,246 (7.1%) |
+| adler32 | 426/1,195 (35.6%) | 217/1,274 (17.0%) |
+| interpreter | 443/1,268 (34.9%) | 328/1,152 (28.5%) |
+
+In the [Clang profile](profile-clang-multi.json), the interpreter's
+indirect jump share also fell from 12.4% to 3.4%. The largest speedup
+came from sort, where a checked insertion loop can process a prefix
+in SSE2 registers. Its batch image grew from 1,703 to 2,022 bytes.
+The other four batch images shrank. The [assembler profile](profile-assembler-multi.json)
+recorded 69 frame accesses and 370 indirect jumps in 4,116 samples.
+Both profiles used CPU 1 and a 4.5 ms thread CPU timer. The assembler
+timer missed 440 intervals. Sampling identifies regions to investigate
+and does not establish how much time a single instruction saved.
+
+An [intermediate build](clang-x64-reuse.json) at `b388b11` preserved
+register ownership changes across elided transfers. It lost to Wasmtime
+on djb2 and Adler32. The [profiles](costs-reuse.json) cover both
+[Clang](profile-clang-reuse.json) and [assembly](profile-assembler-reuse.json).
+The final rules explicitly match the reused address register and combine
+pairs of signed byte updates. The [window regression](../../tests/wasm_window.fi)
+checks that an elided write cannot free a partial sum under the matcher.
+
+### Assembling the x64 compiler through Wasm
+
+Each comparison ran six rounds on CPU 3 with rotating engine order
+and a fresh instance per sample. Every run of the unchanged `fiat.wasm`
+on `src/fiat-x64.fi` matched all 32,472 native output bytes. The table
+gives median execution CPU seconds including device calls and source
+reads. Verification, compilation and instantiation are separate.
+
+| Run | Previous Fiat | New Fiat | Wasmtime 36 | Wins over Wasmtime |
+|---|---:|---:|---:|---:|
+| [First](selfhost-multi.json) | 11.38 | 12.09 | 13.90 | 5/6 |
+| [Standalone repeat](selfhost-multi-repeat.json) | 11.39 | 11.81 | 14.07 | 6/6 |
+
+The enclosing command for the first run returned a nonzero status
+after writing the report. All 18 recorded times and output checks
+matched the log. The standalone repeat exited successfully.
+
+Fiat used 13.0% and 16.0% less execution time than Wasmtime, but used
+6.3% and 3.7% more than `c19ba41`. The entry shrank from 6,804 to
+6,788 bytes. Compilation remains expensive. In the standalone repeat
+it took 222 ms for Fiat, 152 ms for the baseline and 5 ms for Wasmtime.
+An [earlier comparison under load](selfhost-reuse.json) used `b388b11`,
+which produced the same entry image as `0c8d4d7`.
+
+To reproduce, follow the [program measurements](#reproduce-the-program-measurements)
+using `c19ba41` for the baseline and `0c8d4d7` for the current build.
+Use 90 Clang samples on CPU 1 and six assembler samples on CPU 3.
+For the [profiles](#reproducing-the-profile), use CPU 1 for both
+programs and run `python3 spikes/wasm_profile_costs.py build/images
+build/profile-assembler.json build/profile-clang.json` on the results.
+
 ## Checked dispatch and nested registers
 
 On x86-64, [Fiat's new rules](../../lib/wasm-dispatch-x64.fi) beat
