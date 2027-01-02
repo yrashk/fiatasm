@@ -1,0 +1,654 @@
+{
+  "kind": "scalar",
+  "library_sha256": "b121a541be2f7063540638c7be898908bbbb5cdf0c30a10ad18f1743300281bf",
+  "cpu": 1,
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "period_ns": 4500000,
+  "timer": "CLOCK_THREAD_CPUTIME_ID, SIGEV_THREAD_ID, ucontext REG_RIP",
+  "offsets": "decimal byte offsets relative to fw_image, regions aligned to 128 bytes",
+  "limitations": "Statistical samples, subject to timer resolution, instruction skid, aliasing and preemption. Outside counts include callbacks and runtime. Profiled CPU time includes timer overhead and is not a benchmark. Timer continues during result checks and buffer resets.",
+  "seconds_per_export": 6.0,
+  "results": {
+    "mul_add64": {
+      "image_sha256": "3d93564da8907657efe605754151923cc9917058b33a5b34e3ff421f6c7b52a5",
+      "image_bytes": 792,
+      "invocations": 26894,
+      "profiled_thread_ns": 6000090945,
+      "in_image": 1214,
+      "outside_image": 115,
+      "timer_overruns": 3,
+      "offset_counts": {
+        "78": 1,
+        "441": 48,
+        "445": 185,
+        "449": 182,
+        "453": 199,
+        "460": 120,
+        "463": 198,
+        "467": 178,
+        "471": 45,
+        "475": 55,
+        "483": 1,
+        "501": 1,
+        "516": 1
+      },
+      "regions_128_bytes": {
+        "0": 1,
+        "384": 1212,
+        "512": 1
+      },
+      "hot": [
+        {
+          "offset": 453,
+          "count": 199,
+          "instruction": "mov rcx,0x1"
+        },
+        {
+          "offset": 463,
+          "count": 198,
+          "instruction": "mov QWORD PTR [rsi+0x0],rax"
+        },
+        {
+          "offset": 445,
+          "count": 185,
+          "instruction": "mov rdx,QWORD PTR [rdi+0x8]"
+        },
+        {
+          "offset": 449,
+          "count": 182,
+          "instruction": "imul rax,rdx"
+        },
+        {
+          "offset": 467,
+          "count": 178,
+          "instruction": "add rdi,0x10"
+        },
+        {
+          "offset": 460,
+          "count": 120,
+          "instruction": "add rax,rcx"
+        },
+        {
+          "offset": 475,
+          "count": 55,
+          "instruction": "cmp rdi,r8"
+        },
+        {
+          "offset": 441,
+          "count": 48,
+          "instruction": "mov rax,QWORD PTR [rdi+0x0]"
+        },
+        {
+          "offset": 471,
+          "count": 45,
+          "instruction": "add rsi,0x8"
+        },
+        {
+          "offset": 78,
+          "count": 1,
+          "instruction": "jmp 0x161"
+        },
+        {
+          "offset": 483,
+          "count": 1,
+          "instruction": "sub rdi,0x10"
+        },
+        {
+          "offset": 501,
+          "count": 1,
+          "instruction": "mov rdi,0x27100"
+        },
+        {
+          "offset": 516,
+          "count": 1,
+          "instruction": "add edi,0x1"
+        }
+      ],
+      "node_rows": 10000,
+      "repeat": 16,
+      "expected_sha256": "bb80265893797bb9fc0dc8ded85667db43313442c2a6b9026c9379ee664d28ff",
+      "input_sha256": "0790a9d57d6c661f748377a1dc74b8fb572ad299610cb51c7b4742b2c0e85d76"
+    },
+    "gcd": {
+      "image_sha256": "af14e5183bc260d1cdb77347b5d7479ea7bdb72a6bd796263e4de14e8fedd6d0",
+      "image_bytes": 935,
+      "invocations": 477,
+      "profiled_thread_ns": 6008862737,
+      "in_image": 1306,
+      "outside_image": 9,
+      "timer_overruns": 19,
+      "offset_counts": {
+        "437": 11,
+        "441": 6,
+        "448": 8,
+        "450": 7,
+        "460": 2,
+        "466": 4,
+        "469": 10,
+        "471": 72,
+        "474": 350,
+        "476": 279,
+        "479": 13,
+        "482": 24,
+        "485": 37,
+        "488": 58,
+        "492": 165,
+        "496": 117,
+        "498": 53,
+        "502": 76,
+        "504": 8,
+        "508": 5,
+        "512": 1
+      },
+      "regions_128_bytes": {
+        "384": 1305,
+        "512": 1
+      },
+      "hot": [
+        {
+          "offset": 474,
+          "count": 350,
+          "instruction": "shr edx,cl"
+        },
+        {
+          "offset": 476,
+          "count": 279,
+          "instruction": "mov r11,rdx"
+        },
+        {
+          "offset": 492,
+          "count": 165,
+          "instruction": "cmovb rdx,rcx"
+        },
+        {
+          "offset": 496,
+          "count": 117,
+          "instruction": "jne 0x1d7"
+        },
+        {
+          "offset": 502,
+          "count": 76,
+          "instruction": "shl eax,cl"
+        },
+        {
+          "offset": 471,
+          "count": 72,
+          "instruction": "bsf ecx,edx"
+        },
+        {
+          "offset": 488,
+          "count": 58,
+          "instruction": "cmovb rax,r11"
+        },
+        {
+          "offset": 498,
+          "count": 53,
+          "instruction": "bsf ecx,r10d"
+        },
+        {
+          "offset": 485,
+          "count": 37,
+          "instruction": "sub rdx,rax"
+        },
+        {
+          "offset": 482,
+          "count": 24,
+          "instruction": "sub rcx,rdx"
+        },
+        {
+          "offset": 479,
+          "count": 13,
+          "instruction": "mov rcx,rax"
+        },
+        {
+          "offset": 437,
+          "count": 11,
+          "instruction": "rex mov eax,DWORD PTR [rdi+0x0]"
+        },
+        {
+          "offset": 469,
+          "count": 10,
+          "instruction": "shr eax,cl"
+        },
+        {
+          "offset": 448,
+          "count": 8,
+          "instruction": "je 0x1f8"
+        },
+        {
+          "offset": 504,
+          "count": 8,
+          "instruction": "rex mov DWORD PTR [rsi+0x0],eax"
+        },
+        {
+          "offset": 450,
+          "count": 7,
+          "instruction": "test rax,rax"
+        }
+      ],
+      "node_rows": 10000,
+      "repeat": 16,
+      "expected_sha256": "4d32a1f71fe728c3184c4caf050c28de3886cefc1adb1da1870d2afc4551ef0a",
+      "input_sha256": "70580736091c125ffe21c9af2ba4f47d52eaa3f7cb217598de2a43b2c805511f"
+    },
+    "sum": {
+      "image_sha256": "260f6465e1737aa7e6756a7c5efb7ed2e5c050f05f637b8fa19c0946ba769e93",
+      "image_bytes": 777,
+      "invocations": 40989,
+      "profiled_thread_ns": 6000000904,
+      "in_image": 1177,
+      "outside_image": 126,
+      "timer_overruns": 29,
+      "offset_counts": {
+        "56": 2,
+        "293": 1,
+        "386": 20,
+        "390": 64,
+        "394": 15,
+        "398": 139,
+        "402": 220,
+        "406": 692,
+        "410": 13,
+        "414": 7,
+        "422": 1,
+        "426": 1,
+        "430": 1,
+        "445": 1
+      },
+      "regions_128_bytes": {
+        "0": 2,
+        "256": 1,
+        "384": 1174
+      },
+      "hot": [
+        {
+          "offset": 406,
+          "count": 692,
+          "instruction": "add rdi,0x4"
+        },
+        {
+          "offset": 402,
+          "count": 220,
+          "instruction": "rex mov DWORD PTR [rsi+0x0],eax"
+        },
+        {
+          "offset": 398,
+          "count": 139,
+          "instruction": "shr rax,0x1"
+        },
+        {
+          "offset": 390,
+          "count": 64,
+          "instruction": "lea rdx,[rax-0x1]"
+        },
+        {
+          "offset": 386,
+          "count": 20,
+          "instruction": "rex mov eax,DWORD PTR [rdi+0x0]"
+        },
+        {
+          "offset": 394,
+          "count": 15,
+          "instruction": "imul rax,rdx"
+        },
+        {
+          "offset": 410,
+          "count": 13,
+          "instruction": "add rsi,0x4"
+        },
+        {
+          "offset": 414,
+          "count": 7,
+          "instruction": "cmp rdi,r8"
+        },
+        {
+          "offset": 56,
+          "count": 2,
+          "instruction": "jmp 0x125"
+        },
+        {
+          "offset": 293,
+          "count": 1,
+          "instruction": "mov rax,QWORD PTR [r12-0x8]"
+        },
+        {
+          "offset": 422,
+          "count": 1,
+          "instruction": "sub rdi,0x4"
+        },
+        {
+          "offset": 426,
+          "count": 1,
+          "instruction": "mov QWORD PTR [rbp+0x18],rdi"
+        },
+        {
+          "offset": 430,
+          "count": 1,
+          "instruction": "mov rdi,0x9c40"
+        },
+        {
+          "offset": 445,
+          "count": 1,
+          "instruction": "add edi,0x1"
+        }
+      ],
+      "node_rows": 10000,
+      "repeat": 16,
+      "expected_sha256": "955f2ac746facf6003bd80816416f63567574abf167dfe1220919da2edeabde5",
+      "input_sha256": "2a39aa218391c5357b78d2e83cff8b766d1c54a5bc364a3be3f8f48ba50d44af"
+    },
+    "popcnt": {
+      "image_sha256": "16fb9aacfa195faf9db48628e5dc9013806cf3f8013960e08cb2449608fe7833",
+      "image_bytes": 974,
+      "invocations": 45049,
+      "profiled_thread_ns": 6000035605,
+      "in_image": 1192,
+      "outside_image": 123,
+      "timer_overruns": 17,
+      "offset_counts": {
+        "464": 26,
+        "468": 22,
+        "472": 25,
+        "477": 42,
+        "481": 49,
+        "485": 17,
+        "489": 30,
+        "494": 36,
+        "498": 28,
+        "502": 50,
+        "506": 64,
+        "510": 41,
+        "515": 90,
+        "519": 45,
+        "523": 74,
+        "527": 44,
+        "532": 92,
+        "536": 65,
+        "540": 53,
+        "545": 122,
+        "549": 52,
+        "553": 58,
+        "557": 15,
+        "561": 18,
+        "565": 33,
+        "573": 1
+      },
+      "regions_128_bytes": {
+        "384": 430,
+        "512": 762
+      },
+      "hot": [
+        {
+          "offset": 545,
+          "count": 122,
+          "instruction": "paddd xmm0,xmm1"
+        },
+        {
+          "offset": 532,
+          "count": 92,
+          "instruction": "paddd xmm0,xmm1"
+        },
+        {
+          "offset": 515,
+          "count": 90,
+          "instruction": "paddd xmm0,xmm1"
+        },
+        {
+          "offset": 523,
+          "count": 74,
+          "instruction": "movdqa xmm1,xmm0"
+        },
+        {
+          "offset": 536,
+          "count": 65,
+          "instruction": "movdqa xmm1,xmm0"
+        },
+        {
+          "offset": 506,
+          "count": 64,
+          "instruction": "movdqa xmm1,xmm0"
+        },
+        {
+          "offset": 553,
+          "count": 58,
+          "instruction": "movdqu XMMWORD PTR [rsi],xmm0"
+        },
+        {
+          "offset": 540,
+          "count": 53,
+          "instruction": "psrld xmm1,0x10"
+        },
+        {
+          "offset": 549,
+          "count": 52,
+          "instruction": "pand xmm0,xmm5"
+        },
+        {
+          "offset": 502,
+          "count": 50,
+          "instruction": "paddd xmm0,xmm1"
+        },
+        {
+          "offset": 481,
+          "count": 49,
+          "instruction": "psubd xmm0,xmm1"
+        },
+        {
+          "offset": 519,
+          "count": 45,
+          "instruction": "pand xmm0,xmm4"
+        },
+        {
+          "offset": 527,
+          "count": 44,
+          "instruction": "psrld xmm1,0x8"
+        },
+        {
+          "offset": 477,
+          "count": 42,
+          "instruction": "pand xmm1,xmm2"
+        },
+        {
+          "offset": 510,
+          "count": 41,
+          "instruction": "psrld xmm1,0x4"
+        },
+        {
+          "offset": 494,
+          "count": 36,
+          "instruction": "pand xmm0,xmm3"
+        }
+      ],
+      "node_rows": 10000,
+      "repeat": 16,
+      "expected_sha256": "533edf1ee0ca57e2232b37d798d7594396cb25eac87fad331f56280c4cc080ee",
+      "input_sha256": "2a39aa218391c5357b78d2e83cff8b766d1c54a5bc364a3be3f8f48ba50d44af"
+    },
+    "quotient": {
+      "image_sha256": "5831389517da920587f2811dcf27b9babdb0fa7303f20d5dcaf15eec5c7f9a80",
+      "image_bytes": 1088,
+      "invocations": 34154,
+      "profiled_thread_ns": 6000085489,
+      "in_image": 1216,
+      "outside_image": 109,
+      "timer_overruns": 8,
+      "offset_counts": {
+        "469": 24,
+        "473": 44,
+        "478": 27,
+        "483": 106,
+        "487": 300,
+        "491": 134,
+        "495": 40,
+        "499": 336,
+        "503": 132,
+        "507": 19,
+        "511": 54
+      },
+      "regions_128_bytes": {
+        "384": 1216
+      },
+      "hot": [
+        {
+          "offset": 499,
+          "count": 336,
+          "instruction": "movq QWORD PTR [rsi],xmm0"
+        },
+        {
+          "offset": 487,
+          "count": 300,
+          "instruction": "cvtdq2pd xmm1,xmm1"
+        },
+        {
+          "offset": 491,
+          "count": 134,
+          "instruction": "divpd xmm0,xmm1"
+        },
+        {
+          "offset": 503,
+          "count": 132,
+          "instruction": "add rdi,0x10"
+        },
+        {
+          "offset": 483,
+          "count": 106,
+          "instruction": "cvtdq2pd xmm0,xmm0"
+        },
+        {
+          "offset": 511,
+          "count": 54,
+          "instruction": "cmp rdi,r8"
+        },
+        {
+          "offset": 473,
+          "count": 44,
+          "instruction": "pshufd xmm1,xmm0,0xd"
+        },
+        {
+          "offset": 495,
+          "count": 40,
+          "instruction": "cvttpd2dq xmm0,xmm0"
+        },
+        {
+          "offset": 478,
+          "count": 27,
+          "instruction": "pshufd xmm0,xmm0,0x8"
+        },
+        {
+          "offset": 469,
+          "count": 24,
+          "instruction": "movdqu xmm0,XMMWORD PTR [rdi]"
+        },
+        {
+          "offset": 507,
+          "count": 19,
+          "instruction": "add rsi,0x8"
+        }
+      ],
+      "node_rows": 10000,
+      "repeat": 16,
+      "expected_sha256": "9da7971861d0e159cdf815677540f81f1f948a02f867a07429fb6343511c251f",
+      "input_sha256": "70580736091c125ffe21c9af2ba4f47d52eaa3f7cb217598de2a43b2c805511f"
+    },
+    "minimum64": {
+      "image_sha256": "dbdec600fc76e6dd49d174fa7cc33794feec2b19c2900aea3eea1b5e9dcbb2a5",
+      "image_bytes": 861,
+      "invocations": 26172,
+      "profiled_thread_ns": 6000995485,
+      "in_image": 1121,
+      "outside_image": 173,
+      "timer_overruns": 39,
+      "offset_counts": {
+        "358": 1,
+        "383": 1,
+        "412": 1,
+        "441": 15,
+        "445": 296,
+        "449": 104,
+        "452": 123,
+        "456": 176,
+        "460": 398,
+        "464": 1,
+        "468": 2,
+        "476": 1,
+        "484": 2
+      },
+      "regions_128_bytes": {
+        "256": 2,
+        "384": 1119
+      },
+      "hot": [
+        {
+          "offset": 460,
+          "count": 398,
+          "instruction": "add rdi,0x10"
+        },
+        {
+          "offset": 445,
+          "count": 296,
+          "instruction": "mov rdx,QWORD PTR [rdi+0x8]"
+        },
+        {
+          "offset": 456,
+          "count": 176,
+          "instruction": "mov QWORD PTR [rsi+0x0],rax"
+        },
+        {
+          "offset": 452,
+          "count": 123,
+          "instruction": "cmovge rax,rdx"
+        },
+        {
+          "offset": 449,
+          "count": 104,
+          "instruction": "cmp rax,rdx"
+        },
+        {
+          "offset": 441,
+          "count": 15,
+          "instruction": "mov rax,QWORD PTR [rdi+0x0]"
+        },
+        {
+          "offset": 468,
+          "count": 2,
+          "instruction": "cmp rdi,r8"
+        },
+        {
+          "offset": 484,
+          "count": 2,
+          "instruction": "sub rsi,r13"
+        },
+        {
+          "offset": 358,
+          "count": 1,
+          "instruction": "cmp rax,0x200"
+        },
+        {
+          "offset": 383,
+          "count": 1,
+          "instruction": "cmp rcx,rax"
+        },
+        {
+          "offset": 412,
+          "count": 1,
+          "instruction": "rex mov esi,DWORD PTR [rbp+0x18]"
+        },
+        {
+          "offset": 464,
+          "count": 1,
+          "instruction": "add rsi,0x8"
+        },
+        {
+          "offset": 476,
+          "count": 1,
+          "instruction": "sub rdi,0x10"
+        }
+      ],
+      "node_rows": 10000,
+      "repeat": 16,
+      "expected_sha256": "a409e02624efe4f1953dddb193cb6a00c57008dbec9499c7bd6f84cb4a42b11b",
+      "input_sha256": "0790a9d57d6c661f748377a1dc74b8fb572ad299610cb51c7b4742b2c0e85d76"
+    }
+  },
+  "wasm_sha256": "61701b754c1d9166e366bf83308dfa033460d27444c414533258491224814866"
+}

@@ -1,10 +1,104 @@
 # Wasm x86-64 measurements
 
 These are exploratory results from a shared Intel Xeon Platinum 8573C
-running Linux. Other repository checks were active. Scheduling and CPU
+running Linux. Some earlier runs overlapped other repository checks. Scheduling and CPU
 frequency varied, so compare engines within each run. Each section links the
 raw samples for that experiment. Fiat uses the default C99 `-O2` build.
 Wasmtime 36.0.0 uses Cranelift's speed setting.
+
+## Scalar maps and full inputs
+
+At `399b897`, Fiat won all six scalar and five Clang medians against
+Wasmtime. The four Clang workloads that regressed in the last round took
+10–16% less CPU time than the build before that regression. On the
+[larger inputs](real-x64-map.json), both workloads went from behind
+Wasmtime to ahead. The photo result is close enough to warrant a repeat
+on another host.
+
+| Median CPU ms per full input | Fiat 5f2cfae | Fiat 399b897 | Wasmtime | Fiat wins vs Wasmtime |
+|---|---:|---:|---:|---:|
+| jsmn, twitter.json | 5.210 | 3.362 | 4.651 | 258/270 |
+| QOI, astronaut | 2.473 | 2.262 | 2.319 | 159/270 |
+
+The simdjson v3.9.4 file contains 631,515 bytes and produces 27,259
+tokens. The NASA photograph of Eileen Collins from scikit-image v0.22
+has 512 × 512 pixels. Reference QOI encoding produced 510,161 bytes
+outside timing. JIT and linked AOT matched Node on all 436,144 token
+bytes and 1,048,576 RGBA bytes. The decoded pixels also matched the source.
+Fiat used 27.7% less CPU on JSON and 2.5% less on the photo. Only JSON
+cleared the 5% target.
+
+[Clang and scalar measurements](clang-x64-map.json) use the earlier
+`61c4c15` baseline. Each trial runs 10,000 guest calls for Clang or
+160,000 elements through the existing guest loops for the scalar exports.
+The scalar numbers measure throughput inside Wasm. They do not predict
+the latency of calling one export from the host.
+
+| Median CPU ns per call or element | Fiat 61c4c15 | Fiat 399b897 | Wasmtime | Fiat wins vs Wasmtime |
+|---|---:|---:|---:|---:|
+| string_search | 104.370 | 88.395 | 150.777 | 87/90 |
+| sort | 141.495 | 126.920 | 282.842 | 89/90 |
+| djb2 | 145.275 | 130.185 | 210.697 | 87/90 |
+| adler32 | 218.292 | 184.090 | 263.787 | 88/90 |
+| interpreter | 771.813 | 759.308 | 917.209 | 85/90 |
+| mul_add64 | 4.301 | 0.692 | 1.764 | 89/90 |
+| gcd | 151.874 | 68.570 | 114.498 | 90/90 |
+| sum | 4.776 | 0.465 | 2.024 | 90/90 |
+| popcnt | 4.870 | 0.475 | 1.620 | 89/90 |
+| quotient | 8.553 | 0.689 | 2.185 | 90/90 |
+| minimum64 | 9.829 | 0.580 | 1.808 | 88/90 |
+
+The [map rules](../../lib/wasm-map-x64.fi) recognize a complete pure
+callee and its caller's traversal. They can then use binary GCD, packed
+population counts or paired divisions. Guards and scalar replay preserve
+overlap, partial writes and trap order. Grouped recurrences and scans
+also reduce loop overhead in Clang and JSON. The [small project
+batches](projects-x64-map.json) still use 512 records per trial.
+LZ4 took 1.1% more CPU than the previous Fiat build.
+
+| Median CPU ns per record | Fiat 5f2cfae | Fiat 399b897 | Wasmtime | Fiat wins vs Wasmtime |
+|---|---:|---:|---:|---:|
+| jsmn | 303.290 | 285.408 | 312.927 | 61/90 |
+| LZ4 | 59.446 | 60.102 | 64.888 | 78/90 |
+| QOI | 600.028 | 570.369 | 616.821 | 60/90 |
+| Heatshrink | 2063.446 | 2043.580 | 2300.454 | 73/90 |
+
+[Full assembly](selfhost-map.json) through `fiat.wasm` took 11.274 CPU
+seconds against 11.278 for the previous Fiat and 13.910 for Wasmtime.
+Fiat won all six rounds against Wasmtime. Both Fiat builds emitted the
+same 6,804-byte entry. Each round reproduced the native 32,472 bytes.
+Median compilation took 218 ms for Fiat, 244 ms for the previous Fiat
+and 5.39 ms for Wasmtime.
+
+The [old](costs-5f2cfae.json) and [new](costs-map.json) six-second
+profiles suggest where to look next. Operand stack samples on mul_add64
+fell from 335/1,241 to 0/1,214. On the photo, register or immediate
+transfers fell from 332/1,177 to 176/1,191, but local frame accesses
+rose from 219/1,177 to 378/1,191. Sampling ran alongside other checks
+and cannot establish the cost of individual instructions. See the
+[old scalar](profile-scalar-5f2cfae.json), [old inputs](profile-real-5f2cfae.json),
+[new scalar](profile-scalar-map.json), [new inputs](profile-real-map.json),
+[Clang](profile-clang-map.json) and [assembler](profile-assembler-map.json) profiles.
+
+The timed runs followed the repository checks. They rotate engine order
+and measure warm thread CPU time on one logical CPU. Build each library
+at the indicated revision as below. Set BASE to the path for `5f2cfae`,
+EARLY for `61c4c15` and CURRENT for `399b897`. The larger inputs also need
+ImageMagick's `convert`. Run once online to fill the caches, then use
+`--offline` on subsequent project and real runs.
+
+```sh
+python3 spikes/wasm_clang_bench.py --baseline "$EARLY" --current "$CURRENT" --samples 90 --cpu 1 --output clang.json
+python3 spikes/wasm_projects_bench.py --baseline "$BASE" --current "$CURRENT" --cache /tmp/projects-cache --samples 90 --cpu 1 --output projects.json
+python3 spikes/wasm_real_bench.py --baseline "$BASE" --current "$CURRENT" --cache /tmp/real-cache --samples 270 --cpu 1 --output real.json
+python3 spikes/wasm_batch_check.py --offline --projects /tmp/projects-cache --real /tmp/real-cache --library "$CURRENT"
+taskset -c 3 python3 spikes/wasm_selfhost_bench.py --baseline "$BASE" --library "$CURRENT" --revision "$(git rev-parse HEAD)" --wasm build/fiat.wasm --samples 6 --output assembly.json
+for group in real scalar clang assembler
+do
+    python3 spikes/wasm_profile.py "$group" --library "$CURRENT" --cpu 1 --cache /tmp/real-cache --offline --seconds 6 --dump-dir /tmp/images --output "profile-$group.json"
+done
+python3 spikes/wasm_profile_costs.py --detailed /tmp/images profile-{real,scalar,clang,assembler}.json
+```
 
 ## Fewer x64 transfers and shared byte dispatch
 

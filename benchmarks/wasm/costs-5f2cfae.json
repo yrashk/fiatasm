@@ -1,0 +1,152 @@
+{
+  "jsmn": {
+    "profile": "profile-real-5f2cfae.json",
+    "image_sha256": "40ca8858304de973c36885883679886dc62ef3e30935125e251da5cda2b63cce",
+    "in_image": 1274,
+    "samples": {
+      "register or immediate move": 509,
+      "integer arithmetic": 260,
+      "indexed guest memory": 147,
+      "conditional jump": 73,
+      "other comparison": 65,
+      "address calculation": 54,
+      "memory end comparison": 44,
+      "local frame": 38,
+      "indirect jump": 31,
+      "direct jump": 18,
+      "memory limit comparison": 17,
+      "other memory operand": 13,
+      "bit operation": 2,
+      "other": 2,
+      "operand stack": 1
+    },
+    "wasm_sha256": "a31c523109599e0adb624f233e0fdff848ac42d38753d00888694f38ca5e6fa9",
+    "input_sha256": "5870d9424bfd55ae86f8374d2294e627cd0e0ce1f5289bb37778d0d16cce99e7",
+    "result_sha256": "7cf0d667d486c31fe6f41d2d4cd2e6175d211e190c7792976aaed4cbb23f3574"
+  },
+  "qoi": {
+    "profile": "profile-real-5f2cfae.json",
+    "image_sha256": "b65d1e3dd6854b7ee33b7267fc68aca5b0ed20450ac4cafe5617f49f6b2052e9",
+    "in_image": 1177,
+    "samples": {
+      "register or immediate move": 332,
+      "integer arithmetic": 276,
+      "local frame": 219,
+      "bit operation": 92,
+      "address calculation": 91,
+      "other comparison": 48,
+      "memory limit comparison": 42,
+      "indexed guest memory": 36,
+      "direct jump": 24,
+      "memory end comparison": 17
+    },
+    "wasm_sha256": "a58d544dd468647e71d033a985e7b8b664fc913d2daf0d7a83bbdf9cb08e649b",
+    "input_sha256": "f2b1096a6285ad6e004362a2adeefcbbd11d544dffe0953b611f4fae767ba867",
+    "result_sha256": "0df3c62c654dd5432e753a8d273e73ad3fb7d5826848b395afaead620b89bdd0"
+  },
+  "mul_add64": {
+    "profile": "profile-scalar-5f2cfae.json",
+    "image_sha256": "5c61a0667a48b2edefa704c60d63a9684f3822577ca84682d1798393e5f515c6",
+    "in_image": 1241,
+    "samples": {
+      "operand stack": 335,
+      "integer arithmetic": 231,
+      "other": 218,
+      "local frame": 168,
+      "other memory operand": 134,
+      "other comparison": 48,
+      "register or immediate move": 48,
+      "memory base addition": 36,
+      "address calculation": 20,
+      "memory end comparison": 3
+    }
+  },
+  "gcd": {
+    "profile": "profile-scalar-5f2cfae.json",
+    "image_sha256": "5f945872d33d64c9391dd8aa6adafd419431afd81c4ba1ee14ad7ee2e308831b",
+    "in_image": 1321,
+    "samples": {
+      "register or immediate move": 959,
+      "local frame": 165,
+      "bit operation": 83,
+      "operand stack": 51,
+      "other comparison": 32,
+      "integer arithmetic": 12,
+      "other": 11,
+      "other memory operand": 6,
+      "address calculation": 2
+    }
+  },
+  "sum": {
+    "profile": "profile-scalar-5f2cfae.json",
+    "image_sha256": "580e603f1743003114da9b9234d37c464a93e6c5072ad424747058bd2870b62d",
+    "in_image": 1285,
+    "samples": {
+      "local frame": 288,
+      "integer arithmetic": 248,
+      "other": 207,
+      "register or immediate move": 178,
+      "operand stack": 162,
+      "other memory operand": 127,
+      "address calculation": 53,
+      "bit operation": 11,
+      "other comparison": 10,
+      "memory limit comparison": 1
+    }
+  },
+  "popcnt": {
+    "profile": "profile-scalar-5f2cfae.json",
+    "image_sha256": "f8c56e7fb8c66b8a0615244851bbf0f56e04a653d1c8c3bc1f06bd24bcfc4eb1",
+    "in_image": 1286,
+    "samples": {
+      "bit operation": 417,
+      "register or immediate move": 262,
+      "integer arithmetic": 199,
+      "other comparison": 131,
+      "other": 128,
+      "memory end comparison": 65,
+      "other memory operand": 41,
+      "operand stack": 21,
+      "address calculation": 11,
+      "local frame": 10,
+      "indexed guest memory": 1
+    }
+  },
+  "quotient": {
+    "profile": "profile-scalar-5f2cfae.json",
+    "image_sha256": "c875e30843a0c6050eb8338e6a2aa7c6b291e931c1c574bb3c20405c574c4b14",
+    "in_image": 1313,
+    "samples": {
+      "register or immediate move": 508,
+      "integer arithmetic": 183,
+      "local frame": 174,
+      "operand stack": 151,
+      "other": 94,
+      "other memory operand": 72,
+      "bit operation": 67,
+      "other comparison": 28,
+      "memory end comparison": 18,
+      "indexed guest memory": 14,
+      "address calculation": 4
+    }
+  },
+  "minimum64": {
+    "profile": "profile-scalar-5f2cfae.json",
+    "image_sha256": "6c0dd8bede1199710d279673b964af99675a3445f332683566d47efce53c3c97",
+    "in_image": 1295,
+    "samples": {
+      "operand stack": 302,
+      "register or immediate move": 296,
+      "local frame": 166,
+      "other": 140,
+      "integer arithmetic": 132,
+      "other memory operand": 121,
+      "bit operation": 48,
+      "address calculation": 40,
+      "other comparison": 24,
+      "memory limit comparison": 11,
+      "memory end comparison": 8,
+      "memory base addition": 7
+    }
+  }
+}

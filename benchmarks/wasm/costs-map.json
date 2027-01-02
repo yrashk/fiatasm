@@ -1,0 +1,249 @@
+{
+  "jsmn": {
+    "profile": "profile-real-map.json",
+    "image_sha256": "4f52dd4bd61d44c14b15072af16447361961324c7f9a551fc85f56387d2dc840",
+    "in_image": 1253,
+    "samples": {
+      "conditional jump": 426,
+      "register or immediate move": 249,
+      "integer arithmetic": 128,
+      "indexed guest memory": 96,
+      "other comparison": 77,
+      "address calculation": 70,
+      "memory end comparison": 61,
+      "indirect jump": 47,
+      "local frame": 42,
+      "memory limit comparison": 24,
+      "direct jump": 19,
+      "other memory operand": 10,
+      "operand stack": 2,
+      "other": 1,
+      "bit operation": 1
+    },
+    "wasm_sha256": "a31c523109599e0adb624f233e0fdff848ac42d38753d00888694f38ca5e6fa9",
+    "input_sha256": "5870d9424bfd55ae86f8374d2294e627cd0e0ce1f5289bb37778d0d16cce99e7",
+    "result_sha256": "7cf0d667d486c31fe6f41d2d4cd2e6175d211e190c7792976aaed4cbb23f3574"
+  },
+  "qoi": {
+    "profile": "profile-real-map.json",
+    "image_sha256": "51acf0d11317c7e0193db5b5abed7da7331516d41efdde3e459edafe1554509c",
+    "in_image": 1191,
+    "samples": {
+      "local frame": 378,
+      "integer arithmetic": 187,
+      "register or immediate move": 176,
+      "bit operation": 123,
+      "address calculation": 123,
+      "other comparison": 100,
+      "indexed guest memory": 59,
+      "memory limit comparison": 24,
+      "direct jump": 12,
+      "memory end comparison": 8,
+      "other": 1
+    },
+    "wasm_sha256": "a58d544dd468647e71d033a985e7b8b664fc913d2daf0d7a83bbdf9cb08e649b",
+    "input_sha256": "f2b1096a6285ad6e004362a2adeefcbbd11d544dffe0953b611f4fae767ba867",
+    "result_sha256": "0df3c62c654dd5432e753a8d273e73ad3fb7d5826848b395afaead620b89bdd0"
+  },
+  "mul_add64": {
+    "profile": "profile-scalar-map.json",
+    "image_sha256": "3d93564da8907657efe605754151923cc9917058b33a5b34e3ff421f6c7b52a5",
+    "in_image": 1214,
+    "samples": {
+      "integer arithmetic": 527,
+      "other memory operand": 431,
+      "register or immediate move": 200,
+      "other comparison": 55,
+      "direct jump": 1
+    }
+  },
+  "gcd": {
+    "profile": "profile-scalar-map.json",
+    "image_sha256": "af14e5183bc260d1cdb77347b5d7479ea7bdb72a6bd796263e4de14e8fedd6d0",
+    "in_image": 1306,
+    "samples": {
+      "bit operation": 436,
+      "other": 352,
+      "register or immediate move": 294,
+      "conditional jump": 125,
+      "integer arithmetic": 67,
+      "other memory operand": 25,
+      "other comparison": 7
+    }
+  },
+  "sum": {
+    "profile": "profile-scalar-map.json",
+    "image_sha256": "260f6465e1737aa7e6756a7c5efb7ed2e5c050f05f637b8fa19c0946ba769e93",
+    "in_image": 1177,
+    "samples": {
+      "integer arithmetic": 722,
+      "other memory operand": 241,
+      "bit operation": 139,
+      "address calculation": 64,
+      "other comparison": 7,
+      "direct jump": 2,
+      "local frame": 1,
+      "register or immediate move": 1
+    }
+  },
+  "popcnt": {
+    "profile": "profile-scalar-map.json",
+    "image_sha256": "16fb9aacfa195faf9db48628e5dc9013806cf3f8013960e08cb2449608fe7833",
+    "in_image": 1192,
+    "samples": {
+      "other": 799,
+      "register or immediate move": 242,
+      "other memory operand": 84,
+      "integer arithmetic": 34,
+      "other comparison": 33
+    }
+  },
+  "quotient": {
+    "profile": "profile-scalar-map.json",
+    "image_sha256": "5831389517da920587f2811dcf27b9babdb0fa7303f20d5dcaf15eec5c7f9a80",
+    "in_image": 1216,
+    "samples": {
+      "other": 651,
+      "other memory operand": 360,
+      "integer arithmetic": 151,
+      "other comparison": 54
+    }
+  },
+  "minimum64": {
+    "profile": "profile-scalar-map.json",
+    "image_sha256": "dbdec600fc76e6dd49d174fa7cc33794feec2b19c2900aea3eea1b5e9dcbb2a5",
+    "in_image": 1121,
+    "samples": {
+      "other memory operand": 487,
+      "integer arithmetic": 400,
+      "other": 125,
+      "other comparison": 108,
+      "local frame": 1
+    }
+  },
+  "string_search": {
+    "profile": "profile-clang-map.json",
+    "image_sha256": "8a44f8406df16b5a5f12ba8a27b1b054de464ca5dcd9049f1eae471297df8033",
+    "in_image": 1184,
+    "samples": {
+      "integer arithmetic": 352,
+      "register or immediate move": 297,
+      "indexed guest memory": 227,
+      "bit operation": 82,
+      "local frame": 70,
+      "memory end comparison": 35,
+      "other comparison": 26,
+      "operand stack": 24,
+      "address calculation": 21,
+      "other memory operand": 20,
+      "other": 13,
+      "direct jump": 10,
+      "memory limit comparison": 7
+    }
+  },
+  "sort": {
+    "profile": "profile-clang-map.json",
+    "image_sha256": "59ae949b47cf7a615cabd69732ed86f742f4a1ebb65d1bd2ba6f7700356f524f",
+    "in_image": 1099,
+    "samples": {
+      "register or immediate move": 335,
+      "other": 269,
+      "integer arithmetic": 190,
+      "other memory operand": 70,
+      "other comparison": 60,
+      "local frame": 53,
+      "indexed guest memory": 47,
+      "bit operation": 21,
+      "operand stack": 19,
+      "direct jump": 15,
+      "memory end comparison": 10,
+      "address calculation": 7,
+      "conditional jump": 3
+    }
+  },
+  "djb2": {
+    "profile": "profile-clang-map.json",
+    "image_sha256": "208f0491e2c77ed323bef914609a65486ff6ec63b8332314335d16df9abc21f4",
+    "in_image": 1182,
+    "samples": {
+      "integer arithmetic": 465,
+      "register or immediate move": 189,
+      "bit operation": 175,
+      "indexed guest memory": 126,
+      "other": 125,
+      "local frame": 26,
+      "other comparison": 22,
+      "operand stack": 19,
+      "address calculation": 9,
+      "other memory operand": 9,
+      "memory end comparison": 9,
+      "memory limit comparison": 5,
+      "direct jump": 3
+    }
+  },
+  "adler32": {
+    "profile": "profile-clang-map.json",
+    "image_sha256": "4fef411505d57f7b39a33661b90ef8f84c69a19df5fea552e1bab3e0266fde52",
+    "in_image": 1257,
+    "samples": {
+      "integer arithmetic": 463,
+      "indexed guest memory": 252,
+      "local frame": 158,
+      "register or immediate move": 155,
+      "bit operation": 117,
+      "other comparison": 31,
+      "direct jump": 22,
+      "operand stack": 12,
+      "memory limit comparison": 12,
+      "other memory operand": 11,
+      "memory end comparison": 10,
+      "address calculation": 7,
+      "other": 4,
+      "conditional jump": 3
+    }
+  },
+  "interpreter": {
+    "profile": "profile-clang-map.json",
+    "image_sha256": "c0aa57a7a87557968317c9c4500deb1e7eea7f825bc8bb26e29aa10f69cc640d",
+    "in_image": 1317,
+    "samples": {
+      "local frame": 307,
+      "register or immediate move": 306,
+      "other memory operand": 186,
+      "integer arithmetic": 107,
+      "bit operation": 102,
+      "indirect jump": 75,
+      "other comparison": 65,
+      "address calculation": 62,
+      "conditional jump": 27,
+      "indexed guest memory": 23,
+      "memory limit comparison": 22,
+      "other": 19,
+      "operand stack": 11,
+      "direct jump": 5
+    }
+  },
+  "_start": {
+    "profile": "profile-assembler-map.json",
+    "image_sha256": "d8ea4dffc54875f7bb6ee3efcf2467d834fdfb9c7194430dc0c57cb73f4d9d78",
+    "in_image": 2932,
+    "samples": {
+      "indexed guest memory": 663,
+      "address calculation": 468,
+      "integer arithmetic": 376,
+      "indirect jump": 278,
+      "other memory operand": 257,
+      "other comparison": 246,
+      "memory end comparison": 238,
+      "register or immediate move": 108,
+      "bit operation": 92,
+      "memory base addition": 57,
+      "memory limit comparison": 53,
+      "local frame": 42,
+      "other": 26,
+      "direct jump": 21,
+      "operand stack": 6,
+      "conditional jump": 1
+    }
+  }
+}
