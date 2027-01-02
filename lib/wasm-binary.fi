@@ -458,6 +458,13 @@ rule wb.pair x, kind, y, op
         xor r0, r1
     end
     wl.mask32
+    wb.consume i32
+end
+
+rule wb.local_load slot, op, alignment, offset => fill 0
+
+@says "A following local.set consumes r0 directly. A local.tee also retains the operand on the stack."
+rule wb.consume ty
     let .p = wb_pos[0]
     ghost wb_keep[0] = 1
     if .p + 2 <= wb_body_end[0]
@@ -465,7 +472,7 @@ rule wb.pair x, kind, y, op
         let .z = byteat(wb_data[0], .p + 1)
         if ((.store == 0x21) | (.store == 0x22)) & (.z < 128) & (.z < wb_slots[0])
             wb.declare .z
-            assert w_loc_ty[.z] == i32, "Wasm arithmetic destination type mismatch"
+            assert w_loc_ty[.z] == ty, "Wasm local destination type mismatch"
             wb.write .z, r0
             ghost wb_pos[0] = .p + 2
             ghost wb_keep[0] = .store == 0x22
@@ -473,7 +480,7 @@ rule wb.pair x, kind, y, op
     end
     if wb_keep[0]
         add s0, 8
-        wl.put_top i32
+        wl.put_top ty
         if w_sp[0] > wb_peak[0]
             ghost wb_peak[0] = w_sp[0]
         end
@@ -497,6 +504,9 @@ rule wb.step
             end
             if (.x < 128) & (.x < wb_slots[0]) & (.kind == 0x2d) & (.y == 0) & (.op == 0) & wb_memory[0] & (.p + 7 <= wb_body_end[0])
                 wb.fetch .x, .p
+            end
+            if (wb_pos[0] == .p) & (.x < 128) & (.x < wb_slots[0]) & wb_memory[0] & (.kind >= 0x28) & (.kind <= 0x35) & (.y < 128) & (.op < 128)
+                wb.local_load .x, .kind, .y, .op
             end
         end
     end

@@ -55,6 +55,11 @@ start:
         ghost trap_input[0] = 4
         ghost expected_trap[0] = 17
     end
+    if byteat(arg(1), 0) == byteat("load", 0)
+        trap_case 65534, 14
+        ghost trap_input[0] = 0xffffffff
+        ghost expected_trap[0] = 14
+    end
     trap_case trap_input[0], expected_trap[0]
     set r0, 0
     sys.exit

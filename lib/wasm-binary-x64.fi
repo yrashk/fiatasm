@@ -103,20 +103,100 @@ end
 rule wb.fetch slot, pos
     let .id = pos + 7
     let .count = byteat(wb_data[0], pos + 6)
-    if (byteat(wb_data[0], pos + 5) == 0x0e) & (.count < 128) & (w_pin[0] == slot)
-        if last(wb_flat[.id]) & (last(wb_ranges[.id]) >= 6)
-            wb.declare slot
-            assert w_loc_ty[slot] == i32, "expected i32 memory address"
-            ghost wb_pos[0] = .id
-            wb.table_begin .count
+    if (byteat(wb_data[0], pos + 5) == 0x0e) & (.count < 128)
+        ; Consume exactly the same bytes in every round. The register
+        ; choice and label heights settle after the first decoding pass.
+        wb.declare slot
+        assert w_loc_ty[slot] == i32, "expected i32 memory address"
+        ghost wb_pos[0] = .id
+        wb.table_begin .count
+        if last(wb_flat[.id]) & (last(wb_ranges[.id]) >= 6) & (w_pin[0] == slot)
             ghost wb_direct[0] = 1
             wc.get r0, slot, i32
             wc.load1 r0, 0
             wc.selector r0
             wc.table .count
+        else
+            wb.read r0, slot
+            wc.i32.wrap_i64 r0
+            wc.access wc.read1, r5, r0, 0, 1
+            wb.dispatch .id, .count
         end
     end
 end
 
 ; wc.tail only repeats this fetch if it starts exactly at the loop label.
 rule wb.jump depth => wc.tail depth
+
+; Use the same exclusive-end checks as the register cache. The index
+; comes from a 32-bit load, so adding the unsigned offset cannot wrap.
+rule wl.mask32 => wc.i32.wrap_i64 r0
+
+rule wb.checked_read width, offset
+    if width == 1
+        wc.access wc.read1, r0, r0, offset, 1
+    end
+    if width == 2
+        wc.access wc.read2, r0, r0, offset, 2
+    end
+    if width == 4
+        wc.access wc.read4, r0, r0, offset, 4
+    end
+    if width == 8
+        wc.load8 r0, offset
+    end
+end
+
+rule wl.load ty, memty, offset
+    if ty_signed[memty]
+        next wl.load ty, memty, offset
+    else
+        wl.pop_ty i32
+        ld4 r0, [s0 + -8]
+        wb.checked_read ty_size[memty], offset
+        wl.put_top ty
+    end
+end
+
+rule wl.store ty, memty, offset
+    wl.pop_ty ty
+    wl.pop_ty i32
+    ld r1, [s0 + -8]
+    ld4 r0, [s0 + -16]
+    sub s0, 16
+    let .width = ty_size[memty]
+    if .width == 1
+        wc.store1 r0, r1, offset
+    end
+    if .width == 2
+        wc.store2 r0, r1, offset
+    end
+    if .width == 4
+        wc.store4 r0, r1, offset
+    end
+    if .width == 8
+        wc.store8 r0, r1, offset
+    end
+end
+
+@says "Consume a local address without materializing it on the operand stack. Leave signed narrow loads to the regular sign-extension rules."
+rule wb.local_load slot, op, alignment, offset
+    if (op == 0x28) | (op == 0x29) | (op == 0x2d) | (op == 0x2f)
+        let .log = 2 * (op == 0x28) + 3 * (op == 0x29) + (op == 0x2f)
+        assert alignment <= .log, "over-aligned Wasm access"
+        wb.declare slot
+        assert w_loc_ty[slot] == i32, "expected i32 memory address"
+        ghost wb_pos[0] = wb_pos[0] + 5
+        if (slot == w_pin[0]) & (slot != 255)
+            mov r0, ctx
+        else
+            ld4 r0, [s1 + slot * 8]
+        end
+        wb.checked_read 1 << .log, offset
+        if op == 0x29
+            wb.consume i64
+        else
+            wb.consume i32
+        end
+    end
+end

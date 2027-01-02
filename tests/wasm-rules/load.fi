@@ -1,0 +1,33 @@
+; A two-byte access with displacement one. Index 65534 crosses the page
+; boundary and 0xffffffff must not wrap to address zero.
+include "../../lib/wasm-mod.fi"
+wasm.module
+    wasm.types
+        wasm.sig11 i32, i32
+    wasm.types_end
+    wasm.funcs
+        wasm.func 0
+    wasm.funcs_end
+    wasm.memories
+        wasm.memory_bounded 1, 1
+    wasm.memories_end
+    wasm.exports
+        wasm.export_func "load", 0
+    wasm.exports_end
+    wasm.codes
+        wasm.body
+            wasm.locals
+                wasm.local 1, i32
+            wasm.locals_end
+            local.get 0
+            i32.load16_u 0, 1
+            local.set 1
+            local.get 1
+        wasm.body_end
+    wasm.codes_end
+    wasm.datas
+        wasm.data_i32 4
+            emit 1, 42, 0
+        wasm.data_end
+    wasm.datas_end
+wasm.endmodule
