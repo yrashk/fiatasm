@@ -2,7 +2,10 @@
 """Group sampled x64 PCs by instruction and Wasm register convention.
 
 python3 spikes/wasm_profile_costs.py build/images build/profile-*.json
-Use images saved by wasm_profile.py --dump-dir. Counts describe the
+For projects, use the same --dump-dir with wasm_profile.py projects.
+The grouped report carries per-module Wasm and fixture hashes so builds
+can be compared on the same inputs. Use images saved by wasm_profile.py
+--dump-dir. Counts describe the
 instruction at the sampled PC. A dependent instruction may have stalled
 on an earlier load, and this is not a breakdown of latency or cycles.
 """
@@ -16,10 +19,19 @@ import re
 from wasm_profile import disassemble
 
 
-def category(instruction):
+def category(instruction, detailed=False):
     # objdump sometimes prints a redundant REX prefix as its own word.
     text = re.sub(r'^rex\S* ', '', instruction)
     op = text.split(' ', 1)[0]
+    if detailed:
+        if op == 'cmp' and re.fullmatch(r'cmp r[a-z0-9]+,r14', text):
+            return 'memory limit comparison'
+        if op != 'lea' and '[r13' in text:
+            return 'indexed guest memory'
+        if op in ('and', 'or', 'xor', 'shl', 'shr', 'sar', 'rol', 'ror', 'bt'):
+            return 'bit operation'
+        if op in ('add', 'sub', 'imul', 'inc', 'dec') and '[' not in text and 'r13' not in text:
+            return 'integer arithmetic'
     if op == 'lea':
         return 'address calculation'
     if op == 'jmp':
@@ -43,7 +55,7 @@ def category(instruction):
     return 'other'
 
 
-def costs(directory, row):
+def costs(directory, row, detailed=False):
     digest = row['image_sha256']
     if not re.fullmatch('[a-f0-9]{64}', digest):
         raise ValueError('invalid image digest')
@@ -57,7 +69,7 @@ def costs(directory, row):
         if not 0 <= pc < len(image) or count <= 0:
             raise ValueError(f'invalid sample at {offset}')
         # Starting at the PC avoids decoding inline tables as instructions.
-        counts[category(disassemble(path, pc))] += count
+        counts[category(disassemble(path, pc), detailed)] += count
     if sum(counts.values()) != row['in_image']:
         raise ValueError('inconsistent sample count')
     return dict(counts.most_common())
@@ -67,6 +79,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('images', type=Path)
     parser.add_argument('profiles', type=Path, nargs='+')
+    parser.add_argument('--detailed', action='store_true',
+                        help='split out guest accesses, limit checks, bit operations and arithmetic')
     args = parser.parse_args()
     result = {}
     for path in args.profiles:
@@ -75,7 +89,14 @@ def main():
             if name in result:
                 raise ValueError(f'duplicate export {name}, compare builds separately')
             result[name] = dict(profile=path.name, image_sha256=row['image_sha256'],
-                                in_image=row['in_image'], samples=costs(args.images, row))
+                                in_image=row['in_image'], samples=costs(args.images, row, args.detailed))
+            if report.get('kind') == 'projects':
+                module = report['modules'][name]
+                if (module['input_sha256'] != row['input_sha256'] or
+                        module['result_sha256'] != row['expected_sha256']):
+                    raise ValueError(f'inconsistent project fixtures for {name}')
+                for key in ('wasm_sha256', 'input_sha256', 'result_sha256'):
+                    result[name][key] = module[key]
     print(json.dumps(result, indent=2))
 
 

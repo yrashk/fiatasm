@@ -5,6 +5,7 @@ Run from repo root with the dependencies of wasm_clang_bench.py, plus GNU
 objdump and cc. The timer and signal handler live only in a disposable child.
 
 python3 spikes/wasm_profile.py clang --library build/libfiatwasm.so --cpu 3 --output /tmp/clang.json
+python3 spikes/wasm_profile.py projects --cache build/wasm-projects --cpu 1 --output /tmp/projects.json
 python3 spikes/wasm_profile.py assembler --library build/libfiatwasm.so --cpu 3 --output /tmp/assembler.json
 """
 
@@ -99,47 +100,65 @@ def record(tmp, api, lib, program, invoke, verify, args):
                 regions_128_bytes=dict(sorted(regions.items())), hot=hot)
 
 
+def batch(tmp, api, lib, args, wasm, name, inputs, expected, rows, output):
+    lib.fw_instance_memory.argtypes = [c.c_void_p, c.POINTER(c.c_size_t)]
+    lib.fw_instance_memory.restype = c.c_void_p
+    with ExitStack() as stack:
+        module = Module(lib, stack, wasm)
+        field = ('batch_' + name).encode()
+        program = own(stack, lib.fw_free, lib.fw_export, module.handle, field, len(field))
+        instance = module.instance()
+        offset = lib.fw_instance_grow(instance, 4) * 65536
+        size = c.c_size_t()
+        base = lib.fw_instance_memory(instance, c.byref(size))
+        if len(inputs) > output or not base or offset < 0 or offset + output + len(expected) > size.value:
+            raise RuntimeError('invalid guest memory range')
+        data = base + offset
+        arg, out = c.c_uint64(offset), c.c_uint64()
+
+        def invoke():
+            return lib.fw_invoke(instance, program, c.byref(arg), 1, c.byref(out))
+
+        def reset():
+            c.memmove(data, inputs, len(inputs))
+            c.memset(data + output, 0xa5, len(expected))
+
+        def verify(status):
+            if (status or out.value != rows or
+                    c.string_at(data + output, len(expected)) != expected):
+                raise AssertionError(f'{name} failed Node comparison, status {status}')
+            reset()
+
+        reset()
+        verify(invoke())
+        print(name, flush=True)
+        row = record(tmp, api, lib, program, invoke, verify, args)
+        row.update(node_rows=rows, expected_sha256=sha256(expected).hexdigest())
+        row['input_sha256'] = sha256(inputs).hexdigest()
+        return row
+
+
 def clang(tmp, api, lib, args):
     import wasm_clang_bench as bench
     exports = dict.fromkeys(bench.wasm_workloads.EXPORTS, (32, 1))
     source, wasm = bench.fixtures(tmp, 'workloads', exports, 1)
     results = {}
-    lib.fw_instance_memory.argtypes = [c.c_void_p, c.POINTER(c.c_size_t)]
-    lib.fw_instance_memory.restype = c.c_void_p
     for name, inputs, expected in bench.vectors(source, exports):
-        with ExitStack() as stack:
-            module = Module(lib, stack, wasm)
-            field = ('batch_' + name).encode()
-            program = own(stack, lib.fw_free, lib.fw_export, module.handle, field, len(field))
-            instance = module.instance()
-            offset = lib.fw_instance_grow(instance, 4) * 65536
-            size = c.c_size_t()
-            base = lib.fw_instance_memory(instance, c.byref(size))
-            if not base or offset < 0 or offset + bench.OUT + len(expected) > size.value:
-                raise RuntimeError('invalid guest memory range')
-            data = base + offset
-            arg, out = c.c_uint64(offset), c.c_uint64()
-
-            def invoke():
-                return lib.fw_invoke(instance, program, c.byref(arg), 1, c.byref(out))
-
-            def reset():
-                c.memmove(data, inputs, len(inputs))
-                c.memset(data + bench.OUT, 0xa5, len(expected))
-
-            def verify(status):
-                if (status or out.value != bench.COUNT or
-                        c.string_at(data + bench.OUT, len(expected)) != expected):
-                    raise AssertionError(f'{name} failed Node comparison, status {status}')
-                reset()
-
-            reset()
-            verify(invoke())
-            print(name, flush=True)
-            row = record(tmp, api, lib, program, invoke, verify, args)
-            row.update(node_rows=bench.COUNT, expected_sha256=sha256(expected).hexdigest())
-            results[name] = row
+        results[name] = batch(tmp, api, lib, args, wasm, name, inputs, expected, bench.COUNT, bench.OUT)
     return wasm, results
+
+
+def projects(tmp, api, lib, args):
+    import wasm_projects_bench as suite
+    names = args.projects or list(suite.SOURCES)
+    if len(set(names)) != len(names) or not set(names).issubset(suite.SOURCES):
+        raise ValueError(f'choose distinct projects from {list(suite.SOURCES)}')
+    modules, results = {}, {}
+    for name in names:
+        wasm, inputs, expected, modules[name] = suite.prepare(name, args.cache, args.offline)
+        results[name] = batch(tmp, api, lib, args, wasm, name, inputs, expected,
+                              suite.ROWS, suite.bench.OUT)
+    return modules, results
 
 
 def assembler(tmp, api, lib, args):
@@ -166,28 +185,34 @@ def child(args):
                   limitations='Statistical samples, subject to timer resolution, instruction skid, '
                               'aliasing and preemption. Outside counts include callbacks and runtime. '
                               'Profiled CPU time includes timer overhead and is not a benchmark.')
-    if args.kind == 'clang':
+    if args.kind in ('clang', 'projects'):
         report['seconds_per_export'] = args.seconds
         report['limitations'] += ' Timer continues during result checks and buffer resets.'
     with tempfile.TemporaryDirectory() as directory:
         tmp = Path(directory)
         api = profiler(tmp)
-        run = clang if args.kind == 'clang' else assembler
-        wasm, report['results'] = run(tmp, api, lib, args)
-        report['wasm_sha256'] = sha256(wasm).hexdigest()
+        if args.kind == 'projects':
+            report['modules'], report['results'] = projects(tmp, api, lib, args)
+        else:
+            run = clang if args.kind == 'clang' else assembler
+            wasm, report['results'] = run(tmp, api, lib, args)
+            report['wasm_sha256'] = sha256(wasm).hexdigest()
     args.output.write_text(json.dumps(report, indent=2) + '\n')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('kind', choices=('clang', 'assembler'))
+    parser.add_argument('kind', choices=('clang', 'projects', 'assembler'))
+    parser.add_argument('--cache', type=Path, default=host.ROOT / 'build/wasm-projects')
+    parser.add_argument('--projects', nargs='+', help='subset of the upstream C libraries')
+    parser.add_argument('--offline', action='store_true', help='use cached upstream sources')
     parser.add_argument('--library', type=Path, default=host.ROOT / 'build/libfiatwasm.so')
     parser.add_argument('--wasm', type=Path, default=host.ROOT / 'build/fiat.wasm')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--dump-dir', type=Path, help='save JIT images by SHA-256 for offline inspection')
     parser.add_argument('--cpu', type=int, default=3)
     parser.add_argument('--period-ns', type=int, default=4500000)
-    parser.add_argument('--seconds', type=float, default=6., help='minimum CPU seconds per Clang export')
+    parser.add_argument('--seconds', type=float, default=6., help='minimum CPU seconds per batch export')
     args = parser.parse_args()
     if not (0 < args.seconds <= 3600 and 100000 <= args.period_ns < 1000000000):
         parser.error('invalid duration or period')
