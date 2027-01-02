@@ -6,6 +6,58 @@ frequency varied, so compare engines within each run. Each section links the
 raw samples for that experiment. The mixed baseline uses the default C99 `-O2` build.
 Wasmtime 36.0.0 uses Cranelift's speed setting.
 
+## Byte transfers and counted loops at `ab4967f`
+
+The [shared rules](../../docs/WASM.md#compiling-raw-bytes-in-fiat-rules)
+kept byte-indexed transfers in registers and recognized more loops in
+the original binary. On x86-64 the adjacent byte search checks 16 pairs
+at once. The Adler loop uses SSE2 to sum 16 bytes with weights 16 to 1.
+
+All 15 batches matched the Node results. The rules beat Wasmtime on all
+11 Clang medians. The four upstream projects still took 2.2 to 4.1 times
+as long as Wasmtime. The [samples and hashes](rules-x64-ab4967f.json)
+use the [batch protocol](../../docs/WASM.md#check-the-clang-workloads-and-scalar-functions)
+with three warmups and 31 timed batches on CPU 1. Each rules-only ELF
+ran separately from the mixed and Wasmtime benchmarks. The linked
+self-host check overlapped the first project runs. Times are median
+thread CPU ns per row or call.
+
+| Export | Rules only | Mixed `792935e` | Wasmtime 36 |
+| --- | ---: | ---: | ---: |
+| string_search | 86.60 | 128.39 | 206.08 |
+| sort | 165.87 | 137.10 | 311.05 |
+| djb2 | 165.55 | 139.02 | 213.57 |
+| adler32 | 155.69 | 178.82 | 275.99 |
+| interpreter | 799.53 | 795.37 | 908.80 |
+| mul_add64 | 0.67 | 0.69 | 1.87 |
+| gcd | 74.78 | 70.63 | 115.50 |
+| sum | 0.66 | 0.46 | 2.22 |
+| popcnt | 0.47 | 0.47 | 1.80 |
+| quotient | 0.68 | 0.69 | 2.15 |
+| minimum64 | 0.50 | 1.07 | 2.65 |
+| jsmn | 1094.25 | 280.48 | 303.09 |
+| lz4 | 142.18 | 60.32 | 64.78 |
+| qoi | 1603.01 | 629.27 | 650.00 |
+| heatshrink | 11002.81 | 2509.64 | 2678.32 |
+
+The callable `fiat.wasm` image shrank from 53,805 to 51,949 bytes.
+The JIT and linked executable both reproduced all 32,628 bytes of
+`build/fiat-x64`. Each timed JIT invocation assembled `src/fiat-x64.fi`
+with a fresh frame. Times include callbacks and exclude compilation,
+setup and verification.
+
+| Engine | Median CPU seconds | Range over four runs |
+| --- | ---: | ---: |
+| Rules `ab4967f` | 12.13 | 11.09–16.82 |
+| Rules `c81155c` | 17.53 | 14.89–21.91 |
+| Mixed `792935e` | 14.94 | 12.87–17.21 |
+| Wasmtime 36 | 20.01 | 16.17–22.18 |
+
+Each round ran both rules images before and after the comparison
+benchmarks. The second round reversed the image order. Other tests
+ran on a separate CPU. The ranges overlap and load varied, so the
+size of the win remains uncertain.
+
 ## Scalar map selection at `8ac34cb`
 
 The [binary selector](../../lib/wasm-binary-map-x64.fi) recognizes a

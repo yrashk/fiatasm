@@ -28,7 +28,18 @@ The x64 rules also fold a scaled byte index into the address of an i64
 load or store. A successful byte read proves memory contains at least one
 64 KiB page. With a shift of at most three and a one- or two-byte
 displacement, the last byte is at most 16383 + 255 × 8 + 7. Longer
-displacements keep the ordinary bounds check.
+displacements normally keep the bounds check. For a complete
+[transfer between byte-indexed cells](../lib/wasm-binary-transfer-x64.fi),
+the selector accepts displacements up to 63,488. The largest cell ends
+at byte 63,488 + 255 × 8 + 7 = 65,535. An indirect address computed
+from a cell still needs a separate check.
+
+The [counted loop rules](../lib/wasm-binary-loops-x64.fi) recognize
+byte sums, adjacent byte searches, affine updates, folds and insertion
+sorts. The search needs 17 readable bytes to check 16 pairs at once.
+It resumes the original loop at the first zero or matching pair, or
+when fewer than 17 bytes remain. The weighted sum leaves a final
+group of four bytes for scalar code to reconstruct the live locals.
 
 For a counted loop over 32-bit words or pairs of 32- or 64-bit words,
 the [x64 selector](../lib/wasm-binary-map-x64.fi) checks the complete
@@ -94,7 +105,7 @@ For direct calls, recursion and overlapping copies, run the following
 pairs of fixture and export through the same entry test.
 
 ```sh
-for pair in 'calls outer' 'calls count' 'recursive count' 'bulk bulk' 'multi multi' 'switch switch' 'pins pins' 'fetch fetch' 'indirect indirect' 'load load' 'indexed table' 'indexed edge' 'negative negative' 'maps xmap' 'maps xskip' 'maps xoverlap' 'maps xeffect'
+for pair in 'calls outer' 'calls count' 'recursive count' 'bulk bulk' 'multi multi' 'switch switch' 'pins pins' 'fetch fetch' 'indirect indirect' 'load load' 'indexed table' 'indexed edge' 'negative negative' 'maps xmap' 'maps xskip' 'maps xoverlap' 'maps xeffect' 'transfers yload' 'transfers ystore' 'transfers zcopy' 'transfers zadd' 'vectors vpair' 'vectors vsum'
 do
     set -- $pair
     build/fiat0 "$t/$1.fi" build/input.wasm
