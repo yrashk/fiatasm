@@ -38,6 +38,8 @@ def state_api(path=None):
     for release in (lib.fw_module_free, lib.fw_instance_free):
         release.argtypes = [ptr]
         release.restype = None
+    lib.fw_instance_memory.argtypes = [ptr, c.POINTER(size)]
+    lib.fw_instance_memory.restype = ptr
     lib.fw_global_get.argtypes = [ptr, ptr, size, c.POINTER(c.c_uint64)]
     lib.fw_global_get.restype = c.c_char_p
     lib.fw_global_read.argtypes = [*lib.fw_global_get.argtypes, size]
@@ -310,7 +312,7 @@ def window(lib):
         path = Path(tmp) / 'window.wasm'
         subprocess.run(['build/fiat0', 'tests/wasm_window.fi', path], check=True)
         module = Module(lib, stack, path.read_bytes())
-        module.link(['pair', 'prefix', 'reuse', 'fold'])
+        module.link(['pair', 'prefix', 'reuse', 'fold', 'advance'])
         guest = module.instance()
         for addr, data in [(0, [65, 66, 65, 255]), (65532, [252, 253, 65, 4]),
                            (65533, None), (65534, None), (65535, None),
@@ -344,6 +346,18 @@ def window(lib):
         # so the fold can finish at the last byte without looking past it.
         module.check(guest, 'pair', [0, 0], (1, 65))
         module.check(guest, 'fold', [65535, 0, 255], (65536, 0xffffffff, 0))
+        for seed in (0, 1, 0x7fffffff, 0x80000000, 0xffffffff):
+            x = (seed * -7 - 13) & 0xffffffff
+            y = (x * -7 - 13) & 0xffffffff
+            for addr in (65534, 65535):
+                trap = 14 if addr == 65535 else 0
+                module.check(guest, 'advance', [addr, seed], None if trap else y, trap)
+                for instance in (guest, module.aot):
+                    length = c.c_size_t()
+                    base = lib.fw_instance_memory(instance, c.byref(length))
+                    assert base and length.value == 65536
+                    expected = bytes([(x >> 11) & 255, (y >> 11) & 255])
+                    assert c.string_at(base + addr, 65536 - addr) == expected[:65536 - addr]
         if platform.machine() == 'x86_64':
             pair, _ = image(lib, module.programs['pair'])
             prefix, _ = image(lib, module.programs['prefix'])
@@ -355,8 +369,6 @@ def window(lib):
 
 
 def scan(lib):
-    lib.fw_instance_memory.argtypes = [c.c_void_p, c.POINTER(c.c_size_t)]
-    lib.fw_instance_memory.restype = c.c_void_p
     lib.fw_instance_grow.argtypes = [c.c_void_p, c.c_uint32]
     lib.fw_instance_grow.restype = c.c_int
     with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
@@ -428,8 +440,6 @@ def insert(lib):
     import random
     import struct
 
-    lib.fw_instance_memory.argtypes = [c.c_void_p, c.POINTER(c.c_size_t)]
-    lib.fw_instance_memory.restype = c.c_void_p
     with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
         path = Path(tmp) / 'insert.wasm'
         subprocess.run(['build/fiat0', 'tests/wasm_insert.fi', path], check=True)
