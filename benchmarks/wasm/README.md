@@ -6,6 +6,88 @@ frequency varied, so compare engines within each run. Each section links the
 raw samples for that experiment. Fiat uses the default C99 `-O2` build.
 Wasmtime 36.0.0 uses Cranelift's speed setting.
 
+## Fewer x64 transfers and shared byte dispatch
+
+At `7a91cad`, Fiat used less median execution CPU time than Wasmtime
+on the four [upstream kernels](projects-x64-cut.json) and five
+[Clang workloads](clang-x64-cut.json) below. Each row reports CPU
+nanoseconds per guest call. CPU 1 ran 90 samples per engine with
+rotating order after the repository checks finished. Each upstream
+sample processed 512 small records and each Clang sample made 10,000
+calls. Compilation, setup and result checks are outside the timer.
+Wins count pairs in which Fiat at `7a91cad` used less CPU than Wasmtime.
+
+| Kernel | Fiat 61c4c15 | Fiat 7a91cad | Wasmtime 36 | Wins |
+|---|---:|---:|---:|---:|
+| jsmn parse | 397.81 | 306.43 | 315.00 | 50/90 |
+| LZ4 decompress | 71.94 | 59.55 | 64.14 | 78/90 |
+| QOI decode | 875.17 | 582.42 | 601.14 | 56/90 |
+| Heatshrink decode | 6,078.21 | 2,817.22 | 3,384.33 | 57/90 |
+| string_search | 103.99 | 111.13 | 148.20 | 82/90 |
+| sort | 145.57 | 153.26 | 324.07 | 87/90 |
+| djb2 | 141.58 | 145.86 | 206.31 | 81/90 |
+| adler32 | 277.83 | 281.93 | 310.55 | 65/90 |
+| interpreter | 785.64 | 760.13 | 953.66 | 83/90 |
+
+The geometric mean of Fiat's median time divided by Wasmtime's was
+0.924 upstream and 0.711 on Clang. Fiat won 241/360 and 398/450
+pairs respectively. The four kernels use the same source, input and
+output hashes as the [earlier run](#upstream-c-libraries). Both JIT
+and linked AOT matched all 98,304 output bytes per project. The jsmn
+and QOI margins are small. Small synthetic inputs, CPU frequency
+changes and shared-host noise limit how far these results generalize.
+Four Clang medians rose 1.5–6.9% against the previous Fiat build.
+Wasmtime still won all six small scalar exports.
+
+A [separate jsmn comparison](jsmn-21fb0b7.json) against the draft PR
+at `21fb0b7` measured 383.54 ns for the draft, 307.11 ns for `7a91cad`
+and 315.58 ns for Wasmtime. Fiat won 76/90 pairs against the draft
+and 49/90 against Wasmtime. The recovery against the draft is clearer
+than the small lead over Wasmtime.
+
+In [six full assembly rounds](selfhost-cut.json) on CPU 3, Fiat took
+15.97 CPU seconds versus 18.22 for Wasmtime and won five pairs.
+All 18 assemblies reproduced the 32,472 native bytes. The baseline
+measured 13.90 seconds even though the 6,804-byte entry was identical
+in both Fiat builds. The current build ranged from 13.34 to 21.87
+seconds. Treat the size of the lead with caution. Median compilation
+cost was 332 ms for Fiat and 9.46 ms for Wasmtime.
+
+### Where the transfers went
+
+The [rules](../../docs/WASM.md#removing-transfers-on-x64) combine
+comparisons with branches, reuse register operands across stores and
+specialize loops with checked fallbacks. The [dynamic counts](transfers-cut.json)
+cover one complete 512-record batch per project per build. Transfers count
+register-to-register MOV instructions plus MOVD and MOVQ between integer
+and XMM registers. Stack accesses are instructions addressing the Wasm
+operand stack through rbx. These are instruction visits in Unicorn 2.1.4.
+A repeated string instruction can generate several visits.
+
+| Project | Transfers before | Transfers after | Stack before | Stack after |
+|---|---:|---:|---:|---:|
+| jsmn | 513,100 | 428,469 | 158,722 | 23,554 |
+| LZ4 | 56,376 | 54,328 | 14,338 | 8,194 |
+| QOI | 456,801 | 370,166 | 428,504 | 29,186 |
+| Heatshrink | 3,740,259 | 1,297,092 | 591,589 | 583,651 |
+
+QOI added 58,777 general-register moves while removing 145,412 XMM
+transfers. LZ4 added 3,072 frame accesses. The profiler and counter
+produced matching entry hashes for all eight images. See the sampled
+[project profiles](profile-projects-cut.json), [instruction groups](costs-projects-cut.json),
+[Clang profiles](profile-clang-cut.json), [assembler profile](profile-assembler-cut.json)
+and [combined counts](costs-cut.json). Other checks ran during sampling.
+
+Follow the [reproduction steps](#reproduce-the-wider-comparison)
+with libraries built at `61c4c15` and `7a91cad`. For the transfer counts
+install Python Unicorn 2.1.4 and put WABT's wasm-objdump on PATH.
+Use the same cache, libraries and output from the project timing run.
+
+```sh
+python3 spikes/wasm_transfers.py build/projects.json --cache build/wasm-projects \
+    --baseline "$old" --current "$current" --output build/transfers.json
+```
+
 ## Eight locals and calls on x64
 
 The [allocator](../../docs/WASM.md#locals-across-loop-back-edges) at
