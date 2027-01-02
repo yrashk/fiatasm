@@ -248,3 +248,44 @@ rule
     mov addr, index
     wc.set n, addr
 end
+
+; Check adjacent fields in place. Both conditions branch to the
+; same label. If either address may wrap or cross a memory boundary,
+; keep the short circuit and check each effective address separately.
+@from "Intel SDM vol 2A, CMP r/m32,imm8 (83 /7 ib)"
+@says "the second field is read only when the first differs from the sentinel"
+rule
+    wc.get a:reg, ptr, i32
+    wc.load4 a, 0
+    wc.const b:reg, mark
+    wc.i32.eq a, b
+    wc.br_if a, depth
+    wc.get a, ptr, i32
+    wc.const b, 4
+    wc.i32.add a, b
+    wc.load4 a, 0
+    wc.const b, mark
+    wc.i32.ne a, b
+    wc.br_if a, depth
+=> if (a != b) & ((mark <= 127) | (mark >= 0xffffff80))
+    wc.get a, ptr, i32
+    lea r3, [a + 8]
+    jb s4, r3, .edge
+    x.sib_rm 0x40, 0x83, 7, s3, a, 1, 0
+    emit 1, mark & 255
+    wc.flag_branch je, jne, depth
+    x.sib_rm 0x40, 0x83, 7, s3, a, 1, 4
+    emit 1, mark & 255
+    wc.flag_branch jne, je, depth
+    jmp .done
+.edge:
+    mov b, a
+    wc.load4 b, 0
+    wc.imm32 7, b, mark
+    wc.flag_branch je, jne, depth
+    wc.imm32 0, a, 4
+    wc.load4 a, 0
+    wc.imm32 7, a, mark
+    wc.flag_branch jne, je, depth
+.done:
+end

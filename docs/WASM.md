@@ -324,9 +324,11 @@ Each incoming edge sees the same mapping.
 
 Eligible integer loops use r15, r10, r9 and r8. A slot needs at
 least four references in a leaf loop or eight if the function makes
-calls. The [lowering](../tools/fm/wasm_emit.h) reserves r9 for switches
-and indirect calls. It withholds r9 and r8 when the operand cache reaches
-five and four words respectively. The remaining candidates need at least
+calls. The [lowering](../tools/fm/wasm_emit.h) reserves r9 for indirect
+calls. A switch after a cache flush can use rcx when r9 holds a local.
+A peak of five or four live operands still excludes r9 or r8 respectively.
+Folding an immediate restores the previous peak because the constant
+never occupies a physical register. The remaining candidates need at least
 16 references for a register in XMM9–XMM12. SSE2 MOVD transfers the low
 32 bits and clears the upper bits on reads. XMM0–XMM8 remain available
 to the packed loop rules. These thresholds count static references.
@@ -337,7 +339,8 @@ The outer entry saves r15 if any function pins a local. A pinned caller
 saves its own r15 across direct calls. Both saves include a padding word
 to maintain SysV stack alignment. C callbacks preserve r15 under that ABI.
 Before a call the caller writes volatile pins to its frame, before host
-argument setup can overwrite them. On return it reloads them before
+argument setup can overwrite them. MOVD saves and restores XMM pins
+directly between the register and its frame slot. On return it reloads them before
 testing the status in rax. Each recursive invocation has its own frame.
 The [eight-local fixture](../tests/wasm_many.fi) checks direct calls,
 indirect host calls, recursion, exhaustion, callback errors and recovery.
@@ -351,6 +354,37 @@ store consumes a stack word. Neither emits machine code. They keep a
 rewrite from spanning a change in ownership unless it explicitly matches
 the transition. The [window tests](../tests/wasm_window.fi) include
 a redundant local write that frees a register between two partial sums.
+
+### Removing transfers on x64
+
+The [transfer rules](../lib/wasm-transfer-x64.fi) consume compares and
+bulk copies before the compiler writes their operands to the Wasm stack.
+A branch can compare directly against a pinned local or a frame word.
+An eight-byte copy loads the entire source before storing. Longer
+overlapping copies preserve the direction required by Wasm.
+
+The rules below match operations in the lowered program. They use no
+module names, export names or profiling data at compile time.
+
+- [Byte classes](../lib/wasm-class-x64.fi) combine a switch and range
+  checks into a 256-byte classifier. Each successful step writes the
+  cursor before reading another byte because that write can change the
+  input. An unfamiliar branch destination keeps the original switch.
+  [Adjacent field checks](../lib/wasm-scan-x64.fi) retain short-circuit
+  behavior when the second load might trap.
+- [Bit and window loops](../lib/wasm-bits-x64.fi) read multiple bits
+  across a refill and copy from a circular window. They keep a checked
+  fallback for exceptional states and preserve overlapping copies.
+- [Packed stores and tag dispatch](../lib/wasm-pixels-x64.fi) share
+  a word across repeated records. A partial record near the memory limit
+  uses byte stores in source order. Two tags with a common three-field
+  payload can share the loads. When the fourth field is absent, the
+  generated code selects the already checked tag address before loading
+  and retains the previous field value.
+
+The [byte](../tests/wasm_class.py), [bit](../tests/wasm_bits.py) and
+[packed record](../tests/wasm_pixels.py) tests check JIT and linked AOT
+results and memory contents, including writes visible after a trap.
 
 ### Loop rules on x64
 

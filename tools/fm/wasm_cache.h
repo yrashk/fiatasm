@@ -79,6 +79,7 @@ static int cache_instruction(Reader *r, const struct opcode *op, uint64_t value,
         words[n].local = 0;
         if (op->imm == W_I32) value = (uint32_t)value;
         l->constant_at = l->len;
+        l->peak_before_constant = l->cache_peak;
         l->constant_value = value;
         emit_line(r, "wc.const r%u, 0x%" PRIx64 "\n", words[n].reg, value);
         ++l->cached;
@@ -134,6 +135,8 @@ static int cache_instruction(Reader *r, const struct opcode *op, uint64_t value,
             /* Replace the immediately preceding constant. No instruction
              * or branch target can intervene between these two operations. */
             l->len = constant_at;
+            /* The folded operand never occupies a physical register. */
+            l->cache_peak = l->peak_before_constant;
             emit_line(r, "wc.%s_imm r%u, 0x%" PRIx64 "\n", name, words[n-2].reg,
                       l->constant_value);
         } else {

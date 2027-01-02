@@ -87,6 +87,7 @@ typedef struct {
     unsigned loop_seen, calls_seen, extra_pins_safe, cache_peak, uses_selector;
     unsigned cached;
     size_t constant_at;
+    unsigned peak_before_constant;
     uint64_t constant_value;
     struct cached_word {
         unsigned reg, local;

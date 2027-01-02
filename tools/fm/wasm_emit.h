@@ -135,7 +135,7 @@ static void select_pin(Lower *l) {
      * invocations. A count of 255 marks a slot used by a stack rule. */
     /* r10 is free in the restricted integer subset below. r9 and
      * r8 are free only if the operand cache never grows into them.
-     * A switch reserves r9 for its selector. */
+     * Indirect calls reserve r9. A br_table can use r3 after cache flush. */
     int loop = l->loop_seen && l->extra_pins_safe;
     unsigned available[] = {1, loop, loop && !l->uses_selector && l->cache_peak < 5,
                             loop && l->cache_peak < 4, loop, loop, loop, loop};
@@ -253,7 +253,6 @@ static void emit_instruction(Reader *r, const struct opcode *op, uint64_t value,
          * Calls spill volatile pins. Indirect calls reserve the selector. */
         if (l->extra_pins_safe) {
             if (!strcmp(name, "loop")) l->loop_seen = 1;
-            if (op->imm == W_LABELS) l->uses_selector = 1;
             if (!strcmp(name, "w.call") || !strcmp(name, "call_indirect")) {
                 l->calls_seen = 1;
                 if (!strcmp(name, "call_indirect")) l->uses_selector = 1;
