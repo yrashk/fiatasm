@@ -171,6 +171,52 @@ It measures the mixed compilers and Wasmtime via their host APIs. The
 standalone Fiat executable runs separately and calls its entry directly.
 Small differences can reflect call overhead or machine load.
 
+### Check the Clang workloads and scalar functions
+
+The same Linux fixture runner accepts the original batch modules and
+Node vectors from `spikes/wasm_clang_bench.py`. To retain the temporary
+test files, call the benchmark's existing fixture functions from the
+repository root. This step only prepares test inputs and expected results.
+
+```sh
+PYTHONPATH=spikes python3 - <<'PY'
+from pathlib import Path
+import wasm_clang_bench as bench
+
+cache = Path("build/clang-inputs")
+cache.mkdir(exist_ok=True)
+for group, exports, repeat in [
+    ("workloads", dict.fromkeys(bench.wasm_workloads.EXPORTS, (32, 1)), 1),
+    ("scalar", bench.wasm_clang.EXPORTS, 16),
+]:
+    original, _ = bench.fixtures(cache, group, exports, repeat)
+    for name, inputs, expected in bench.vectors(original, exports):
+        (cache / (name + ".bin")).write_bytes(inputs)
+        (cache / (name + ".out")).write_bytes(expected)
+PY
+```
+
+Compile the original binaries with Fiat. This example checks the sort
+workload. For the other workloads substitute `string_search`, `djb2`,
+`adler32` or `interpreter`.
+
+```sh
+set -e
+cache=build/clang-inputs
+group=workloads
+name=sort
+calls=10000
+build/fiat-x64 "tests/wasm-rules/$group-x64.fi" "build/$name.run" \
+    "$cache/$group-batch.wasm" "batch_$name" "$cache/$name.bin" "$cache/$name.out"
+taskset -c 1 "build/$name.run" > "build/$name.ns"
+od -An -tu8 -w8 -v "build/$name.ns" | sort -n | awk -v n="$calls" 'NR==16 {print $1/n " ns/call"}'
+```
+
+For scalar functions use `group=scalar` and `calls=160000`. The exports
+are `mul_add64`, `gcd`, `sum`, `popcnt`, `quotient` and `minimum64`.
+Run the existing Clang benchmark with `--cpu 1 --samples 31` to obtain
+the comparison. Verify the two batch SHA-256 values against its report.
+
 ## Earlier mixed C and Fiat implementation
 
 The remaining sections describe the existing mixed compiler, including
