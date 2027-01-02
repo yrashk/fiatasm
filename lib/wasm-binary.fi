@@ -11,8 +11,11 @@ include "wasm-simd.fi"
 include "wasm-binary-simd-int.fi"
 include "wasm-binary-module.fi"
 include "wasm-binary-state.fi"
+include "wasm-binary-data.fi"
 include "wasm-binary-imports.fi"
 include "wasm-binary-tables.fi"
+include "wasm-tables.fi"
+include "wasm-binary-refs.fi"
 
 ; Raw octet states. The remaining states consume unsigned LEB32 fields.
 let wb_header = 0
@@ -40,11 +43,15 @@ let wb_run = 19
 rule wb.begin data, selector
     ghost wb_wide[0] = 0
     ghost wb_table[0] = 0
+    ghost wb_table_words[0] = 0
+    ghost wb_items[0] = 0
     ghost wb_elements[0] = 0
-    ghost wb_entries[0] = 0
     ghost wb_imports[0] = 0
     ghost w_nglobals[0] = 0
     ghost wb_memory[0] = 0
+    ghost wb_has_count[0] = 0
+    ghost wb_segments[0] = 0
+    ghost wb_data_seen[0] = 0
     ghost wb_globals[0] = 0
     ghost wb_global_count[0] = 0
     ghost wb_min[0] = 0
@@ -95,6 +102,12 @@ end
 
 @says "Read each vector within its section. Code and function counts must agree."
 rule wb.field state, num
+    if state == wb_gfunc
+        assert num < wb_functions[0], "unknown Wasm function in initializer"
+        ghost wb_declared[num] = 1
+        ghost wb_initial[wb_global_slot[wb_index[0]]] = num + 1
+        ghost wb_state[0] = wb_gend
+    end
     if state == wb_vinit
         assert num == 12, "expected Wasm vector initializer"
         wb.raw_global 16
@@ -109,65 +122,17 @@ rule wb.field state, num
         end
     end
     if state == wb_count
-        assert num > 0, "missing Wasm section entry"
-        ghost wb_index[0] = 0
-        ghost wb_countdown[0] = num
-        if wb_expected[0] == 1
-            ghost wb_ntypes[0] = num
-            ghost wb_state[0] = wb_form
+        if wb_expected[0] == 12
+            ghost wb_segments[0] = num
+            ghost wb_has_count[0] = 1
+            wb.next 10
+        else
+            wb.section_count num
         end
-        if wb_expected[0] == 2
-            ghost wb_imports[0] = num
-            ghost wb_state[0] = wb_nchars
-            ghost wb_field_name[0] = 0
-        end
-        if wb_expected[0] == 3
-            ghost wb_functions[0] = num + wb_imports[0]
-            ghost wb_index[0] = wb_imports[0]
-            ghost wb_countdown[0] = wb_functions[0]
-            ghost wb_state[0] = wb_typeidx
-        end
-        if wb_expected[0] == 4
-            assert num == 1, "expected one Wasm table"
-            ghost wb_table[0] = 1
-            ghost wb_state[0] = wb_ref_type
-        end
-        if wb_expected[0] == 9
-            ghost wb_elements[0] = 1
-            ghost wb_state[0] = wb_elem_flags
-        end
-        if wb_expected[0] == 5
-            assert num == 1, "multiple Wasm memories"
-            ghost wb_memory[0] = 1
-            ghost wb_state[0] = wb_mem_flags
-        end
-        if wb_expected[0] == 6
-            ghost wb_global_count[0] = num
-            ghost wb_state[0] = wb_gtype
-        end
-        if wb_expected[0] == 11
-            ghost wb_state[0] = wb_segment
-        end
-        if wb_expected[0] == 7
-            ghost wb_state[0] = wb_nchars
-        end
-        if wb_expected[0] == 10
-            if wb_by_index[0]
-                assert (wb_target[0] >= 0) & (wb_target[0] < wb_functions[0]), "unknown Wasm function index"
-            end
-            assert wb_found[0], "unknown Wasm export"
-            assert num + wb_imports[0] == wb_functions[0], "Wasm code count mismatch"
-            ghost wb_index[0] = wb_imports[0]
-            ghost wb_linked[0] = (wb_functions[0] > 1) | (wb_globals[0] > 0) | wb_memory[0] | wb_table[0]
-            ghost wb_calls[0] = 0
-            if last(wb_calls[0])
-                ghost wb_linked[0] = 1
-            end
-            if wb_found[0] & wb_linked[0]
-                wb.wrapper wb_target[0]
-            end
-            ghost wb_state[0] = wb_body
-        end
+    end
+    if state == wb_data_memory
+        assert num == 0, "unknown Wasm data memory"
+        ghost wb_state[0] = wb_offset_op
     end
     if state == wb_minimum
         ghost wb_min[0] = num
@@ -181,11 +146,10 @@ rule wb.field state, num
         wb.limits num
     end
     if state == wb_segment
-        assert num == 0, "expected active Wasm data in memory zero"
-        ghost wb_state[0] = wb_offset_op
+        wb.segment num
     end
     if state == wb_data_size
-        wb.active num
+        wb.data_bytes num
     end
     if state == wb_nparams
         assert num <= 65536, "too many Wasm parameters"
@@ -238,6 +202,7 @@ rule wb.field state, num
     end
     if state == wb_funcidx
         if wb_export_kind[0] == 0
+            ghost wb_declared[num] = 1
             assert num < wb_functions[0], "unknown Wasm function"
         end
         if wb_export_kind[0] == 1
@@ -312,7 +277,7 @@ rule wb.byte octet
     if (.s != wb_header) & (.s != wb_section) & (.s != wb_size) & (.s != wb_complete)
         assert .p < wb_limit[0], "Wasm section overrun"
     end
-    if ((.s >= wb_size) & (.s < wb_gvalue)) | (.s >= wb_table_min) | (.s == wb_vinit)
+    if ((.s >= wb_size) & (.s < wb_gvalue)) | (.s >= wb_table_min) | (.s == wb_vinit) | (.s == wb_data_memory) | (.s == wb_gfunc)
         wb.unsigned .s, octet
     end
     if (.s == wb_offset) | (.s == wb_gvalue)
@@ -333,14 +298,14 @@ rule wb.byte octet
         if .s == wb_complete
             assert .p == wb_limit[0], "Wasm code section size mismatch"
             if octet != 0
-                assert (octet == 11) & (wb_expected[0] == 10) & wb_memory[0], "unsupported section after Wasm code"
+                assert (octet == 11) & (wb_expected[0] == 10), "unsupported section after Wasm code"
                 ghost wb_expected[0] = 11
             end
         else
             if (octet == 2) & (wb_expected[0] == 3) & (wb_imports[0] == 0)
                 ghost wb_expected[0] = 2
             end
-            if (octet == 9) & ((wb_expected[0] == 7) | (wb_expected[0] == 10)) & wb_table[0] & (wb_elements[0] == 0)
+            if (octet == 9) & ((wb_expected[0] == 7) | (wb_expected[0] == 10)) & (wb_elements[0] == 0) & (wb_has_count[0] == 0)
                 ghost wb_expected[0] = 9
             end
             if wb_expected[0] == 7
@@ -356,6 +321,9 @@ rule wb.byte octet
                 if octet == 10
                     ghost wb_expected[0] = 10
                 end
+            end
+            if (octet == 12) & ((wb_expected[0] == 7) | (wb_expected[0] == 10)) & (wb_has_count[0] == 0)
+                ghost wb_expected[0] = 12
             end
             assert (octet == wb_expected[0]) | (octet == 0), "unsupported or out-of-order Wasm section"
         end
@@ -382,7 +350,7 @@ rule wb.byte octet
         end
     end
     if .s == wb_local
-        assert (octet >= wb_vlo) & (octet <= i32), "expected numeric local"
+        assert ((octet >= wb_vlo) & (octet <= i32)) | (octet == funcref) | (octet == externref), "invalid Wasm local type"
         let .group = wb_ngroups[0] - wb_left[0]
         ghost wb_name_end[.group] = wb_names[0]
         if octet == wb_vlo
@@ -403,7 +371,7 @@ rule wb.byte octet
             ghost wb_index[0] = wb_index[0] + 1
             if wb_index[0] == wb_functions[0]
                 ghost wb_state[0] = wb_complete
-                if wb_memory[0]
+                if wb_memory[0] | (wb_segments[0] > 0)
 .data_start:
                     ghost wb_data_start[0] = .data_start
                 end
@@ -416,14 +384,15 @@ end
 
 rule wb.end
     assert wb_state[0] == wb_complete, "truncated Wasm module"
+    assert (wb_segments[0] == 0) | wb_data_seen[0], "missing Wasm data section"
     assert wb_pos[0] == wb_limit[0], "truncated Wasm code section"
     if wb_linked[0] == 0
         ghost wb_frame[0] = wb_slots[0] + wb_peak[0]
     else
-        if wb_memory[0]
+        if wb_memory[0] | (wb_segments[0] > 0)
             jmp wb_ready[0]
         end
-        ghost wb_frame[0] = wb_stack_words + 6 + wb_globals[0] + wb_imports[0] * 2 + wb_max[0] * 8192
+        ghost wb_frame[0] = wb_stack_words + 6 + wb_globals[0] + wb_imports[0] * 2 + wb_segments[0] + wb_table_words[0] + wb_max[0] * 8192
     end
     let .sig = wb_types[wb_target[0]]
     emit 8, wb_inputs[.sig], wb_outputs[.sig], wb_frame[0]
@@ -551,4 +520,66 @@ rule wb.compile_index data, idx
     ghost wb_target[0] = idx
     wb.scan len(wb_data[0])
     wb.end
+end
+
+rule wb.section_count num
+    assert (num > 0) | (wb_expected[0] == 11), "missing Wasm section entry"
+    ghost wb_index[0] = 0
+    ghost wb_countdown[0] = num
+    if wb_expected[0] == 1
+        ghost wb_ntypes[0] = num
+        ghost wb_state[0] = wb_form
+    end
+    if wb_expected[0] == 2
+        ghost wb_imports[0] = num
+        ghost wb_state[0] = wb_nchars
+        ghost wb_field_name[0] = 0
+    end
+    if wb_expected[0] == 3
+        ghost wb_functions[0] = num + wb_imports[0]
+        ghost wb_index[0] = wb_imports[0]
+        ghost wb_countdown[0] = wb_functions[0]
+        ghost wb_state[0] = wb_typeidx
+    end
+    if wb_expected[0] == 4
+        ghost wb_table[0] = num
+        ghost wb_state[0] = wb_ref_type
+    end
+    if wb_expected[0] == 9
+        ghost wb_elements[0] = num
+        ghost wb_state[0] = wb_elem_flags
+    end
+    if wb_expected[0] == 5
+        assert num == 1, "multiple Wasm memories"
+        ghost wb_memory[0] = 1
+        ghost wb_state[0] = wb_mem_flags
+    end
+    if wb_expected[0] == 6
+        ghost wb_global_count[0] = num
+        ghost wb_state[0] = wb_gtype
+    end
+    if wb_expected[0] == 11
+        wb.data_section num
+    end
+    if wb_expected[0] == 7
+        ghost wb_state[0] = wb_nchars
+    end
+    if wb_expected[0] == 10
+        if wb_by_index[0]
+            assert (wb_target[0] >= 0) & (wb_target[0] < wb_functions[0]), "unknown Wasm function index"
+        end
+        assert wb_found[0], "unknown Wasm export"
+        assert num + wb_imports[0] == wb_functions[0], "Wasm code count mismatch"
+        ghost wb_index[0] = wb_imports[0]
+        ghost wb_linked[0] = (wb_functions[0] > 1) | (wb_globals[0] > 0) | wb_memory[0] | (wb_table[0] > 0) | (wb_elements[0] > 0) | (wb_segments[0] > 0)
+        wb.layout_tables
+        ghost wb_calls[0] = 0
+        if last(wb_calls[0])
+            ghost wb_linked[0] = 1
+        end
+        if wb_found[0] & wb_linked[0]
+            wb.wrapper wb_target[0]
+        end
+        ghost wb_state[0] = wb_body
+    end
 end

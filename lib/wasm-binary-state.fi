@@ -9,6 +9,8 @@ let wb_maximum = 21
 let wb_segment = 22
 let wb_data_size = 23
 let wb_gvalue = 24
+let wb_gfunc = 28
+let wb_gnull = 45
 let wb_offset = 25
 let wb_vinit = 26
 let wb_mem_flags = 32
@@ -61,8 +63,12 @@ rule wb.initializer state, b
 end
 
 rule wb.state_byte state, b
+    if (state >= wb_elem_kind) & (state <= wb_elem_end)
+        wb.element_byte state, b
+    end
     if state == wb_ref_type
-        assert b == funcref, "expected funcref table"
+        assert (b == funcref) | (b == externref), "invalid Wasm table type"
+        ghost wb_table_type[wb_index[0]] = b
         ghost wb_state[0] = wb_table_flags
     end
     if state == wb_table_flags
@@ -76,7 +82,7 @@ rule wb.state_byte state, b
         ghost wb_state[0] = wb_minimum
     end
     if state == wb_gtype
-        assert (b >= wb_vlo) & (b <= i32), "unsupported Wasm global type"
+        assert ((b >= wb_vlo) & (b <= i32)) | (b == funcref) | (b == externref), "unsupported Wasm global type"
         ghost wb_constant[0] = b
         let .slot = wb_globals[0]
         ghost wb_global_slot[wb_index[0]] = .slot
@@ -92,17 +98,20 @@ rule wb.state_byte state, b
         ghost wb_mutable[wb_index[0]] = b
         ghost wb_state[0] = wb_init_op
     end
+    if state == wb_gnull
+        assert b == wb_constant[0], "wrong Wasm null initializer type"
+        ghost wb_initial[wb_global_slot[wb_index[0]]] = 0
+        ghost wb_state[0] = wb_gend
+    end
     if state == wb_init_op
-        if wb_constant[0] == wb_vlo
-            assert b == 0xfd, "expected Wasm vector initializer"
-            ghost wb_state[0] = wb_vinit
-        else
-            assert b == 0x41 + i32 - wb_constant[0], "wrong Wasm initializer type"
-            if wb_constant[0] >= i64
-                ghost wb_state[0] = wb_gvalue
-            else
-                wb.raw_global 4 + 4 * (wb_constant[0] == f64)
+        if (wb_constant[0] == funcref) | (wb_constant[0] == externref)
+            assert (b == 0xd0) | ((b == 0xd2) & (wb_constant[0] == funcref)), "expected reference initializer"
+            ghost wb_state[0] = wb_gnull
+            if b == 0xd2
+                ghost wb_state[0] = wb_gfunc
             end
+        else
+            wb.numeric_initializer b
         end
     end
     if state == wb_gend
@@ -117,7 +126,7 @@ rule wb.state_byte state, b
     if state == wb_offset_end
         assert b == 11, "unterminated data offset"
         if wb_expected[0] == 9
-            ghost wb_state[0] = wb_elem_size
+            wb.element_kind
         else
             ghost wb_state[0] = wb_data_size
         end
@@ -155,7 +164,7 @@ rule wb.instance
     ld r2, [r1 + 8]
     jne r2, 0, .ready
     mov r2, r1
-    set r3, 40 + wb_globals[0] * 8 + wb_imports[0] * 16
+    set r3, 40 + wb_globals[0] * 8 + wb_imports[0] * 16 + (wb_segments[0] + wb_table_words[0]) * 8
     add r2, r3
     st [r1 + 8], r2
     set r3, wb_min[0] * 65536
@@ -166,7 +175,10 @@ rule wb.instance
     st [r1 + 16], r3
     st [r1 + 24], r1
     wb.init_globals 0, wb_globals[0]
-    if wb_memory[0]
+    if wb_table_words[0] > 0
+        wb.setup_tables
+    end
+    if wb_memory[0] | (wb_segments[0] > 0)
         jmp last(wb_data_start[0])
     end
 .ready:
@@ -249,14 +261,6 @@ rule wb.active size
         wb.payload .start, size
         align 4
 .after:
-    end
-    ghost wb_pos[0] = .start + size
-    ghost wb_index[0] = wb_index[0] + 1
-    if wb_index[0] == wb_countdown[0]
-        assert wb_pos[0] == wb_limit[0], "Wasm data section size mismatch"
-        ghost wb_state[0] = wb_complete
-    else
-        ghost wb_state[0] = wb_segment
     end
 end
 
@@ -381,5 +385,19 @@ rule wb.raw_byte slot, pos, i, width
     ghost wb_initial[.dest] = wb_initial[.dest] | (byteat(wb_data[0], pos + i) << ((i & 7) * 8))
     if i + 1 < width
         wb.raw_byte slot, pos, i + 1, width
+    end
+end
+
+rule wb.numeric_initializer b
+    if wb_constant[0] == wb_vlo
+        assert b == 0xfd, "expected Wasm vector initializer"
+        ghost wb_state[0] = wb_vinit
+    else
+        assert b == 0x41 + i32 - wb_constant[0], "wrong Wasm initializer type"
+        if wb_constant[0] >= i64
+            ghost wb_state[0] = wb_gvalue
+        else
+            wb.raw_global 4 + 4 * (wb_constant[0] == f64)
+        end
     end
 end

@@ -179,7 +179,7 @@ end
 @says "Map each Wasm parameter to a frame slot before expanding a vector into two distinct slot types."
 rule wb.signature_byte state, octet
     if state == wb_param
-        assert (octet >= wb_vlo) & (octet <= i32), "expected numeric parameter"
+        assert ((octet >= wb_vlo) & (octet <= i32)) | (octet == funcref) | (octet == externref), "expected numeric or reference parameter"
         let .key = wb_index[0] * 65536
         let .slot = wb_params[0] - wb_left[0]
         ghost wb_arg_slot[.key + wb_param_count[wb_index[0]] - wb_left[0]] = .slot
@@ -195,7 +195,7 @@ rule wb.signature_byte state, octet
         end
     end
     if state == wb_result
-        assert (octet >= wb_vlo) & (octet <= i32), "expected numeric result"
+        assert ((octet >= wb_vlo) & (octet <= i32)) | (octet == funcref) | (octet == externref), "expected numeric or reference result"
         let .j = wb_results[0] - wb_left[0]
         ghost wb_result_type[wb_index[0] * 65536 + .j] = octet
         if octet == wb_vlo

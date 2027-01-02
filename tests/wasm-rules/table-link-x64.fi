@@ -1,0 +1,56 @@
+; Core table_copy and table_init import five () -> i32 functions from
+; module "a". Supply the five images of that module as arguments 2..6.
+; The test frame holds both instances. The callbacks take the provider
+; frame in r0 and the result address in r1, preserve s0..s4 and return
+; the callee status in r6. Only a successful call publishes a result.
+include "../../lib/wasm-binary-x64.fi"
+rule provider idx, field
+    wb.provide idx, "a", field, 0, 1
+    wb.output idx, 0, i32
+end
+provider 0, "ef0"
+provider 1, "ef1"
+provider 2, "ef2"
+provider 3, "ef3"
+provider 4, "ef4"
+jmp bind
+guest:
+    wb.compile file(arg(0)), arg(1)
+rule link_one idx, path
+    lea r1, .callback
+    wb.bind idx
+    jmp .after
+.callback:
+    begin
+    push s0
+    push s1
+    push s2
+    mov s1, r0
+    mov s0, r1
+    call .provider
+    jne r6, 0, .done
+    ld r1, [s1 + 0]
+    st [s0 + 0], r1
+.done:
+    pop s2
+    pop s1
+    pop s0
+    return
+.provider:
+    emit 1, file(path)
+.after:
+end
+bind:
+    if wb_imports[0]
+        assert wb_imports[0] == 5, "expected five provider imports"
+        set r2, wb_frame[0] * 8
+        add r2, r0
+        link_one 0, arg(2)
+        link_one 1, arg(3)
+        link_one 2, arg(4)
+        link_one 3, arg(5)
+        link_one 4, arg(6)
+    end
+    jmp guest
+let sig = wb_types[wb_target[0]]
+emit 8, wb_inputs[sig], wb_outputs[sig], wb_frame[0] + wb_stack_words + 6

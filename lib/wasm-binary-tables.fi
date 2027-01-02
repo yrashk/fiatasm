@@ -1,56 +1,140 @@
-; One private funcref table with active element segments. This subset
-; rejects table mutation and imports, so each initialized slot has one
-; statically known target. Uninitialized entries need no reservation.
+; Core table and element section reader. Record references in segment
+; order and resolve indirect calls from the current instance at run time.
+; The indirect call uses r5 for a one-based function reference.
+; Preserve s1..s4 and the entry ABI, clobber volatile registers.
 let wb_ref_type = 39
 let wb_table_flags = 40
+let wb_elem_kind = 41
+let wb_elem_expr = 42
+let wb_elem_null = 43
+let wb_elem_end = 44
 let wb_table_min = 50
 let wb_table_max = 51
 let wb_elem_flags = 52
 let wb_elem_size = 53
 let wb_elem_fn = 54
+let wb_elem_index = 55
 let wb_table_idx = 513
 
 @from "WebAssembly Core Spec 2.0 §5.5.12 Element section"
 rule wb.table_field state, n
+    let .i = wb_index[0]
     if state == wb_table_min
-        ghost wb_capacity[0] = n
+        ghost wb_capacity[.i] = n
+        ghost wb_grows[.i] = 0
         if wb_bounded[0]
             ghost wb_state[0] = wb_table_max
         else
-            wb.next 7
+            ghost wb_ceiling[.i] = 0xffffffff
+            wb.advance wb_ref_type, 7
         end
     end
     if state == wb_table_max
-        assert n >= wb_capacity[0], "invalid table limits"
-        wb.next 7
+        assert n >= wb_capacity[.i], "invalid table limits"
+        ghost wb_ceiling[.i] = n
+        wb.advance wb_ref_type, 7
     end
     if state == wb_elem_flags
-        assert n == 0, "expected an active function index segment"
+        assert n <= 7, "invalid Wasm element flags"
+        ghost wb_flags[.i] = n
+        ghost wb_dest[.i] = 0
+        ghost wb_etype[.i] = funcref
+        if n & 1
+            wb.element_kind
+        else
+            if n & 2
+                ghost wb_state[0] = wb_elem_index
+            else
+                ghost wb_state[0] = wb_offset_op
+            end
+        end
+    end
+    if state == wb_elem_index
+        ghost wb_dest[.i] = n
         ghost wb_state[0] = wb_offset_op
     end
     if state == wb_elem_size
-        assert wb_bits[0] + n <= wb_capacity[0], "element outside initial table"
-        ghost wb_element[0] = wb_bits[0]
+        let .table = wb_dest[.i]
+        if (wb_flags[.i] & 1) == 0
+            assert .table < wb_table[0], "unknown Wasm element table"
+            assert wb_etype[.i] == wb_table_type[.table], "Wasm element type mismatch"
+            assert wb_bits[0] + n <= wb_capacity[.table], "element outside initial table"
+            ghost wb_start[.i] = wb_bits[0]
+        else
+            ghost wb_start[.i] = 0
+        end
+        ghost wb_first[.i] = wb_items[0]
+        ghost wb_length_elem[.i] = n
         ghost wb_left[0] = n
-        if n == 0
-            wb.advance wb_elem_flags, 10
+        wb.next_item
+    end
+    if state == wb_elem_fn
+        assert n < wb_functions[0], "unknown element function"
+        ghost wb_declared[n] = 1
+        wb.item n + 1
+    end
+end
+
+@says "Flags zero and four imply funcref. Other segments encode either elemkind zero or an explicit reference type."
+rule wb.element_kind
+    ghost wb_state[0] = wb_elem_size
+    if wb_flags[wb_index[0]] & 3
+        ghost wb_state[0] = wb_elem_kind
+    end
+end
+
+rule wb.element_byte state, b
+    let .i = wb_index[0]
+    if state == wb_elem_kind
+        if wb_flags[.i] & 4
+            assert (b == funcref) | (b == externref), "invalid element reference type"
+            ghost wb_etype[.i] = b
+        else
+            assert b == 0, "invalid element kind"
+        end
+        ghost wb_state[0] = wb_elem_size
+    end
+    if state == wb_elem_expr
+        assert (b == 0xd0) | (b == 0xd2), "invalid element initializer"
+        if b == 0xd0
+            ghost wb_state[0] = wb_elem_null
+        else
+            assert wb_etype[.i] == funcref, "expected funcref element"
+            ghost wb_state[0] = wb_elem_fn
+        end
+    end
+    if state == wb_elem_null
+        assert b == wb_etype[.i], "wrong null element type"
+        wb.item 0
+    end
+    if state == wb_elem_end
+        assert b == 11, "unterminated Wasm element initializer"
+        wb.next_item
+    end
+end
+
+rule wb.next_item
+    if wb_left[0] == 0
+        wb.advance wb_elem_flags, 10
+    else
+        if wb_flags[wb_index[0]] & 4
+            ghost wb_state[0] = wb_elem_expr
         else
             ghost wb_state[0] = wb_elem_fn
         end
     end
-    if state == wb_elem_fn
-        assert n < wb_functions[0], "unknown element function"
-        let .slot = wb_element[0]
-        if !known(wb_element_fn[.slot])
-            ghost wb_initialized[wb_entries[0]] = .slot
-            ghost wb_entries[0] = wb_entries[0] + 1
-        end
-        ghost wb_element_fn[.slot] = n
-        ghost wb_element[0] = .slot + 1
-        ghost wb_left[0] = wb_left[0] - 1
-        if wb_left[0] == 0
-            wb.advance wb_elem_flags, 10
-        end
+end
+
+@says "Keep every entry in declaration order so later active segments can overwrite earlier ones."
+rule wb.item ref
+    let .i = wb_index[0]
+    ghost wb_item[wb_items[0]] = ref
+    ghost wb_items[0] = wb_items[0] + 1
+    ghost wb_left[0] = wb_left[0] - 1
+    if wb_flags[.i] & 4
+        ghost wb_state[0] = wb_elem_end
+    else
+        wb.next_item
     end
 end
 
@@ -78,10 +162,9 @@ end
 @says "Only the selected slot invokes a function or raises a signature trap. Reset the abstract operand height between alternatives."
 rule wb.targets sig, first, count, join
     if count == 1
-        let .slot = wb_initialized[first]
-        let .fn = wb_element_fn[.slot]
+        let .fn = first
         let .actual = wb_types[.fn]
-        set r0, .slot
+        set r0, .fn + 1
         jne r5, r0, .skip
         let .np = wb_inputs[sig]
         let .nr = wb_outputs[sig]
@@ -112,9 +195,10 @@ end
 
 @from "WebAssembly Core Spec 2.0 §4.4.8 Control instructions"
 rule wb.indirect sig, table
-    assert wb_table[0] & (table == 0), "unknown Wasm table"
+    assert table < wb_table[0], "unknown Wasm table"
     assert sig < wb_ntypes[0], "unknown indirect call type"
-    if wb_table[0] & (sig < wb_ntypes[0])
+    if (table < wb_table[0]) & (sig < wb_ntypes[0])
+        assert wb_table_type[table] == funcref, "expected funcref table"
         let .np = wb_inputs[sig]
         assert w_sp[0] >= w_blk_sp[w_blk_depth[0] - 1] + .np + 1, "indirect call arguments missing"
         wl.pop_ty i32
@@ -122,9 +206,15 @@ rule wb.indirect sig, table
         wb.arguments sig, .base, 0, .np
         ld4 r5, [s0 + -8]
         sub s0, 8
-        set r0, wb_capacity[0]
+        let .slot = wb_tslot[table] * 8
+        ld r0, [s2 + .slot + 8]
+        ld r0, [r0 + 0]
         jae r5, r0, wasm.trap_undefined
-        wb.targets sig, 0, wb_entries[0], .joined
+        ld r0, [s2 + .slot]
+        shl r5, 3
+        add r5, r0
+        ld r5, [r5 + 0]
+        wb.targets sig, 0, wb_functions[0], .joined
         jmp wasm.trap_uninitialized
 .joined:
         ghost w_sp[0] = .base

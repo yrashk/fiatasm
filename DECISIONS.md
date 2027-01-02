@@ -1,6 +1,9 @@
 # Decisions
 
 Newest first. Date, what, why, what would change it.
+
+- 2027-01-02. Resolve indirect calls from the current instance in the binary Wasm rules. Selecting a static call on one assembly pass and a mutable table lookup on another broke instruction selection in eleven Core modules. Store one-based function indices in the frame so later writes are visible across exports, including after a trap. Revisit static dispatch when the reader can prove immutability before selecting any calls.
+
 - 2027-01-02. Keep Wasm indices separate from slot offsets in the binary rules. A vector takes two words in the Lira frame. Treating those words as ordinary i64s during validation would let a scalar pair satisfy a vector parameter. Tag each half until the selected SIMD instruction consumes it. Skip scalar local lookahead in functions with vector locals until it can translate every index through the slot map.
 
 - 2027-01-02. Match complete byte transfers and counted loops in the binary reader. Recognizing individual loads left repeated bounds checks and stack traffic inside the dispatch loop. A single checked span covers the byte indices. Keep separate checks for computed addresses. Reuse the x64 loop bodies with guards, leaving the ordinary decoder to validate every loop. Revisit the lookahead when Lira can carry these range facts across instructions.

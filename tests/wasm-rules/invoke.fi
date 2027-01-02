@@ -82,6 +82,28 @@ start:
         ghost trap_input[0] = 0xffffffff
         ghost expected_trap[0] = 14
     end
+    if byteat(arg(1), 0) == byteat("use", 0)
+        trap_case 1, 16
+        trap_case 0, 14
+        trap_case 2, 0
+        lea r0, bss_start
+        ld r1, [r0 + 0]
+        jne r1, 42, .fail
+        ; A fresh instance still owns both passive segments.
+        lea r0, bss_start
+        set r1, 2097152
+        add r0, r1
+        set r1, 3
+        st [r0 + 0], r1
+        call entry
+        jne r0, 0, .fail
+        lea r0, bss_start
+        set r1, 2097152
+        add r0, r1
+        ld r1, [r0 + 0]
+        jne r1, 42, .fail
+        ghost expected_trap[0] = 14
+    end
     trap_case trap_input[0], expected_trap[0]
     set r0, 0
     sys.exit
@@ -92,4 +114,9 @@ entry:
     wb.compile file(arg(0)), arg(1)
 elf.data
     emit 8, 0
-elf.end wb_frame[0] * 8
+if byteat(arg(1), 0) == byteat("use", 0)
+    assert wb_frame[0] * 8 <= 2097152, "instance frames overlap"
+    elf.end 2097152 + wb_frame[0] * 8
+else
+    elf.end wb_frame[0] * 8
+end

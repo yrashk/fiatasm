@@ -73,7 +73,19 @@ rule wb.leb b
                 if (.code == 0xfd) | (.code == wb_valign) | (.code == wb_vdisp)
                     wb.vector_field .code, .value
                 else
-                    wb.index .code, .value
+                    if (.code == wb_init_data) | (.code == wb_drop_data)
+                        wb.data_use .code, .value
+                    else
+                        if (.code >= wb_table_op) | (.code == 0x25) | (.code == 0x26)
+                            wb.table_immediate .code, .value
+                        else
+                            if (.code == 0x1c) | (.code == 0xd2)
+                                wb.reference .code, .value
+                            else
+                                wb.index .code, .value
+                            end
+                        end
+                    end
                 end
             end
         end
@@ -213,7 +225,17 @@ rule wb.access code, value
                 if (value == 10) | (value == 11)
                     wb.bulk value
                 else
-                    wb.saturating value
+                    if (value == 8) | (value == 9)
+                        ghost wb_pending[0] = wb_init_data + (value == 9)
+                        ghost wb_imm_value[0] = 0
+                        ghost wb_imm_shift[0] = 0
+                    else
+                        if (value >= 12) & (value <= 17)
+                            wb.pending_index wb_table_op + value
+                        else
+                            wb.saturating value
+                        end
+                    end
                 end
             else
                 wb.memory_op code, value
@@ -264,7 +286,7 @@ rule wb.simple b
     if b < 0x45
         wb.case b, 0x01, 0, nop
         wb.case b, 0x1a, 1, wb.drop
-        wb.case b, 0x1b, 3, wb.select
+        wb.case b, 0x1b, 3, wb.untyped_select
     else
         if b < 0x67
             wb.case b, 0x45, 1, i32.eqz
@@ -339,6 +361,7 @@ rule wb.simple b
     if wb_known[0] == 0
         wb.float_op b
     end
+    wb.case b, 0xd1, 1, wb.is_null
     assert wb_known[0], "unsupported Wasm instruction"
 end
 
@@ -372,7 +395,7 @@ end
 rule wb.open kind, ty
     ghost wb_enclosing[w_blk_depth[0]] = wb_terminal[0]
     ghost wb_terminal[0] = 0
-    assert (ty == void) | ((ty >= wb_vlo) & (ty <= i32)), "unsupported Wasm block type"
+    assert (ty == void) | (ty == funcref) | (ty == externref) | ((ty >= wb_vlo) & (ty <= i32)), "unsupported Wasm block type"
     if kind == 2
         block ty
     end
@@ -444,13 +467,19 @@ rule wb.op b
             ghost wb_pending[0] = 0
             wb.open .pending, b
         else
-            wb.leb b
+            if .pending == 0xd0
+                ghost wb_pending[0] = 0
+                assert (b == funcref) | (b == externref), "invalid Wasm reference type"
+                ref.null b
+            else
+                wb.leb b
+            end
         end
     else
         if (b == 0x0b) | (b == 5)
             wb.close b
         else
-            if (b == 0xfd) | (b == 0xfc) | (b == 0x41) | (b == 0x42) | (b == 0x10) | (b == 0x11) | ((b >= 0x20) & (b <= 0x24)) | ((b >= 0x28) & (b <= 0x40)) | ((b >= 0x0c) & (b <= 0x0e)) | ((b >= 2) & (b <= 4))
+            if (b == 0x1c) | (b == 0xd0) | (b == 0xd2) | (b == 0xfd) | (b == 0xfc) | (b == 0x41) | (b == 0x42) | (b == 0x10) | (b == 0x11) | ((b >= 0x20) & (b <= 0x26)) | ((b >= 0x28) & (b <= 0x40)) | ((b >= 0x0c) & (b <= 0x0e)) | ((b >= 2) & (b <= 4))
                 ghost wb_pending[0] = b
                 ghost wb_imm_shift[0] = 0
                 ghost wb_imm_value[0] = 0

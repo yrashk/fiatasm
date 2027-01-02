@@ -63,14 +63,33 @@ The entry preserves s0 through s4 and assumes the default FP environment.
 The caller must serialize calls sharing a frame. For memory32 without a
 declared maximum the frame includes a 4 GiB reservation.
 
-The current subset includes numeric functions with multiple results,
-structured branches including `br_table`, direct calls, numeric and vector globals, one memory, active data,
-growth, copy, fill, typed function imports and indirect calls through one
-private funcref table with active function segments. Unsupported input fails
-assembly. Other import kinds, mutable tables,
-typed block signatures and general unreachable code still need work. An active
-data segment outside initial memory currently fails assembly. Use trusted
-fixtures while validation is incomplete.
+The rules handle multiple results, structured branches including
+`br_table`, direct and indirect calls, function imports, globals and one
+memory. The [data rules](../lib/wasm-binary-data.fi) support active and
+passive segments. Each instance tracks which segments it has dropped.
+`memory.init` reads bytes from the calling image so another export can
+reuse the frame without keeping the first image mapped.
+
+The [table rules](../lib/wasm-binary-refs.fi) support multiple private
+`funcref` and `externref` tables, including growth, copy, fill and
+initialization from passive element segments. An indirect call reads
+the current entry and checks its signature. Zero means null and a
+function reference is its module index plus one. A table targeted by
+`table.grow` reserves space up to its maximum, almost 32 GiB of virtual
+address space for an unbounded table. Other tables reserve their initial
+size.
+
+Use trusted fixtures while validation is incomplete. Non-function
+imports, start functions, typed block signatures and general unreachable
+code still need work. An active data segment outside initial memory
+currently fails assembly.
+
+On x86-64, 7,769 return and trap checks passed across 21 Core scripts
+covering memory, tables, references, bulk operations and select. This
+excludes the imported instances after registration in `memory_grow` and
+`table_grow`. The rules also rejected 334 invalid binaries in this set.
+This is a rejection count only. For example, two `ref_func` cases hit a
+missing import declaration or unsupported start section first.
 
 The [SIMD decoder](../lib/wasm-binary-simd.fi) checks the subopcode,
 lane numbers and memory alignment. Each vector has one Wasm index.
@@ -123,13 +142,29 @@ For direct calls, recursion and overlapping copies, run the following
 pairs of fixture and export through the same entry test.
 
 ```sh
-for pair in 'calls outer' 'calls count' 'recursive count' 'bulk bulk' 'multi multi' 'switch switch' 'pins pins' 'fetch fetch' 'indirect indirect' 'load load' 'indexed table' 'indexed edge' 'negative negative' 'maps xmap' 'maps xskip' 'maps xoverlap' 'maps xeffect' 'transfers yload' 'transfers ystore' 'transfers zcopy' 'transfers zadd' 'vectors vpair' 'vectors vsum'
+for pair in 'calls outer' 'calls count' 'recursive count' 'bulk bulk' 'multi multi' 'switch switch' 'pins pins' 'fetch fetch' 'indirect indirect' 'load load' 'indexed table' 'indexed edge' 'negative negative' 'maps xmap' 'maps xskip' 'maps xoverlap' 'maps xeffect' 'transfers yload' 'transfers ystore' 'transfers zcopy' 'transfers zadd' 'vectors vpair' 'vectors vsum' 'segments use'
 do
     set -- $pair
     build/fiat0 "$t/$1.fi" build/input.wasm
     build/fiat-x64 "$t/invoke-x64.fi" build/invoke build/input.wasm "$2"
     build/invoke || exit 1
 done
+```
+
+The `segments` fixture drops both kinds of passive segment, checks traps
+on reuse, then repeats initialization in a fresh instance. To build a
+callable image for a linked Core test, set `root` to the directory
+containing the pinned WABT binaries. The fixture binds all five imports
+to the provider's compiled exports and reserves a second frame for them.
+
+```sh
+t=tests/wasm-rules
+for i in 0 1 2 3 4
+do
+    build/fiat-x64 "$t/image-x64.fi" "build/ef$i" "$root/table_copy.0.wasm" "ef$i"
+done
+build/fiat-x64 "$t/table-link-x64.fi" build/check_t0 "$root/table_copy.1.wasm" check_t0 \
+    build/ef0 build/ef1 build/ef2 build/ef3 build/ef4
 ```
 
 The SIMD fixture passes a vector through a call and a branch, updates a

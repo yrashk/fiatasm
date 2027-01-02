@@ -156,6 +156,12 @@ rule memory.init slot
     jeq r2, 0, .done
     add r0, s3
     ld r4, [s2 + slot * 8]
+    wl.init_copy
+.done:
+end
+
+@says "Copy r2 checked bytes from segment base r4 plus r1 into the native destination r0. Clobber r0..r3."
+rule wl.init_copy
     add r1, r4
 .copy:
     load.tid r3, r1, 0, t.u8
@@ -164,7 +170,6 @@ rule memory.init slot
     add r1, 1
     sub r2, 1
     jne r2, 0, .copy
-.done:
 end
 
 ; Direct calls reuse argument slots as the callee's first locals.
