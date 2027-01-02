@@ -249,8 +249,260 @@ def pinned_local(lib):
             for name, checks in [('edge', 1), ('pinned_edge', 1), ('past', 2),
                                  ('store_edge', 2), ('store_past', 2),
                                  ('store_add', 2), ('store_shift', 2)]:
-                assert code(name).count(bytes.fromhex('4939ce')) == checks, name
+                assert (code(name).count(bytes.fromhex('4939ce')) +
+                        code(name).count(bytes.fromhex('4c39f7'))) == checks, name
         print('pinned local: calls, wraparound, trap recovery and stack fallback passed')
+
+
+def multilocal(lib):
+    mask = 0xffffffff
+
+    def mix(x, y, z, rounds):
+        for _ in range(rounds):
+            new_x = ((x + y) & mask) ^ z
+            x, y, z = new_x, (new_x + z) & mask, (x - y + z) & mask
+        return x, y, z
+
+    def nested(x, y, z):
+        x, y, z = mix(x, y, z, 4)
+        a, b, c = mix(y, z, x, 4)
+        inner = ((a - b) & mask) ^ c
+        return (((inner + x) ^ y) - z) & mask
+
+    def reference(x, y, z, count):
+        for remaining in reversed(range(count)):
+            x, y, z = mix(x, y, z, 9)
+            if remaining & 1:
+                if y < z:
+                    x ^= z
+                else:
+                    z = (z - y) & mask
+            else:
+                y = (y + nested(z, x, y)) & mask
+        return x, y, z
+
+    def leaf(x, y, z, count):
+        for remaining in range((count & 255) + 1, 0, -1):
+            old_x = x
+            x = ((x + y) & mask) ^ remaining
+            y = (old_x * x + z) & mask
+            z = ((z - y) & mask) ^ x
+            y ^= z & remaining
+        return x, y, z
+
+    with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+        path = Path(tmp) / 'multilocal.wasm'
+        subprocess.run(['build/fiat0', 'tests/wasm_multilocal.fi', path], check=True)
+        module = Module(lib, stack, path.read_bytes())
+        module.link(['mix', 'leaf'])
+        guest = module.instance()
+        for seed in [(0, 0, 0), (1, 2, 3), (mask, 1, mask - 1),
+                     (1 << 31, 0x12345678, 0xdeadbeef), (mask, mask, mask)]:
+            for count in [0, 1, 2, 3, 8, 31, 255, 256]:
+                args = [*seed, count]
+                module.check(guest, 'mix', args, reference(*args))
+                module.check(guest, 'leaf', args, leaf(*args))
+        print('multiple locals: loop edges, snapshots and nested calls passed')
+
+
+def window(lib):
+    with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+        path = Path(tmp) / 'window.wasm'
+        subprocess.run(['build/fiat0', 'tests/wasm_window.fi', path], check=True)
+        module = Module(lib, stack, path.read_bytes())
+        module.link(['pair', 'prefix'])
+        guest = module.instance()
+        for addr, data in [(0, [65, 66, 65, 255]), (65532, [252, 253, 65, 4]),
+                           (65533, None), (65534, None), (65535, None),
+                           (65536, None), (0xffffffff, None), (1, [66, 65, 255, 0])]:
+            if data is None:
+                module.check(guest, 'prefix', [addr, 0], (123,) * 8, 14)
+                continue
+            for seed in (0, 0xffffff00):
+                sums = tuple((seed + sum(data[:i])) & 0xffffffff for i in (4, 3, 2, 1))
+                module.check(guest, 'prefix', [addr, seed], sums * 2)
+        # The match result and saved first byte survive both paths.
+        for addr, last, expected in [(0, 0, (1, 65)), (2, 0, (0, 65)),
+                                     (3, 0, (0, 255)), (4, 0, (99, 0)),
+                                     (65534, 66, (1, 65)), (65534, 65, (0, 65)),
+                                     (65535, 65, None), (65535, 66, (0, 66)),
+                                     (65535, 0, (99, 0)), (65536, 0, None),
+                                     (0xffffffff, 0, None), (0, 4, (1, 65))]:
+            module.check(guest, 'pair', [addr, last], expected or (123, 123),
+                         14 if expected is None else 0)
+        if platform.machine() == 'x86_64':
+            pair, _ = image(lib, module.programs['pair'])
+            prefix, _ = image(lib, module.programs['prefix'])
+            # cmp esi, 0x4241 checks both bytes at once. The prefix fast path
+            # reads byte 3 from [r13 + r11 + 3] after one four-byte check.
+            assert bytes.fromhex('81fe41420000') in pair, 'expected combined AB comparison'
+            assert bytes.fromhex('470fb65c1d03') in prefix, 'expected four-byte window'
+        print('window: short-circuit byte pairs, partial sums and boundary traps passed')
+
+
+def scan(lib):
+    lib.fw_instance_memory.argtypes = [c.c_void_p, c.POINTER(c.c_size_t)]
+    lib.fw_instance_memory.restype = c.c_void_p
+    lib.fw_instance_grow.argtypes = [c.c_void_p, c.c_uint32]
+    lib.fw_instance_grow.restype = c.c_int
+    with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+        path = Path(tmp) / 'scan.wasm'
+        subprocess.run(['build/fiat0', 'tests/wasm_scan.fi', path], check=True)
+        module = Module(lib, stack, path.read_bytes())
+        widths = {'byte': 1, 'half': 2, 'word': 4}
+        module.link(widths)
+        guest = module.instance()
+        mask = (1 << 32) - 1
+
+        def check(name, start, key, count, size):
+            # Only the two ends of the memory are touched, even at 4 GiB.
+            width = widths[name]
+            initial = bytes((i * 37 + 1) & 255 for i in range(256))
+            offsets = (0, size - len(initial))
+            memory = {base+i: v for base in offsets for i, v in enumerate(initial)}
+            bases = []
+            for instance in (guest, module.aot):
+                length = c.c_size_t()
+                base = lib.fw_instance_memory(instance, c.byref(length))
+                assert base and length.value == size
+                bases.append(base)
+                for offset in offsets:
+                    c.memmove(base + offset, initial, len(initial))
+
+            ptr, n = start, count
+            expected, trap = (123,) * 3, 14
+            while ptr + width <= size:
+                chunk = bytes(memory[ptr+i] for i in range(width))
+                value = int.from_bytes(chunk, 'little')
+                if value <= key:
+                    expected, trap = (ptr, n, value), 0
+                    break
+                dest = (ptr + width) & mask
+                if dest + width > size:
+                    break
+                for i, v in enumerate(chunk):
+                    memory[dest+i] = v
+                ptr, n = (ptr - width) & mask, (n - 1) & mask
+                if not n:
+                    expected, trap = (ptr, n, value), 0
+                    break
+            module.check(guest, name, [start, key, count], expected, trap)
+            for offset in offsets:
+                wanted = bytes(memory[offset+i] for i in range(len(initial)))
+                for base in bases:
+                    assert c.string_at(base + offset, len(initial)) == wanted
+
+        for name, width in widths.items():
+            # An inaccessible store after a successful comparison must not
+            # trap. Underflow after shifting a prefix must retain its writes.
+            for start in (0, 1, 8, 128, 129, 65536-width, 65535, 65536, mask):
+                for key in (0, 128, 65535, 65536, 1 << 31, mask):
+                    for count in (0, 1, 7, 8, 9, 16, 31, mask):
+                        check(name, start, key, count, 65536)
+        for instance in (guest, module.aot):
+            assert lib.fw_instance_grow(instance, 65535) == 1
+        for name, width in widths.items():
+            # A right shift of the last element writes at address zero.
+            for start in (0, (1 << 32) - width, mask):
+                for count in (1, 2, 17):
+                    check(name, start, 0, count, 1 << 32)
+        print('scan: unsigned comparisons, partial writes, traps and wrapping passed')
+
+
+def insert(lib):
+    """Check the entire insertion sweep, including its scalar fallback."""
+    import random
+    import struct
+
+    lib.fw_instance_memory.argtypes = [c.c_void_p, c.POINTER(c.c_size_t)]
+    lib.fw_instance_memory.restype = c.c_void_p
+    with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+        path = Path(tmp) / 'insert.wasm'
+        subprocess.run(['build/fiat0', 'tests/wasm_insert.fi', path], check=True)
+        module = Module(lib, stack, path.read_bytes())
+        module.link(['sweep', 'permuted'])
+        guest = module.instance()
+        bases = []
+        for instance in (guest, module.aot):
+            size = c.c_size_t()
+            address = lib.fw_instance_memory(instance, c.byref(size))
+            assert address and size.value == 65536
+            bases.append(address)
+
+        mask = (1 << 32) - 1
+        rng = random.Random(278)
+        guards = rng.randbytes(65536)
+
+        def reference(memory, base, index, limit, prev):
+            # struct rejects a partial or out-of-range two-byte access.
+            # Wrap each i32 addition before attempting that access.
+            def load(ptr):
+                return struct.unpack_from('<H', memory, ptr)[0]
+
+            while True:
+                outer = index
+                key = load((base + 2*outer) & mask)
+                ptr, count = prev, outer
+                while True:
+                    word = load(ptr)
+                    if word <= key:
+                        break
+                    struct.pack_into('<H', memory, (ptr + 2) & mask, word)
+                    ptr, count = (ptr - 2) & mask, (count - 1) & mask
+                    if not count:
+                        break
+                struct.pack_into('<H', memory, (base + 2*count) & mask, key)
+                prev, index = (prev + 2) & mask, (outer + 1) & mask
+                if outer == limit:
+                    return base, index, limit, prev, outer, key, key, count, word
+
+        def check(values, base, start=1, limit=None, prev=None):
+            initial = bytearray(guards)
+            if values:
+                struct.pack_into(f'<{len(values)}H', initial, base, *values)
+            if limit is None:
+                limit = len(values) - 1
+            if prev is None:
+                prev = (base + 2*start - 2) & mask
+            args = [base, start, limit, prev]
+            expected_memory = initial.copy()
+            try:
+                expected = reference(expected_memory, *args)
+                trap = 0
+            except struct.error:
+                expected, trap = (123,) * 9, 14
+            for name in module.linked:
+                for address in bases:
+                    c.memmove(address, bytes(initial), len(initial))
+                module.check(guest, name, args, expected, trap)
+                for address in bases:
+                    assert c.string_at(address, len(initial)) == expected_memory, (name, args)
+
+        for n in [*range(2, 36), 63, 64, 65, 97, 129]:
+            values = [rng.randrange(65536) for _ in range(n)]
+            check(values, 17)
+            check(sorted(values), 0)
+            check(sorted(values, reverse=True), 65536 - 2*n)
+            check([rng.choice([0, 1, 32767, 32768, 65535]) for _ in values], 1)
+            check([65535] * n, 9)
+            # Arbitrary initial prefixes need not have been sorted.
+            check(values, 3, start=n//2)
+        # A mismatched predecessor, zero start, or wrapped index forces
+        # ordinary execution. Traps retain every earlier successful write.
+        check([65535, 2, 1, 0], 64, prev=66)
+        check([0, 1, 2], 64, start=0, prev=64)
+        check([65535, 0], 0, prev=65535)
+        check([65535, 0], 65532, limit=2)
+        check([65535, 0], 65531, limit=2)
+        check([65535, 1, 0], 65530, start=2, limit=1)
+        check([], mask - 1, limit=1, prev=0)
+        check([], 0, start=1 << 31, limit=1 << 31, prev=0)
+        if platform.machine() == 'x86_64':
+            for program, _ in module.linked.values():
+                code, _ = image(lib, program)
+                # Signed packed maxima and minima on biased unsigned words.
+                assert bytes.fromhex('660fee') in code and bytes.fromhex('660fea') in code
+        print('insert: SIMD prefix, scalar tail, live locals, guards and traps passed')
 
 
 def dispatch(lib):
@@ -258,7 +510,7 @@ def dispatch(lib):
         path = Path(tmp) / 'dispatch.wasm'
         subprocess.run(['build/fiat0', 'tests/wasm_dispatch.fi', path], check=True)
         module = Module(lib, stack, path.read_bytes())
-        module.link(['run', 'count', 'pair', 'choose', 'immediate', 'last', 'past'])
+        module.link(['run', 'count', 'pair', 'choose', 'immediate', 'last', 'past', 'switch'])
         guest = module.instance()
         for pc, end, count in [(0, 1, 2), (1, 1, 1), (2, 2, 1), (3, 5, 2)]:
             module.check(guest, 'run', [pc], end)
@@ -277,10 +529,22 @@ def dispatch(lib):
         module.check(guest, 'immediate', [65528], None, 14)
         module.check(guest, 'pair', [0], 42)
         module.check(guest, 'immediate', [0], 0x0001ff10)
+        mask = 0xffffffff
+        for x, y in [(37, 0), (mask, 31), (0x80000001, 32), (0x12345678, mask)]:
+            cases = [x >> (y & 31), x ^ y, x << (y & 31), x * (y | -31),
+                     x + y, x ^ y, x // y if y else None]
+            for index, result in enumerate(cases):
+                module.check(guest, 'switch', [x, y, index],
+                             None if result is None else result & mask, 12 if result is None else 0)
+            for index in (7, mask):
+                module.check(guest, 'switch', [x, y, index], x)
         if platform.machine() == 'x86_64':
             for name, jumps in [('run', 17), ('count', 1)]:
                 code, _ = image(lib, module.programs[name])
                 assert code.count(bytes.fromhex('ffe0')) == jumps, name
+            code, _ = image(lib, module.programs['switch'])
+            assert bytes.fromhex('480fa3ca') in code  # BT checks the eligible arm mask.
+            assert code.count(bytes.fromhex('480f44f7')) == 4  # Five candidates, four CMOVEs.
         print('dispatch: back edges, header effects, default, operand fetches and traps passed')
 
 
@@ -477,6 +741,10 @@ if __name__ == '__main__':
     registers(lib)
     cached_operands(lib)
     pinned_local(lib)
+    multilocal(lib)
+    window(lib)
+    scan(lib)
+    insert(lib)
     dispatch(lib)
     calls(lib)
     vectors(lib)

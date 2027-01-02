@@ -1,0 +1,158 @@
+; All three accumulators survive the loop and calls. Return them separately
+; so that an accidental exchange of two registers is observable.
+include "../lib/wasm-mod.fi"
+
+rule accumulators
+    emit 1, 0x60, 4, i32, i32, i32, i32, 3, i32, i32, i32
+    ghost wasm_cnt[WASM_SEC_TYPE] = wasm_cnt[WASM_SEC_TYPE] + 1
+end
+
+rule mix_rounds n
+    if n > 0
+        ; Keep old x and y on the stack as their locals are overwritten.
+        local.get 0
+        local.get 1
+        local.get 0
+        local.get 1
+        i32.add
+        local.get 2
+        i32.xor
+        local.tee 0
+        local.get 2
+        i32.add
+        local.set 1
+        i32.sub
+        local.get 2
+        i32.add
+        local.set 2
+        mix_rounds n - 1
+    end
+end
+
+wasm.module
+    wasm.types
+        accumulators
+        wasm.sig31 i32, i32, i32, i32
+    wasm.types_end
+    wasm.funcs
+        wasm.func 0
+        wasm.func 1
+        wasm.func 1
+        wasm.func 0
+    wasm.funcs_end
+    wasm.exports
+        wasm.export_func "mix", 0
+        wasm.export_func "leaf", 3
+    wasm.exports_end
+    wasm.codes
+        wasm.body0
+            block void
+                loop void
+                    local.get 3
+                    i32.eqz
+                    br_if 1
+                    mix_rounds 9
+                    local.get 3
+                    i32.const 1
+                    i32.sub
+                    local.tee 3
+                    i32.const 1
+                    i32.and
+                    w.if void
+                        local.get 1
+                        local.get 2
+                        i32.lt_u
+                        w.if void
+                            local.get 0
+                            local.get 2
+                            i32.xor
+                            local.set 0
+                            br 2
+                        finish
+                        local.get 2
+                        local.get 1
+                        i32.sub
+                        local.set 2
+                    w.else
+                        ; A snapshot below the arguments survives both calls.
+                        local.get 1
+                        local.get 2
+                        local.get 0
+                        local.get 1
+                        w.call 1
+                        i32.add
+                        local.set 1
+                    finish
+                    br 0
+                finish
+            finish
+            local.get 0
+            local.get 1
+            local.get 2
+        wasm.body_end
+        wasm.body0
+            mix_rounds 4
+            local.get 1
+            local.get 2
+            local.get 0
+            w.call 2
+            local.get 0
+            i32.add
+            local.get 1
+            i32.xor
+            local.get 2
+            i32.sub
+        wasm.body_end
+        wasm.body0
+            mix_rounds 4
+            local.get 0
+            local.get 1
+            i32.sub
+            local.get 2
+            i32.xor
+        wasm.body_end
+        ; At most three operands live. Keep old x below the new x
+        ; while all four locals change on each back edge.
+        wasm.body0
+            local.get 3
+            i32.const 255
+            i32.and
+            i32.const 1
+            i32.add
+            local.set 3
+            loop void
+                local.get 0
+                local.get 0
+                local.get 1
+                i32.add
+                local.get 3
+                i32.xor
+                local.tee 0
+                i32.mul
+                local.get 2
+                i32.add
+                local.set 1
+                local.get 2
+                local.get 1
+                i32.sub
+                local.get 0
+                i32.xor
+                local.set 2
+                local.get 1
+                local.get 2
+                local.get 3
+                i32.and
+                i32.xor
+                local.set 1
+                local.get 3
+                i32.const 1
+                i32.sub
+                local.tee 3
+                br_if 0
+            finish
+            local.get 0
+            local.get 1
+            local.get 2
+        wasm.body_end
+    wasm.codes_end
+wasm.endmodule

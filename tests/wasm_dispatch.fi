@@ -71,6 +71,7 @@ end
 wasm.module
     wasm.types
         wasm.sig11 i32, i32
+        wasm.sig31 i32, i32, i32, i32
     wasm.types_end
     wasm.funcs
         wasm.func 0
@@ -80,6 +81,7 @@ wasm.module
         wasm.func 0
         wasm.func 0
         wasm.func 0
+        wasm.func 1
     wasm.funcs_end
     wasm.memories
         wasm.memory_bounded 1, 1
@@ -95,6 +97,7 @@ wasm.module
         wasm.export_func "immediate", 4
         wasm.export_func "last", 5
         wasm.export_func "past", 6
+        wasm.export_func "switch", 7
     wasm.exports_end
     wasm.codes
         wasm.body0
@@ -160,6 +163,60 @@ wasm.module
         wasm.body_end
         update 63488
         update 63489
+        ; Five pure arms update the same local. Only the division may
+        ; trap. Selectors 1 and 5 share an arm, the default preserves x.
+        wasm.body0
+            retain 16
+            block void
+            block void
+            block void
+            block void
+            block void
+            block void
+            block void
+                local.get 2
+                br_table.hdr 7
+                emit 1, 3, 1, 2, 4, 0, 1, 5, 6
+            finish
+                local.get 1
+                local.get 0
+                i32.add
+                local.set 0
+                br 5
+            finish
+                local.get 1
+                local.get 0
+                i32.xor
+                local.set 0
+                br 4
+            finish
+                local.get 0
+                local.get 1
+                i32.shl
+                local.set 0
+                br 3
+            finish
+                local.get 0
+                local.get 1
+                i32.shr_u
+                local.set 0
+                br 2
+            finish
+                local.get 1
+                i32.const -31
+                i32.or
+                local.get 0
+                i32.mul
+                local.set 0
+                br 1
+            finish
+                local.get 0
+                local.get 1
+                i32.div_u
+                local.set 0
+            finish
+            local.get 0
+        wasm.body_end
     wasm.codes_end
     wasm.datas
         wasm.data_i32 0
