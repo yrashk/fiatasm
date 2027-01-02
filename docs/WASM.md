@@ -27,7 +27,7 @@ The caller must serialize calls sharing a frame. For memory32 without a
 declared maximum the frame includes a 4 GiB reservation.
 
 The current subset includes numeric functions with multiple results,
-structured branches, direct calls, integer globals, one memory, active data,
+structured branches including `br_table`, direct calls, integer globals, one memory, active data,
 growth, copy and fill. Unsupported input fails assembly. Imports, tables,
 typed block signatures and general unreachable code still need work. An active
 data segment outside initial memory currently fails assembly. Use trusted
@@ -77,6 +77,35 @@ do
     build/invoke || exit 1
 done
 ```
+
+### Check upstream batches on Linux x86-64
+
+Use the existing project fixtures. The test links each original module
+directly into an ELF. It uses `wb.prepare` to initialize the frame without
+invoking the export and `wb.extend 4` to reserve space for inputs and results.
+Each invocation must return 512 and match all 98,304 bytes of Node output.
+
+```sh
+set -e
+cache=build/wasm-projects
+python3 spikes/wasm_projects_bench.py --prepare-only --cache "$cache"
+for p in jsmn qoi heatshrink lz4
+do
+    build/fiat-x64 tests/wasm-rules/projects-x64.fi "build/$p.run" \
+        "$cache/$p.wasm" "batch_$p" "$cache/$p.bin" "$cache/$p.out"
+    taskset -c 1 "build/$p.run" > "build/$p.ns"
+    od -An -tu8 -w8 -v "build/$p.ns" | sort -n | awk 'NR==16 {print $1/512 " ns/row"}'
+done
+```
+
+The test writes 31 little-endian 64-bit thread CPU times in nanoseconds
+after three warmups. Each sample covers one call including the argument
+store. Copying inputs, poisoning outputs and checking results are untimed.
+For comparison, run the existing project benchmark with the same cache,
+`--offline --samples 31`, and a baseline library built from `792935e`.
+It measures the mixed compilers and Wasmtime via their host APIs. The
+standalone Fiat executable runs separately and calls its entry directly.
+Small differences can reflect call overhead or machine load.
 
 ## Earlier mixed C and Fiat implementation
 

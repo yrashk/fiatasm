@@ -76,7 +76,57 @@ rule wb.leb b
     end
 end
 
+let wb_table_depth = 512
+
 rule wb.index code, value
+    if code == 0x0e
+        assert value < wb_body_end[0] - wb_pos[0], "truncated Wasm branch table"
+        assert w_sp[0] > w_blk_sp[w_blk_depth[0] - 1], "missing Wasm branch selector"
+        wl.switch
+        ghost wb_cases[0] = value
+        ghost wb_case[0] = 0
+        wb.next_depth
+    else
+        if code == wb_table_depth
+            wb.table_edge value
+        else
+            wb.operand code, value
+        end
+    end
+end
+
+rule wb.next_depth
+    ghost wb_pending[0] = wb_table_depth
+    ghost wb_imm_shift[0] = 0
+    ghost wb_imm_value[0] = 0
+end
+
+@says "Every case checks the same stack after popping the selector. Equal arity and matching those same operands guarantee identical label types. Only the default ends the current path."
+rule wb.table_edge depth
+    let .frame = w_blk_depth[0] - 1
+    let .i = wb_case[0]
+    assert depth <= .frame, "unknown Wasm table label"
+    if depth <= .frame
+        let .arity = w_arity[.frame - depth]
+        if .i == 0
+            ghost wb_table_arity[0] = .arity
+        end
+        assert .arity == wb_table_arity[0], "Wasm branch table arity mismatch"
+        if .i == wb_cases[0]
+            wb.branch depth, 0
+        else
+            assert w_sp[0] >= w_blk_sp[.frame] + .arity, "Wasm table arguments missing"
+            if depth == .frame
+                wb.results wb_types[wb_index[0]], w_sp[0] - .arity, 0, .arity, 0
+            end
+            wl.case .i, depth
+            ghost wb_case[0] = .i + 1
+            wb.next_depth
+        end
+    end
+end
+
+rule wb.operand code, value
     if (code == 0x0c) | (code == 0x0d)
         wb.branch value, code == 0x0d
     else
@@ -298,7 +348,7 @@ rule wb.op b
         if (b == 0x0b) | (b == 5)
             wb.close b
         else
-            if (b == 0xfc) | (b == 0x41) | (b == 0x42) | (b == 0x10) | ((b >= 0x20) & (b <= 0x24)) | ((b >= 0x28) & (b <= 0x40)) | (b == 0x0c) | (b == 0x0d) | ((b >= 2) & (b <= 4))
+            if (b == 0xfc) | (b == 0x41) | (b == 0x42) | (b == 0x10) | ((b >= 0x20) & (b <= 0x24)) | ((b >= 0x28) & (b <= 0x40)) | ((b >= 0x0c) & (b <= 0x0e)) | ((b >= 2) & (b <= 4))
                 ghost wb_pending[0] = b
                 ghost wb_imm_shift[0] = 0
                 ghost wb_imm_value[0] = 0

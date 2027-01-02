@@ -114,6 +114,13 @@ end
 @says "Only the first entry sets up the memory reservation. Later calls observe published size and global writes, including writes before a trap."
 rule wb.instance
     mov r1, r0
+    jmp .context
+.prepare:
+    ghost wb_prepare[0] = .prepare
+    begin
+    mov r1, r0
+    set r0, 0
+.context:
     set r2, wb_stack_words * 8
     add r1, r2
     ld r2, [r1 + 8]
@@ -135,6 +142,34 @@ rule wb.instance
     end
 .ready:
     ghost wb_ready[0] = .ready
+    jne r0, 0, .invoke
+    mov r0, r1
+    return
+.invoke:
+end
+
+@says "Initialize without invoking the export. Given a non-null frame in r0, return the private context in r0. The caller may then supply memory inputs."
+rule wb.prepare
+    assert last(wb_memory[0]), "expected a module with memory"
+    call last(wb_prepare[0])
+end
+
+@says "Extend a prepared memory by a constant page count. Return the start of the extension or zero in r0. The reservation is initially zeroed."
+rule wb.extend pages
+    assert (pages >= 0) & (pages <= 65536), "invalid memory extension"
+    ld r1, [r0 + 8]
+    ld r2, [r1 + 0]
+    set r3, pages * 65536
+    add r3, r2
+    ld r4, [r0 + 16]
+    jb r4, r3, .failed
+    st [r1 + 0], r3
+    ld r0, [r0 + 0]
+    add r0, r2
+    jmp .done
+.failed:
+    set r0, 0
+.done:
 end
 
 @says "Copy only declared payload bytes. The jump skips the embedded constant, even for data containing native instructions."
