@@ -14,7 +14,7 @@ else
     if byteat(arg(1), 0) == byteat("switch", 0)
         ghost trap_input[0] = 0xffffffff
     end
-    if byteat(arg(1), 0) == byteat("fetch", 0)
+    if (byteat(arg(1), 0) == byteat("fetch", 0)) | (byteat(arg(1), 0) == byteat("vpair", 0))
         ghost trap_input[0] = 65535
         ghost expected_trap[0] = 14
     end
@@ -54,6 +54,14 @@ start:
         trap_case 2, 19
         ghost trap_input[0] = 4
         ghost expected_trap[0] = 17
+    end
+    if byteat(arg(1), 0) == byteat("yload", 0)
+        trap_case 11, 14
+        trap_case 65530, 14
+    end
+    if (byteat(arg(1), 0) == byteat("yload", 0)) | (byteat(arg(1), 0) == byteat("zcopy", 0))
+        ghost trap_input[0] = 65535
+        ghost expected_trap[0] = 14
     end
     if byteat(arg(1), 0) == byteat("xmap", 0)
         ghost trap_input[0] = 65522

@@ -1,0 +1,241 @@
+; Register-only transfers between two byte-indexed i64 cells. Enter after
+; local.get, load8_u, const 3, shl. Neither the operand stack nor memory
+; changes on a failed match. Clobber r0..r5, preserving s0..s4 and ctx.
+; The lookahead uses the binary map cursor. Commit only complete sequences
+; with known types, validated memory immediates and no control edges.
+
+rule wx.peek
+    ghost wx_code[0] = -1
+    if wx_ok[0] & (wx_pos[0] < wb_body_end[0])
+        ghost wx_code[0] = byteat(wb_data[0], wx_pos[0])
+    end
+end
+
+@says "The largest byte index selects bytes 2040 through 2047. One successful load proves that the first 65536 bytes exist."
+rule wx.cell op
+    wx.use op, 3
+    wx.leb 0, 0
+    ghost wx_ok[0] = wx_ok[0] & (wx_value[0] <= 63488)
+end
+
+rule wx.second slot
+    wx.use 0x20, slot
+    wx.use 0x2d, 0
+    wx.leb 0, 0
+    ghost wx_second[0] = wx_value[0]
+    ghost wx_ok[0] = wx_ok[0] & (wx_value[0] < 128)
+    wx.use 0x41, 3
+    wx.op 0x74
+    wx.cell 0x29
+end
+
+rule wx.delta slot
+    wx.op 0xa7
+    wx.use 0x20, slot
+    wx.use 0x28, 0
+    wx.leb 0, 0
+    ghost wx_delta[0] = wx_value[0]
+    ghost wx_ok[0] = wx_ok[0] & (wx_value[0] < 128)
+    wx.op 0x6a
+end
+
+@says "Recognize a copy, a read-modify-write, a comparison or a transfer through a wrapped linear address. The ordinary reader handles every other suffix."
+rule wx.transfer slot, x, pos
+    ghost wx_pos[0] = pos
+    ghost wx_ok[0] = 1
+    ghost wx_delta[0] = -1
+    wx.peek
+    let .head = wx_code[0]
+    if .head == 0x20
+        wx.second slot
+        let .src = wx_value[0]
+        wx.peek
+        let .op = wx_code[0]
+        if .op == 0xa7
+            wx.delta slot
+            wx.peek
+            let .load = wx_code[0]
+            wx.use .load, 0
+            wx.op 0
+            wx.cell 0x37
+            if wx_ok[0] & ((.load == 0x29) | (.load == 0x35) | (.load == 0x31) | (.load == 0x33))
+                let .dst = wx_value[0]
+                wx.indices slot, x
+                wc.read4 r1, r4, wx_delta[0]
+                wx.word r2, r2, .src
+                wc.i32.add r1, r2
+                wb.checked_read_at r1, .load
+                wx.write_cell r0, r1, .dst
+            end
+        end
+        if .op == 0x37
+            wx.cell 0x37
+            if wx_ok[0]
+                let .dst = wx_value[0]
+                wx.indices slot, x
+                wx.word r2, r2, .src
+                wx.write_cell r0, r2, .dst
+            end
+        end
+    end
+    if .head == 0x29
+        wx.cell 0x29
+        let .src = wx_value[0]
+        wx.peek
+        if wx_code[0] == 0xa7
+            wx.delta slot
+            wx.second slot
+            let .other = wx_value[0]
+            wx.peek
+            let .store = wx_code[0]
+            wx.use .store, 0
+            wx.op 0
+            if wx_ok[0] & ((.store == 0x37) | ((.store >= 0x3c) & (.store <= 0x3e)))
+                wx.indices slot, x
+                wc.read4 r1, r4, wx_delta[0]
+                wx.word r0, r0, .src
+                wx.word r2, r2, .other
+                wc.i32.add r0, r1
+                if .store == 0x37
+                    wc.store8 r0, r2, 0
+                end
+                if .store == 0x3c
+                    wc.access wc.write1, r2, r0, 0, 1
+                end
+                if .store == 0x3d
+                    wc.store2 r0, r2, 0
+                end
+                if .store == 0x3e
+                    wc.access wc.write4, r2, r0, 0, 4
+                end
+            end
+        else
+            wx.second slot
+            let .other = wx_value[0]
+            wx.peek
+            let .cmp = wx_code[0]
+            if (.cmp >= 0x51) & (.cmp <= 0x5a)
+                ghost wx_pos[0] = wx_pos[0] + 1
+                wx.indices slot, x
+                wx.word r0, r0, .src
+                wx.word r2, r2, .other
+                wx.compare .cmp
+                wb.consume i32
+            end
+        end
+    end
+    if .head == 0x22
+        wx.read 0x22
+        let .tmp = wx_value[0]
+        wx.use 0x20, .tmp
+        wx.cell 0x29
+        let .src = wx_value[0]
+        wx.second slot
+        let .other = wx_value[0]
+        wx.peek
+        let .op = wx_code[0]
+        wx.op .op
+        wx.cell 0x37
+        if wx_ok[0] & (.tmp < wb_slots[0]) & (.tmp != slot) & (((.op >= 0x7c) & (.op <= 0x7e)) | ((.op >= 0x83) & (.op <= 0x85)))
+            let .dst = wx_value[0]
+            wb.declare .tmp
+            assert w_loc_ty[.tmp] == i32, "Wasm local destination type mismatch"
+            wb.declare .tmp
+            wx.indices slot, x
+            wx.word r1, r0, .src
+            wx.word r2, r2, .other
+            wc.mul32 r5, r0, 8
+            wb.write .tmp, r5
+            if .op == 0x7c
+                add r1, r2
+            end
+            if .op == 0x7d
+                sub r1, r2
+            end
+            if .op == 0x7e
+                mul r1, r2
+            end
+            if .op == 0x83
+                and r1, r2
+            end
+            if .op == 0x84
+                or r1, r2
+            end
+            if .op == 0x85
+                xor r1, r2
+            end
+            wx.write_cell r0, r1, .dst
+        end
+    end
+end
+
+@says "Check the largest exclusive end once. Until the first store all faults are out-of-bounds reads with no observable side effects."
+rule wx.indices slot, x
+    ghost wb_pos[0] = wx_pos[0]
+    wb.declare slot
+    let .y = wx_second[0]
+    let .end = x + 1 + (.y - x) * (.y > x)
+    wm.read r4, slot
+    if wx_delta[0] != -1
+        wb.declare slot
+        let .last = wx_delta[0] + 4
+        wc.check r4, 0, .end + (.last - .end) * (.last > .end)
+    else
+        wc.check r4, 0, .end
+    end
+    wc.read1 r0, r4, x
+    wc.read1 r2, r4, .y
+end
+
+@from "Intel SDM vol 2B, MOV r64,r/m64 (REX.W 8B /r)"
+rule wx.word d:reg, idx:reg, disp => x.sib_rm 0x48, 0x8b, d, s3, idx, 8, disp
+@from "Intel SDM vol 2B, MOV r/m64,r64 (REX.W 89 /r)"
+rule wx.write_cell idx:reg, v:reg, disp => x.sib_rm 0x48, 0x89, v, s3, idx, 8, disp
+
+rule wb.checked_read_at d:reg, op
+    if op == 0x29
+        wc.load8 d, 0
+    end
+    if op == 0x31
+        wc.access wc.read1, d, d, 0, 1
+    end
+    if op == 0x33
+        wc.access wc.read2, d, d, 0, 2
+    end
+    if op == 0x35
+        wc.access wc.read4, d, d, 0, 4
+    end
+end
+
+rule wx.compare op
+    if op == 0x51
+        cset.eq r0, r0, r2
+    end
+    if op == 0x52
+        cset.ne r0, r0, r2
+    end
+    if op == 0x53
+        cset.lt r0, r0, r2
+    end
+    if op == 0x54
+        cset.b r0, r0, r2
+    end
+    if op == 0x55
+        cset.gt r0, r0, r2
+    end
+    if op == 0x56
+        cset.b r0, r2, r0
+    end
+    if op == 0x57
+        cset.le r0, r0, r2
+    end
+    if op == 0x58
+        cset.ae r0, r2, r0
+    end
+    if op == 0x59
+        cset.ge r0, r0, r2
+    end
+    if op == 0x5a
+        cset.ae r0, r0, r2
+    end
+end

@@ -242,6 +242,15 @@ rule wc.series base, index, limit, addr, state, group, width, m, c, k, convert, 
     wc.get r1, state, i32
     wc.get r2, limit, i32
     wc.get r3, index, i32
+    wc.run_series group, width, m, c, k, convert, extra, divisor
+    wc.set addr, r0
+    wc.set state, r1
+    wc.get r2, limit, i32
+    wc.set index, r2
+end
+
+@says "With base, state, limit and index in r0..r3, return the final address and state in r0 and r1."
+rule wc.run_series group, width, m, c, k, convert, extra, divisor
     if width == 1
         wc.i32.add r0, r3
     end
@@ -309,10 +318,6 @@ rule wc.series base, index, limit, addr, state, group, width, m, c, k, convert, 
     if width == 1
         wc.imm32 5, r0, group
     end
-    wc.set addr, r0
-    wc.set state, r1
-    wc.get r2, limit, i32
-    wc.set index, r2
 end
 
 @says "check each access in order and test for exit only at the original group boundary"

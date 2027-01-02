@@ -121,6 +121,7 @@ rule wb.open kind, ty
     if (kind == 3) & (ty == void) & wb_memory[0] & (wb_terminal[0] == 0)
         wx.loop
         wx.pairs
+        wx.counted
     end
     next wb.open kind, ty
 end

@@ -219,6 +219,15 @@ rule
     wc.get r0, acc, i32
     wc.get r1, ch, i32
     wc.get r2, ptr, i32
+    wc.run_signed_fold m
+    wc.set acc, r0
+    wc.set ch, r1
+    wc.set ptr, r2
+end
+
+@from "Intel SDM vol 2B, MOV r64,r/m64 (REX.W 8B /r)"
+@says "Fold signed bytes to the first zero. The accumulator, character and pointer stay in r0..r2."
+rule wc.run_signed_fold m
     if (m >= 0) & (m <= 32767)
         ; Consume the incoming signed character before entering the vector loop.
         wc.mul32 r0, r0, m
@@ -290,7 +299,4 @@ rule
     test r1, r1
     jne .again
 .done:
-    wc.set acc, r0
-    wc.set ch, r1
-    wc.set ptr, r2
 end

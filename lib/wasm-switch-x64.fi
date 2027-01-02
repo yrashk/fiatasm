@@ -30,6 +30,13 @@ rule
 => if (count >= 6) & (count <= 12) & (w_pin[0] != 255)
     let .sid = w_seq[0]
     ghost w_seq[0] = .sid + 1
+    ws.dispatch a, count, .sid
+end
+
+@from "Intel SDM vol 2A, BT r/m64,r64 (REX.W 0F A3 /r), CMOVE (0F 44 /r)"
+@says "Keep the relative table for other arms. The caller provides a stable identifier for selection across rounds."
+rule ws.dispatch a:reg, count, sid
+    let .sid = sid
     ghost ws_id[0] = .sid
     ghost ws_join[.sid] = -1
     ghost ws_mask[.sid] = 0
@@ -127,6 +134,11 @@ end
 ; Keys use four low bits for the ordinal (count <= 12).
 @says "The selected operation changes no other local, memory, or stack slot."
 rule ws.arm op, slot, imm, depth
+    ws.record op, slot, imm, depth
+    finish
+end
+
+rule ws.record op, slot, imm, depth
     let .id = w_blk_id[w_blk_depth[0]-1]
     let .d = w_blk_depth[0] - 2 - depth
     if known(ws_id_for[.id])
@@ -141,7 +153,6 @@ rule ws.arm op, slot, imm, depth
             ghost ws_mask[.sid] = ws_mask[.sid] | (1 << ws_idx[.id])
         end
     end
-    finish
 end
 
 rule

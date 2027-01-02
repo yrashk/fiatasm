@@ -462,6 +462,7 @@ rule wb.pair x, kind, y, op
 end
 
 rule wb.local_load slot, op, alignment, offset => fill 0
+rule wb.local_follow slot, kind, value, op => fill 0
 
 @says "A following local.set consumes r0 directly. A local.tee also retains the operand on the stack."
 rule wb.consume ty
@@ -501,6 +502,10 @@ rule wb.step
             let .binary = ((.op >= 0x6a) & (.op <= 0x6c)) | ((.op >= 0x71) & (.op <= 0x73))
             if (.x < 128) & (.x < wb_slots[0]) & (.y < 128) & .rhs & .binary
                 wb.pair .x, .kind, .y, .op
+            else
+                if (.x < 128) & (.x < wb_slots[0]) & (.y < 128) & ((.kind == 0x21) | (.kind == 0x41))
+                    wb.local_follow .x, .kind, .y, .op
+                end
             end
             if (.x < 128) & (.x < wb_slots[0]) & (.kind == 0x2d) & (.y == 0) & (.op == 0) & wb_memory[0] & (.p + 7 <= wb_body_end[0])
                 wb.fetch .x, .p

@@ -13,7 +13,12 @@ rule wb.dispatch id, count
     ghost wb_direct[0] = 0
     if last(wb_flat[id]) & (last(wb_ranges[id]) >= 6)
         ghost wb_direct[0] = 1
-        wc.table count
+        if (count <= 12) & (count >= 6) & (w_pin[0] != 255)
+            wc.i32.wrap_i64 r5
+            ws.dispatch r5, count, id
+        else
+            wc.table count
+        end
     end
 end
 
@@ -237,12 +242,15 @@ rule wb.scaled_byte slot, offset, p
         assert w_loc_ty[slot] == i32, "expected i32 memory address"
         let .q = p + 3
         ghost wb_pos[0] = .q
-        if .q + 3 <= wb_body_end[0]
+        if (.shift == 3) & (.q + 9 <= wb_body_end[0])
+            wx.transfer slot, offset, .q
+        end
+        if (wb_pos[0] == .q) & (.q + 3 <= wb_body_end[0])
             if byteat(wb_data[0], .q) == 0x29
                 wb.indexed slot, offset, .shift, .q, 0, 0
             end
         end
-        if (.shift == 3) & (.q + 8 <= wb_body_end[0])
+        if (wb_pos[0] == .q) & (.shift == 3) & (.q + 8 <= wb_body_end[0])
             let .y = byteat(wb_data[0], .q + 4)
             if (byteat(wb_data[0], .q) == 0x20) & (byteat(wb_data[0], .q + 1) == slot) & (byteat(wb_data[0], .q + 2) == 0x29) & (byteat(wb_data[0], .q + 3) <= 3) & (.y < 128) & (offset <= .y) & (byteat(wb_data[0], .q + 5) == 0x37)
                 wb.indexed slot, offset, .shift, .q + 5, 1, .y
@@ -307,3 +315,54 @@ end
 
 include "wasm-map-x64.fi"
 include "wasm-binary-map-x64.fi"
+include "wasm-binary-transfer-x64.fi"
+include "wasm-binary-loops-x64.fi"
+
+@says "Read a local directly into its destination or shift the low word before committing the result."
+rule wb.local_follow slot, kind, value, op
+    if (kind == 0x21) & (value < wb_slots[0])
+        wb.declare slot
+        wb.declare value
+        assert w_loc_ty[slot] == w_loc_ty[value], "Wasm local destination type mismatch"
+        if slot != value
+            wb.read r0, slot
+            wb.write value, r0
+        end
+        ghost wb_pos[0] = wb_pos[0] + 4
+    end
+    if (kind == 0x41) & (op == 0x76)
+        wb.declare slot
+        assert w_loc_ty[slot] == i32, "Wasm arithmetic operand type mismatch"
+        wm.read r0, slot
+        wc.i32.shr_u_imm r0, value
+        ghost wb_pos[0] = wb_pos[0] + 5
+        wb.consume i32
+    end
+end
+
+@says "Forward an i32 address to a checked load. A following tee keeps the original byte while a mask selects its low bits."
+rule wb.consume ty
+    let .p = wb_pos[0]
+    if (ty == i32) & wb_memory[0] & (.p + 3 <= wb_body_end[0])
+        if (byteat(wb_data[0], .p) == 0x2d) & (byteat(wb_data[0], .p + 1) == 0)
+            let .off = byteat(wb_data[0], .p + 2)
+            if .off < 128
+                wc.access wc.read1, r0, r0, .off, 1
+                ghost wb_pos[0] = .p + 3
+            end
+        end
+    end
+    let .q = wb_pos[0]
+    if (ty == i32) & (.q + 5 <= wb_body_end[0])
+        let .tmp = byteat(wb_data[0], .q + 1)
+        let .mask = byteat(wb_data[0], .q + 3)
+        if (byteat(wb_data[0], .q) == 0x22) & (.tmp < 128) & (.tmp < wb_slots[0]) & (byteat(wb_data[0], .q + 2) == 0x41) & (.mask < 64) & (byteat(wb_data[0], .q + 4) == 0x71)
+            wb.declare .tmp
+            assert w_loc_ty[.tmp] == i32, "Wasm local destination type mismatch"
+            wb.write .tmp, r0
+            wc.imm32 4, r0, .mask
+            ghost wb_pos[0] = .q + 5
+        end
+    end
+    next wb.consume ty
+end
