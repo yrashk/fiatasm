@@ -85,6 +85,10 @@ rule wb.index code, value
         wl.switch
         ghost wb_cases[0] = value
         ghost wb_case[0] = 0
+        ghost wb_table_id[0] = wb_pos[0]
+        ghost wb_flat[wb_pos[0]] = 1
+        ghost wb_ranges[wb_pos[0]] = 0
+        wb.dispatch wb_pos[0], value
         wb.next_depth
     else
         if code == wb_table_depth
@@ -94,6 +98,9 @@ rule wb.index code, value
         end
     end
 end
+
+; A target may choose a relative table when all edges preserve stack height.
+rule wb.dispatch id, count => ghost wb_direct[0] = 0
 
 rule wb.next_depth
     ghost wb_pending[0] = wb_table_depth
@@ -108,11 +115,15 @@ rule wb.table_edge depth
     assert depth <= .frame, "unknown Wasm table label"
     if depth <= .frame
         let .arity = w_arity[.frame - depth]
+        let .id = wb_table_id[0]
         if .i == 0
             ghost wb_table_arity[0] = .arity
         else
             if wb_previous_depth[0] != depth
-                wb.range .i, wb_previous_depth[0]
+                ghost wb_ranges[.id] = wb_ranges[.id] + 1
+                if wb_direct[0] == 0
+                    wb.range .i, wb_previous_depth[0]
+                end
             end
         end
         assert .arity == wb_table_arity[0], "Wasm branch table arity mismatch"
@@ -120,6 +131,12 @@ rule wb.table_edge depth
             wb.branch depth, 0
         else
             assert w_sp[0] >= w_blk_sp[.frame] + .arity, "Wasm table arguments missing"
+            if (.arity != 0) | (w_sp[0] != w_blk_sp[.frame - depth])
+                ghost wb_flat[.id] = 0
+            end
+            if wb_direct[0]
+                wc.target depth
+            end
             if depth == .frame
                 wb.results wb_types[wb_index[0]], w_sp[0] - .arity, 0, .arity, 0
             end

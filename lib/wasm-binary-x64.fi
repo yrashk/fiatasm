@@ -5,3 +5,13 @@ include "lira-x64.fi"
 include "wasm-binary.fi"
 include "wasm-fp-x64.fi"
 include "wasm-fp.fi"
+include "wasm-cache-x64.fi"
+
+@says "Use the existing relative dispatch for six or more distinct runs. A branch with stack moves still needs the portable edge code."
+rule wb.dispatch id, count
+    ghost wb_direct[0] = 0
+    if last(wb_flat[id]) & (last(wb_ranges[id]) >= 6)
+        ghost wb_direct[0] = 1
+        wc.table count
+    end
+end
