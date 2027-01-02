@@ -45,6 +45,9 @@ static int cache_instruction(Reader *r, const struct opcode *op, uint64_t value,
                 struct cached_word tmp = words[n];
                 words[n] = words[i];
                 words[i] = tmp;
+                /* A reused word changes the live stack even though it
+                 * needs no move. Don't match through that transition. */
+                emit_line(r, "wc.reuse\n");
                 ++l->cached;
                 return 1;
             }
@@ -55,13 +58,17 @@ static int cache_instruction(Reader *r, const struct opcode *op, uint64_t value,
             ++l->cached;
         } else {
             if (!n) return 0;
-            if (words[n-1].local != slot + 1) {
+            int same = words[n-1].local == slot + 1;
+            if (!same) {
                 emit_line(r, "wc.set %u, r%u\n", slot, words[n-1].reg);
                 for (unsigned i = 0; i < 6; ++i)
                     if (words[i].local == slot + 1) words[i].local = 0;
                 words[n-1].local = slot + 1;
             }
-            if (!strcmp(name, "local.set")) --l->cached;
+            if (!strcmp(name, "local.set")) {
+                if (same) emit_line(r, "wc.reuse\n");
+                --l->cached;
+            }
         }
         return 1;
     }

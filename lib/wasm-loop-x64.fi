@@ -128,7 +128,7 @@ rule
     wc.get b, z, i32
     wc.get c, y, i32
     wc.get d:reg, x, i32
-=> if (ptr != x) & (ptr != y) & (ptr != z) & (x != y) & (x != z) & (y != z) & (sum != x) & (sum != y) & (sum != z)
+=> if (ptr != x) & (ptr != y) & (ptr != z) & (x != y) & (x != z) & (y != z) & (sum != x) & (sum != y) & (sum != z) & (a != b) & (a != c) & (a != d) & (b != c) & (b != d) & (c != d)
     wc.set ptr, b
     mov t1, b
     lea r3, [b + 4]

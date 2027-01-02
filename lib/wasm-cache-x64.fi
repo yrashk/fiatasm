@@ -10,6 +10,8 @@ rule wc.spill src:reg, slot, ty
     wl.push_ty ty
 end
 
+@says "a change of register ownership without a move ends the current rewrite window"
+rule wc.reuse => fill 0
 rule wc.pin slot, x, y, z => fill 0
 rule wc.const d:reg, v => set d, v
 rule wc.get d:reg, slot, ty => wc.frame_get d, slot, ty

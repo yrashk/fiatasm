@@ -310,7 +310,7 @@ def window(lib):
         path = Path(tmp) / 'window.wasm'
         subprocess.run(['build/fiat0', 'tests/wasm_window.fi', path], check=True)
         module = Module(lib, stack, path.read_bytes())
-        module.link(['pair', 'prefix'])
+        module.link(['pair', 'prefix', 'reuse'])
         guest = module.instance()
         for addr, data in [(0, [65, 66, 65, 255]), (65532, [252, 253, 65, 4]),
                            (65533, None), (65534, None), (65535, None),
@@ -321,6 +321,8 @@ def window(lib):
             for seed in (0, 0xffffff00):
                 sums = tuple((seed + sum(data[:i])) & 0xffffffff for i in (4, 3, 2, 1))
                 module.check(guest, 'prefix', [addr, seed], sums * 2)
+                folded = (sums[0] + sums[1] + sums[3]) & 0xffffffff
+                module.check(guest, 'reuse', [addr, seed], folded)
         # The match result and saved first byte survive both paths.
         for addr, last, expected in [(0, 0, (1, 65)), (2, 0, (0, 65)),
                                      (3, 0, (0, 255)), (4, 0, (99, 0)),

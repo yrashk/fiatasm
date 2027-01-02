@@ -1,4 +1,4 @@
-; Wasm-on-Lira lookahead tests. Both exports pin address parameter 0.
+; Wasm-on-Lira lookahead tests. All exports pin address parameter 0.
 ; Pair returns the decision and saved first byte. Prefix returns the
 ; live partial sums and their local copies in descending prefix length.
 include "../lib/wasm-mod.fi"
@@ -30,10 +30,12 @@ wasm.module
         emit 1, 0x60, 2, i32, i32, 2, i32, i32
         emit 1, 0x60, 2, i32, i32, 8, i32, i32, i32, i32, i32, i32, i32, i32
         ghost wasm_cnt[WASM_SEC_TYPE] = 2
+        wasm.sig21 i32, i32, i32
     wasm.types_end
     wasm.funcs
         wasm.func 0
         wasm.func 1
+        wasm.func 2
     wasm.funcs_end
     wasm.memories
         wasm.memory_bounded 1, 1
@@ -41,6 +43,7 @@ wasm.module
     wasm.exports
         wasm.export_func "pair", 0
         wasm.export_func "prefix", 1
+        wasm.export_func "reuse", 2
     wasm.exports_end
     wasm.codes
         wasm.body
@@ -105,6 +108,29 @@ wasm.module
             local.get 5
             local.get 4
             local.get 3
+        wasm.body_end
+        wasm.body
+            wasm.locals
+                wasm.local 5, i32
+            wasm.locals_end
+            retain 16
+            local.get 1
+            local.get 0
+            local.tee 2
+            i32.load8_u 0, 0
+            i32.add
+            local.tee 3
+            accumulate 1, 4
+            accumulate 2, 5
+            accumulate 3, 6
+            local.get 5
+            local.get 4
+            ; A redundant write consumes the second partial sum. Its
+            ; register is now available for the next read.
+            local.set 4
+            local.get 3
+            i32.add
+            i32.add
         wasm.body_end
     wasm.codes_end
     wasm.datas
