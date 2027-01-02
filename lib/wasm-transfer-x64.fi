@@ -1,0 +1,216 @@
+; Consume complete cache flushes. No operands cross the match, and the
+; abstract stack after the operation is the stack before the spills.
+@says "use the sign flags of the low 32 bits without extending either operand"
+rule wc.signed_branch a:reg, b:reg, cc, inverse, depth
+    let .a : reg32 = a
+    let .b : reg32 = b
+    cmp .a, .b
+    wc.flag_branch cc, inverse, depth
+end
+
+rule
+    wc.spill a:reg, 0, i32
+    wc.spill b:reg, 1, i32
+    add s0, 16
+    i32.lt_s
+    br_if depth
+=>
+    wc.signed_branch a, b, jl, jge, depth
+end
+
+rule
+    wc.spill a:reg, 0, i32
+    wc.spill b:reg, 1, i32
+    add s0, 16
+    i32.ge_s
+    br_if depth
+=>
+    wc.signed_branch a, b, jge, jl, depth
+end
+
+rule
+    wc.spill a:reg, 0, i32
+    wc.spill b:reg, 1, i32
+    add s0, 16
+    i32.gt_s
+    br_if depth
+=>
+    wc.signed_branch a, b, jg, jle, depth
+end
+
+rule
+    wc.spill a:reg, 0, i32
+    wc.spill b:reg, 1, i32
+    add s0, 16
+    i32.le_s
+    br_if depth
+=>
+    wc.signed_branch a, b, jle, jg, depth
+end
+
+@says "consume the cached destination, source and size before the stack round trip"
+rule
+    wc.spill a:reg, 0, i32
+    wc.spill b:reg, 1, i32
+    wc.spill c:reg, 2, i32
+    add s0, 24
+    memory.copy 0, 0
+=> if (a == r0) & (b == r1) & (c == r2)
+    wc.copy_range
+end
+
+@from "Intel SDM vol 2, MOV byte (8A and 88 /r), REP MOVSB (F3 A4), System V AMD64 ABI section 3.2.1 (DF clear)"
+@says "check both ranges first and load the complete word before writing an overlapping destination"
+rule wc.copy_range
+    wl.bulk_range r0
+    wl.bulk_range r1
+    add r0, s3
+    add r1, s3
+    jne r2, 8, .other
+    ld r3, [r1 + 0]
+    st [r0 + 0], r3
+    jmp .done
+.other:
+    mov r3, r2
+    cmp r0, r1
+    jbe .forward
+    add r2, r1
+    jae r0, r2, .forward
+.backward:
+    sub r3, 1
+    x.sib_rm 0x40, 0x8a, r6, r1, r3, 1, 0
+    x.sib_rm 0x40, 0x88, r6, r0, r3, 1, 0
+    jne r3, 0, .backward
+    jmp .done
+.forward:
+    emit 1, 0xf3, 0xa4
+.done:
+end
+
+; br_if flushes the cache, so the consumed right operand can never
+; acquire another owner through wc.reuse. Compare only the low word.
+@from "Intel SDM vol 2A, CMP r32,r/m32 (3B /r)"
+@says "read a pinned operand in place or use its frame slot directly"
+rule wc.local_cmp a:reg, b:reg, slot
+    wc.scan_reg 0, slot, b
+    let .r : reg = wc_scan[0]
+    if .r != b
+        cmp a, .r
+    else
+        if (slot < 32) & ((slot == w_vec[0]) | (slot == w_vec[1]) | (slot == w_vec[2]) | (slot == w_vec[3]))
+            wc.get b, slot, i32
+            cmp a, b
+        else
+            x.rm 0x40, 0x3b, a, s1, slot * 8
+        end
+    end
+end
+
+rule
+    wc.get b:reg, slot, i32
+    wc.i32.lt_u a:reg, b
+    wc.br_if a, n
+=> if (a != b) & (w_extra[0] != 255)
+    wc.local_cmp a, b, slot
+    wc.flag_branch jb, jae, n
+end
+
+rule
+    wc.get b:reg, slot, i32
+    wc.i32.ge_u a:reg, b
+    wc.br_if a, n
+=> if (a != b) & (w_extra[0] != 255)
+    wc.local_cmp a, b, slot
+    wc.flag_branch jae, jb, n
+end
+
+rule
+    wc.get b:reg, slot, i32
+    wc.i32.gt_u a:reg, b
+    wc.br_if a, n
+=> if (a != b) & (w_extra[0] != 255)
+    wc.local_cmp a, b, slot
+    wc.flag_branch ja, jbe, n
+end
+
+rule
+    wc.get b:reg, slot, i32
+    wc.i32.le_u a:reg, b
+    wc.br_if a, n
+=> if (a != b) & (w_extra[0] != 255)
+    wc.local_cmp a, b, slot
+    wc.flag_branch jbe, ja, n
+end
+
+rule
+    wc.get b:reg, slot, i32
+    wc.i32.eq a:reg, b
+    wc.br_if a, n
+=> if (a != b) & (w_extra[0] != 255)
+    wc.local_cmp a, b, slot
+    wc.flag_branch je, jne, n
+end
+
+rule
+    wc.get b:reg, slot, i32
+    wc.i32.ne a:reg, b
+    wc.br_if a, n
+=> if (a != b) & (w_extra[0] != 255)
+    wc.local_cmp a, b, slot
+    wc.flag_branch jne, je, n
+end
+
+rule
+    wc.const b:reg, v
+    wc.i32.ge_u a:reg, b
+    wc.br_if a, n
+=> if (a != b) & (w_extra[0] != 255) & (v >= 0) & (v <= 0xffffffff)
+    wc.imm32 7, a, v
+    wc.flag_branch jae, jb, n
+end
+
+rule
+    wc.const b:reg, v
+    wc.i32.gt_u a:reg, b
+    wc.br_if a, n
+=> if (a != b) & (w_extra[0] != 255) & (v >= 0) & (v <= 0xffffffff)
+    wc.imm32 7, a, v
+    wc.flag_branch ja, jbe, n
+end
+
+rule
+    wc.const b:reg, v
+    wc.i32.le_u a:reg, b
+    wc.br_if a, n
+=> if (a != b) & (w_extra[0] != 255) & (v >= 0) & (v <= 0xffffffff)
+    wc.imm32 7, a, v
+    wc.flag_branch jbe, ja, n
+end
+
+rule
+    wc.const b:reg, v
+    wc.i32.ne a:reg, b
+    wc.br_if a, n
+=> if (a != b) & (w_extra[0] != 255) & (v >= 0) & (v <= 0xffffffff)
+    wc.imm32 7, a, v
+    wc.flag_branch jne, je, n
+end
+
+@from "Intel SDM vol 2A, LEA r32,m (8D /r)"
+@says "reuse the original base for two wrapping offsets, leaving the second result in its cache register"
+rule
+    wc.get a:reg, base, i32
+    wc.const b:reg, x
+    wc.i32.add a, b
+    wc.set u, a
+    wc.get a, base, i32
+    wc.const b, y
+    wc.i32.add a, b
+    wc.set v, a
+=> if (u != base) & (a != b) & (w_extra[0] != 255)
+    wc.get a, base, i32
+    x.rm 0x40, 0x8d, b, a, (x ^ 0x80000000) - 0x80000000
+    wc.set u, b
+    wc.imm32 0, a, y
+    wc.set v, a
+end

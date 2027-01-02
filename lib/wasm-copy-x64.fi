@@ -30,6 +30,29 @@ rule
     wc.get r0, dst, i32
     wc.get r1, src, i32
     wc.get r2, limit, i32
+    ; dst + 24 < limit proves three more iterations. Both 32-byte
+    ; spans must fit before grouping. A failed guard retries the same
+    ; cursors one word at a time, retaining partial writes on a trap.
+    ; Interleave loads and stores even inside a group for short matches.
+    lea r3, [s4 + -32]
+.group:
+    lea r6, [r0 + 24]
+    jae r6, r2, .tail
+    jgt r1, r3, .tail
+    jgt r0, r3, .tail
+    x.sib_rm 0x48, 0x8b, r6, s3, r1, 1, 0
+    x.sib_rm 0x48, 0x89, r6, s3, r0, 1, 0
+    x.sib_rm 0x48, 0x8b, r6, s3, r1, 1, 8
+    x.sib_rm 0x48, 0x89, r6, s3, r0, 1, 8
+    x.sib_rm 0x48, 0x8b, r6, s3, r1, 1, 16
+    x.sib_rm 0x48, 0x89, r6, s3, r0, 1, 16
+    x.sib_rm 0x48, 0x8b, r6, s3, r1, 1, 24
+    x.sib_rm 0x48, 0x89, r6, s3, r0, 1, 24
+    wc.imm32 0, r1, 32
+    wc.imm32 0, r0, 32
+    jb r0, r2, .group
+    jmp .done
+.tail:
     lea r3, [s4 + -8]
 .again:
     jgt r1, r3, wasm.trap_oob
@@ -39,6 +62,7 @@ rule
     wc.imm32 0, r1, 8
     wc.imm32 0, r0, 8
     jb r0, r2, .again
+.done:
     wc.set src, r1
     wc.set dst, r0
 end

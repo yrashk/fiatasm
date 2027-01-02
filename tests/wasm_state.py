@@ -307,6 +307,30 @@ def multilocal(lib):
         print('multiple locals: loop edges, snapshots and nested calls passed')
 
 
+def transfer(lib):
+    with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+        path = Path(tmp) / 'transfer.wasm'
+        subprocess.run(['build/fiat0', 'tests/wasm_transfer.fi', path], check=True)
+        module = Module(lib, stack, path.read_bytes())
+        module.link(['flags'])
+        guest = module.instance()
+        values = (0, 1, 6, 7, 255, 65536, 0x7fffffff, 0x80000000, 0xfffffffe, 0xffffffff)
+        for x in values:
+            for y in values:
+                a, b = c.c_int32(x).value, c.c_int32(y).value
+                flags = (a < b, a <= b, a > b, a >= b, x < y, x <= y, x > y, x >= y,
+                         x == y, x != y)
+                result = sum(1 << i for i, taken in enumerate(flags) if not taken)
+                module.check(guest, 'flags', [x, y],
+                             (result, (x - 7) & 0xffffffff, (x + 0x7fffffff) & 0xffffffff))
+        if platform.machine() == 'x86_64':
+            code = image(lib, module.programs['flags'])[0]
+            assert code.count(bytes.fromhex('4039f7')) == 4  # cmp edi, esi
+            assert code.count(bytes.fromhex('4c39cf')) == 6  # cmp rdi, r9
+            assert bytes.fromhex('408d77f9') in code         # lea esi, [rdi-7]
+        print('transfer: signed and unsigned branches and wrapping offsets passed')
+
+
 def copy_words(lib):
     lib.fw_instance_grow.argtypes = [c.c_void_p, c.c_uint32]
     lib.fw_instance_grow.restype = c.c_int
@@ -314,12 +338,35 @@ def copy_words(lib):
         path = Path(tmp) / 'copy.wasm'
         subprocess.run(['build/fiat0', 'tests/wasm_copy.fi', path], check=True)
         module = Module(lib, stack, path.read_bytes())
-        module.link(['copy'])
+        module.link(['copy', 'bulk'])
         guest = module.instance()
         module.check(guest, 'copy', [0, 0, 0], (123, 123), 14)
         if platform.machine() == 'x86_64':
             code = image(lib, module.programs['copy'])[0]
-            assert bytes.fromhex('498d4ef8') in code, 'expected byte length minus eight'
+            assert bytes.fromhex('498d4ee0') in code, 'expected four-word range guard'
+            assert bytes.fromhex('498d4ef8') in code, 'expected single-word fallback'
+
+        def bulk(dst, src, count, length):
+            original = bytes(range(128))
+            trap = 14 if max(src, dst) + count > length else 0
+            expected = bytearray(original)
+            if count and not trap:
+                expected[dst:dst+count] = original[src:src+count]
+            addresses = []
+            if length:
+                for state in (guest, module.aot):
+                    size = c.c_size_t()
+                    p = lib.fw_instance_memory(state, c.byref(size))
+                    c.memmove(p, original, len(original))
+                    addresses.append(p)
+            module.check(guest, 'bulk', [dst, src, count], None if trap else count, trap)
+            for addr in addresses:
+                assert c.string_at(addr, len(original)) == expected, (dst, src, count)
+
+        bulk(0, 0, 0, 0)
+        bulk(0, 0, 1, 0)
+        if platform.machine() == 'x86_64':
+            assert bytes.fromhex('f3a4') in image(lib, module.programs['bulk'])[0]
 
         def trial(dst, src, limit, length):
             # Sparse model. Only touch the first and last 128 bytes.
@@ -350,15 +397,24 @@ def copy_words(lib):
 
         for state in (guest, module.aot):
             assert lib.fw_instance_grow(state, 1) == 0
+        for count in [0, 1, 7, 8, 9, 17, 48]:
+            for dst, src in [(3, 0), (0, 3), (0, 0), (64, 0), (0, 64)]:
+                bulk(dst, src, count, 65536)
+        for args in [(65536, 65536, 0), (65537, 0, 0), (0, 65529, 8),
+                     (65529, 0, 8), (0, 0, 0xffffffff)]:
+            bulk(*args, 65536)
         for args in [(24, 0, 0), (0, 0, 23), (3, 0, 33), (0, 3, 33),
                      (65528, 0, 65536), (65519, 0, 65536), (0, 65519, 32),
+                     (3, 0, 28), (3, 0, 27), (0, 3, 80), (8, 0, 96),
+                     (65504, 0, 65536), (65505, 0, 65536), (0, 65505, 32),
                      (0xffffffff, 0, 8), (0, 0xffffffff, 8), (8, 0, 40)]:
             trial(*args, 65536)
         # The runtime reserves address space lazily. No large host copy.
         for state in (guest, module.aot):
             assert lib.fw_instance_grow(state, 65535) == 1
         for args in [(0xfffffff8, 32, 0), (0xfffffff8, 32, 16),
-                     (32, 0xfffffff8, 48), (0xfffffff9, 0, 0)]:
+                     (32, 0xfffffff8, 48), (0xfffffff9, 0, 0),
+                     (0, 0xffffffe0, 48), (0, 0xffffffe1, 32)]:
             trial(*args, 1 << 32)
         print('copy: overlap, cursor wrap and partial writes before traps passed')
 
@@ -428,11 +484,11 @@ def many(lib):
         module = Many(lib, stack, path.read_bytes())
         module.link(['leaf', 'nested', 'recur', 'indirect'])
         if platform.machine() == 'x86_64':
-            # MOVD from ECX initializes each XMM pin and reloads it after calls.
+            # MOVD directly from [rbp+disp8] initializes and restores each XMM pin.
             for name, minimum in [('leaf', 1), ('nested', 2), ('recur', 3), ('indirect', 2)]:
                 code = image(lib, module.linked[name][0])[0]
                 for reg in range(9, 13):
-                    opcode = bytes([0x66, 0x44, 0x0f, 0x6e, 0xc1 + 8 * (reg - 8)])
+                    opcode = bytes([0x66, 0x44, 0x0f, 0x6e, 0x45 + 8 * (reg - 8)])
                     assert code.count(opcode) >= minimum, (name, reg)
         guest = module.instance()
         memory = []
@@ -931,6 +987,7 @@ if __name__ == '__main__':
     cached_operands(lib)
     pinned_local(lib)
     multilocal(lib)
+    transfer(lib)
     copy_words(lib)
     many(lib)
     window(lib)

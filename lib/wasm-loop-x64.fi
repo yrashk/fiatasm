@@ -157,12 +157,35 @@ end
 
 @says "avoid the counted initialization loop for small nested frames"
 rule wl.zero_locals base, count
+    if (count > 12) & (count <= 32)
+        pxor xmm0, xmm0
+        wc.clear_pairs base, count
+    else
+        wc.clear_words base, count
+    end
+end
+
+@from "Intel SDM vol 2B, MOVDQU m128,xmm (F3 0F 7F /r)"
+@says "clear two adjacent local words at a time without assuming frame alignment"
+rule wc.clear_pairs base, count
+    if count >= 2
+        emit 1, 0xf3, 0x0f, 0x7f
+        x.mem 0, s1, base * 8
+        wc.clear_pairs base + 2, count - 2
+    else
+        if count == 1
+            st [s1 + base * 8], r0
+        end
+    end
+end
+
+rule wc.clear_words base, count
     if count > 12
         wl.zero_range base, count
     else
         if count > 0
             st [s1 + base * 8], r0
-            wl.zero_locals base + 1, count - 1
+            wc.clear_words base + 1, count - 1
         end
     end
 end
