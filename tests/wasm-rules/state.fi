@@ -1,0 +1,49 @@
+; Link three independent images of tests/wasm_state.fi. Each call can
+; clobber volatile registers. The two zeroed frames stay in BSS.
+include "../../lib/elf-seg.fi"
+let stride = 2097152
+rule check step, instance, target, input, status, expected
+    lea r0, bss_start
+    set r1, instance * stride
+    add r0, r1
+    set r1, input
+    st [r0 + 0], r1
+    call target
+    jne r0, status, .fail
+    if status == 0
+        lea r0, bss_start
+        set r1, instance * stride
+        add r0, r1
+        ld r1, [r0 + 0]
+        set r2, expected
+        jne r1, r2, .fail
+    end
+    jmp .ok
+.fail:
+    set r0, step
+    sys.exit
+.ok:
+end
+elf.text
+start:
+    check 1, 0, reader, 0, 0, 49
+    check 2, 0, writer, 0, 0, 8
+    check 3, 0, reader, 0, 0, 28
+    check 4, 1, reader, 0, 0, 49
+    check 5, 0, writer, 65536, 14, 0
+    check 6, 0, reader, 0, 0, 29
+    check 7, 0, grower, 1, 0, 1
+    check 8, 0, reader, 65536, 0, 9
+    check 9, 0, grower, 1, 0, 0xffffffff
+    check 10, 1, reader, 65536, 14, 0
+    set r0, 0
+    sys.exit
+reader:
+    emit 1, file(arg(0))
+grower:
+    emit 1, file(arg(1))
+writer:
+    emit 1, file(arg(2))
+elf.data
+    emit 8, 0
+elf.end stride * 2

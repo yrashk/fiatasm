@@ -14,7 +14,7 @@ const char *const fp_ops[OP_COUNT] = {"=>", "<<", ">>", "==", "!=", "<=", ">=", 
 
 static const char *const KEYWORDS[NKEYWORDS] = {
   "end", "else", "if", "rule", "let", "emit", "fill", "org", "assert", "ghost", "next", "include", "with", "use",
-  "as", "bytes", "known", "has", "last", "fits", "len", "file", "arg", "means", "state", "slice", ""};
+  "as", "bytes", "known", "has", "last", "fits", "len", "file", "arg", "means", "state", "slice", "", "byteat"};
 
 const char *op_lookup(const char *s, size_t n) {
   for (int i = 0; i < OP_COUNT; i++)

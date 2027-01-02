@@ -1,0 +1,32 @@
+; Core names and func_ptrs fixtures. A selector file preserves embedded
+; NULs. The modules import spectest.print_i32 once or twice.
+; Each callback checks its i32 argument against the expected value in r0.
+; The guest entry and callbacks preserve s0..s4. Volatile registers may
+; change. The guest returns its status in r0 and r6.
+include "../../lib/wasm-binary-x64.fi"
+wb.provide 0, "spectest", "print_i32", 1, 0
+wb.input 0, 0, i32
+wb.provide 1, "spectest", "print_i32", 1, 0
+wb.input 1, 0, i32
+if last(wb_imports[0])
+    lea r1, check
+    if last(wb_imports[0]) == 1
+        set r2, 83
+        wb.bind 0
+    else
+        assert last(wb_imports[0]) == 2
+        set r2, 42
+        wb.bind 0
+        set r2, 123
+        wb.bind 1
+    end
+    jmp entry
+check:
+    begin
+    ld4 r1, [r1 + 0]
+    sub r0, r1
+    mov r6, r0
+    return
+end
+entry:
+    wb.compile file(arg(0)), file(arg(1))

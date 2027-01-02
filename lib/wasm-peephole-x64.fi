@@ -1,0 +1,284 @@
+; Local x64 rewrites for the Wasm register stack. The allocator guarantees
+; distinct operands. Only the immediately consumed word can be discarded.
+
+@from "Intel SDM vol 2A, ADD r64, r/m64 (REX.W 03 /r)"
+@says "add the selected relative displacement directly to its table base"
+rule wc.lookup index:reg => x.sib_rm 0x48, 0x03, r6, r6, index, 8, 0
+
+@says "cached i32 selectors are zero extended, and r6 must hold the table base"
+rule
+    wc.selector index:reg
+    wc.table count
+=> if index != r6
+    wc.dispatch index, count
+end
+
+@from "Intel SDM vol 2A, group 1 integer instructions, 83 /digit ib and 81 /digit id"
+@says "sign extend the byte only if it reproduces the entire i32 constant"
+rule wc.imm32 subop, d:reg, v
+    if d >= 8
+        emit 1, 0x41
+    end
+    if (v <= 127) | (v >= 0xffffff80)
+        emit 1, 0x83, 0xc0 | (subop << 3) | (d & 7), v & 255
+    else
+        emit 1, 0x81, 0xc0 | (subop << 3) | (d & 7)
+        emit 4, v
+    end
+end
+
+@says "the i32.add consumes the temporary constant"
+rule
+    wc.const t:reg, v
+    wc.i32.add d:reg, t
+=> if (d != t) & (v >= 0) & (v <= 0xffffffff)
+    wc.imm32 0, d, v
+end
+
+@says "the i32.sub consumes the temporary constant"
+rule
+    wc.const t:reg, v
+    wc.i32.sub d:reg, t
+=> if (d != t) & (v >= 0) & (v <= 0xffffffff)
+    wc.imm32 5, d, v
+end
+
+@says "the i32.and consumes the temporary constant"
+rule
+    wc.const t:reg, v
+    wc.i32.and d:reg, t
+=> if (d != t) & (v >= 0) & (v <= 0xffffffff)
+    wc.imm32 4, d, v
+end
+
+@says "the i32.or consumes the temporary constant"
+rule
+    wc.const t:reg, v
+    wc.i32.or d:reg, t
+=> if (d != t) & (v >= 0) & (v <= 0xffffffff)
+    wc.imm32 1, d, v
+end
+
+@says "the i32.xor consumes the temporary constant"
+rule
+    wc.const t:reg, v
+    wc.i32.xor d:reg, t
+=> if (d != t) & (v >= 0) & (v <= 0xffffffff)
+    wc.imm32 6, d, v
+end
+
+
+; Branch directly on flags when no operand movement is required.
+@says "jump directly if no arguments need to move, otherwise use the full branch rule"
+rule wc.flag_branch cc, inverse, n
+    let .d = w_blk_depth[0] - 1 - n
+    assert .d >= 0, "bad depth"
+    let .id = w_blk_id[.d]
+    let .count = w_arity[.d]
+    assert w_sp[0] >= w_blk_sp[.d] + .count, "Wasm branch argument underflow"
+    if (w_blk_kind[.d] != 2) & (.count == 1)
+        assert w_ty[w_sp[0] - 1] == w_blk_res[.d], "Wasm branch result type mismatch"
+    end
+    if w_sp[0] == w_blk_sp[.d] + .count
+        if w_blk_kind[.d] == 2
+            cc last(w_blk_start[.id])
+        else
+            cc last(w_blk_end[.id])
+        end
+    else
+        inverse .skip
+        br n
+.skip:
+    end
+end
+
+@says "an unmatched cached condition also branches without building an extra jump"
+rule wc.br_if cond:reg, n
+    test cond, cond
+    wc.flag_branch jne, je, n
+end
+
+@says "br_if consumes i32.eq on both paths"
+rule
+    wc.i32.eq a:reg, b:reg
+    wc.br_if a, n
+=>
+    cmp a, b
+    wc.flag_branch je, jne, n
+end
+
+@says "br_if consumes i32.ne on both paths"
+rule
+    wc.i32.ne a:reg, b:reg
+    wc.br_if a, n
+=>
+    cmp a, b
+    wc.flag_branch jne, je, n
+end
+
+@says "br_if consumes i32.eqz on both paths"
+rule
+    wc.i32.eqz a:reg
+    wc.br_if a, n
+=>
+    test a, a
+    wc.flag_branch je, jne, n
+end
+
+@says "br_if consumes i32.ge_u on both paths"
+rule
+    wc.i32.ge_u a:reg, b:reg
+    wc.br_if a, n
+=>
+    cmp a, b
+    wc.flag_branch jae, jb, n
+end
+
+@says "br_if consumes i32.lt_u on both paths"
+rule
+    wc.i32.lt_u a:reg, b:reg
+    wc.br_if a, n
+=>
+    cmp a, b
+    wc.flag_branch jb, jae, n
+end
+
+@says "br_if consumes i32.gt_u on both paths"
+rule
+    wc.i32.gt_u a:reg, b:reg
+    wc.br_if a, n
+=>
+    cmp b, a
+    wc.flag_branch jb, jae, n
+end
+
+@says "br_if consumes i32.le_u on both paths"
+rule
+    wc.i32.le_u a:reg, b:reg
+    wc.br_if a, n
+=>
+    cmp b, a
+    wc.flag_branch jae, jb, n
+end
+
+@says "wc.set uses MOV for both a frame slot and a pinned local, preserving ZF from ADD"
+rule
+    wc.const t:reg, v
+    wc.i32.add d:reg, t
+    wc.set slot, d
+    wc.br_if d, n
+=> if (d != t) & (v >= 0) & (v <= 0xffffffff)
+    wc.imm32 0, d, v
+    wc.set slot, d
+    wc.flag_branch jne, je, n
+end
+
+@says "compare with an immediate and preserve the local across the untaken branch"
+rule
+    wc.set slot, a:reg
+    wc.const b:reg, v
+    wc.i32.eq a, b
+    wc.br_if a, n
+    wc.get a, slot, ty
+=> if (ty == i32) & (a != b) & (v >= 0) & (v <= 0xffffffff)
+    wc.set slot, a
+    wc.imm32 7, a, v
+    wc.flag_branch je, jne, n
+end
+
+@says "retain an incremented index's original value for the next calculation"
+rule
+    wc.get a:reg, src, ty
+    wc.const b:reg, v
+    wc.i32.add a, b
+    wc.set dst, a
+    wc.get a, other, ty
+    wc.get b, src, ty
+=> if (a != b) & (src != dst) & (ty == i32) & (v >= 0) & (v <= 0xffffffff)
+    wc.get b, src, ty
+    mov a, b
+    wc.imm32 0, a, v
+    wc.set dst, a
+    wc.get a, other, ty
+end
+
+@says "preserve the compared local across a branch and constant offset calculation"
+rule
+    wc.set slot, a:reg
+    wc.get b:reg, limit, ty
+    wc.i32.le_u a, b
+    wc.br_if a, n
+    wc.get a, index, ty
+    wc.const b, v
+    wc.i32.add a, b
+    wc.get b, slot, ty
+=> if (a != b) & (ty == i32) & (v >= 0) & (v <= 0xffffffff)
+    wc.set slot, a
+    wc.get b, limit, ty
+    cmp a, b
+    wc.flag_branch jbe, ja, n
+    mov b, a
+    wc.get a, index, ty
+    wc.imm32 0, a, v
+end
+
+@says "the comparison consumes its temporary, including on the fallthrough edge"
+rule
+    wc.const b:reg, v
+    wc.i32.lt_u a:reg, b
+    wc.br_if a, n
+=> if (a != b) & (v >= 0) & (v <= 0xffffffff)
+    wc.imm32 7, a, v
+    wc.flag_branch jb, jae, n
+end
+
+@says "compare an i32 with the immediate before consuming both operands"
+rule
+    wc.const b:reg, v
+    wc.i32.eq a:reg, b
+    wc.br_if a, n
+=> if (a != b) & (v >= 0) & (v <= 0xffffffff)
+    wc.imm32 7, a, v
+    wc.flag_branch je, jne, n
+end
+
+; A successful byte load proves that the memory has at least one full
+; 64 KiB page. No instruction between these loads can change the memory.
+; The zero-extended byte times a hardware scale cannot wrap at 32 bits.
+@from "WebAssembly Core 2.0 §4.2.8 Memory Instances, Intel SDM vol 2B MOV 8B /r"
+@says "the maximum exclusive end is offset + 255 * scale + 8"
+rule
+    wc.load1 d:reg, source
+    wc.i32.shl_imm d, shift
+    wc.load8 d, offset
+=> if ((shift & 31) <= 3) & (offset + (255 << (shift & 31)) + 8 <= 65536)
+    wc.load1 d, source
+    x.sib_rm 0x48, 0x8b, d, s3, d, 1 << (shift & 31), offset
+end
+
+; The address can stay live under the expression computing the value.
+; Only the address operand carries the bound from the earlier byte load.
+@from "Intel SDM vol 2B, MOV r/m64,r64 (REX.W 89 /r)"
+@says "a byte-derived offset can address the first page until the end of this basic block"
+rule wc.byte_store8 a:reg, v:reg, o, bound
+    if (bound > 0) & (bound + o + 8 <= 65536)
+        x.sib_rm 0x48, 0x89, v, s3, a, 1, o
+    else
+        wc.store8 a, v, o
+    end
+end
+
+@from "Intel SDM vol 2, TEST r/m8,r8 (84 /r), REX selects low bytes"
+@says "the masked intersection is nonzero exactly when TEST on the two low bytes clears ZF"
+rule
+    wc.i32.and d:reg, s:reg
+    wc.const s, 255
+    wc.i32.and d, s
+    wc.const s, 0
+    wc.i32.ne d, s
+=> if d != s
+    let .b : reg8 = d
+    emit 1, 0x40 | ((s >> 3) << 2) | (d >> 3), 0x84, 0xc0 | ((s & 7) << 3) | (d & 7)
+    setne .b
+    movzx d, .b
+end

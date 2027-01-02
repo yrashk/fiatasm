@@ -1,0 +1,144 @@
+; Linux x64 fixture for the repository's trusted build/fiat.wasm only.
+; Supply a fixed command line, read the source tree and send the assembled
+; file to stdout. No host driver or separately linked compiler is needed.
+include "../../lib/wasm-binary-x64.fi"
+include "../../lib/dev.fi"
+include "../../lib/elf-seg.fi"
+include "device.fi"
+
+args:
+    emit 1, "fiat-wasm", 0
+source_arg:
+    emit 1, "src/fiat-x64.fi", 0
+output_arg:
+    emit 1, "out", 0
+args_end:
+elf.text
+start:
+    lea r0, bss_start
+    lea r1, device
+    mov r2, r0
+    wb.bind 0
+    call guest
+    jne r0, 100, .fail
+    set r0, 0
+    sys.exit
+.fail:
+    set r0, 1
+    sys.exit
+
+; Preserve the guest registers. s0 = slots, s1 = memory, s2 = size,
+; s3 = instance frame. Only the fixture's device requests are supported.
+device:
+    begin
+    push s0
+    push s1
+    push s2
+    push s3
+    mov s0, r1
+    mov s1, r2
+    mov s2, r3
+    mov s3, r0
+    ld4 r4, [s0 + 0]
+    ld r0, [s0 + 8]
+    ld r1, [s0 + 16]
+    ld r2, [s0 + 24]
+    jeq r4, DEV_ARG, .arg
+    jeq r4, DEV_MEM, .mem
+    jeq r4, DEV_OPEN, .open
+    jeq r4, DEV_CLOSE, .close
+    jeq r4, DEV_EXIT, .exit
+    jb s2, r1, .error
+    mov r3, s2
+    sub r3, r1
+    jb r3, r2, .error
+    add r1, s1
+    jeq r4, DEV_READ, .read
+    jne r4, DEV_WRITE, .error
+    call write_file
+    jmp .result
+.read:
+    call read_file
+    jmp .result
+.open:
+    jne r1, 0, .stdout
+    jae r0, s2, .error
+    add r0, s1
+    call open_file
+    jmp .result
+.stdout:
+    set r6, 1
+    jmp .result
+.close:
+    jb r0, 3, .zero
+    call close_file
+    jmp .result
+.arg:
+    jae r0, 3, .zero
+    lea r1, args
+    mov r2, s1
+    add r2, 8192
+    set r3, args_end - args
+.copy:
+    ld1 r4, [r1 + 0]
+    st1 [r2 + 0], r4
+    add r1, 1
+    add r2, 1
+    sub r3, 1
+    jne r3, 0, .copy
+    set r6, 8192
+    jeq r0, 0, .result
+    set r6, 8192 + (source_arg - args)
+    jeq r0, 1, .result
+    set r6, 8192 + (output_arg - args)
+    jmp .result
+.mem:
+    lea r1, heap
+    ld r5, [r1 + 0]
+    add r0, 4095
+    and r0, -4096
+    add r0, r5
+    st [r1 + 0], r0
+    jae s2, r0, .allocated
+    mov r1, r0
+    sub r1, s2
+    add r1, 65535
+    shr r1, 16
+    mov r0, s3
+    wb.grow
+    jeq r0, -1, .error
+.allocated:
+    mov r6, r5
+    jmp .result
+.zero:
+    set r6, 0
+.result:
+    st [s0 + 0], r6
+    set r6, 0
+    jmp .done
+.exit:
+    jne r0, 0, .error
+    set r6, 100
+    jmp .done
+.error:
+    set r6, 101
+.done:
+    pop s3
+    pop s2
+    pop s1
+    pop s0
+    return
+open_file:
+    sys.open
+read_file:
+    sys.read
+write_file:
+    sys.write
+close_file:
+    sys.close
+guest:
+    wb.compile file(arg(0)), "_start"
+elf.data
+heap:
+    emit 8, 0x200000
+elf.end wb_frame[0] * 8

@@ -1,0 +1,201 @@
+; Wasm-on-Lira lookahead tests. Address parameter 0 is kept live.
+; Pair returns the decision and saved first byte. Prefix returns the
+; live partial sums and their local copies in descending prefix length.
+include "../lib/wasm-mod.fi"
+
+rule retain n
+    if n > 0
+        block void
+            local.get 0
+            i32.const 0
+            i32.add
+            local.set 0
+            br 0
+        finish
+        retain n - 1
+    end
+end
+
+rule accumulate offset, saved
+    local.get 2
+    i32.const offset
+    i32.add
+    i32.load8_u 0, 0
+    i32.add
+    local.tee saved
+end
+
+; Exercise large unsigned coefficients and i32 overflow.
+rule advance
+    local.get 1
+    i32.const -7
+    i32.mul
+    i32.const -13
+    i32.add
+    local.tee 1
+    i32.const 11
+    i32.shr_u
+    i32.store8 0, 0
+end
+
+wasm.module
+    wasm.types
+        emit 1, 0x60, 2, i32, i32, 2, i32, i32
+        emit 1, 0x60, 2, i32, i32, 8, i32, i32, i32, i32, i32, i32, i32, i32
+        ghost wasm_cnt[WASM_SEC_TYPE] = 2
+        wasm.sig21 i32, i32, i32
+        emit 1, 0x60, 3, i32, i32, i32, 3, i32, i32, i32
+        ghost wasm_cnt[WASM_SEC_TYPE] = 4
+    wasm.types_end
+    wasm.funcs
+        wasm.func 0
+        wasm.func 1
+        wasm.func 2
+        wasm.func 3
+        wasm.func 2
+    wasm.funcs_end
+    wasm.memories
+        wasm.memory_bounded 1, 1
+    wasm.memories_end
+    wasm.exports
+        wasm.export_func "pair", 0
+        wasm.export_func "prefix", 1
+        wasm.export_func "reuse", 2
+        wasm.export_func "fold", 3
+        wasm.export_func "advance", 4
+    wasm.exports_end
+    wasm.codes
+        wasm.body
+            wasm.locals
+                wasm.local 3, i32
+            wasm.locals_end
+            retain 16
+            i32.const 65535
+            local.get 1
+            i32.store8 0, 0
+            block void
+                block void
+                    block void
+                        block void
+                            local.get 0
+                            local.tee 2
+                            i32.load8_u 0, 0
+                            local.tee 3
+                            i32.const 65
+                            i32.eq
+                            br_if 0
+                            local.get 3
+                            br_if 1
+                            i32.const 99
+                            local.set 4
+                            br 3
+                        finish
+                        local.get 2
+                        i32.const 1
+                        i32.add
+                        i32.load8_u 0, 0
+                        i32.const 66
+                        i32.eq
+                        br_if 1
+                    finish
+                    br 1
+                finish
+                i32.const 1
+                local.set 4
+            finish
+            local.get 4
+            local.get 3
+        wasm.body_end
+        wasm.body
+            wasm.locals
+                wasm.local 5, i32
+            wasm.locals_end
+            retain 16
+            local.get 1
+            local.get 0
+            local.tee 2
+            i32.load8_u 0, 0
+            i32.add
+            local.tee 3
+            accumulate 1, 4
+            accumulate 2, 5
+            accumulate 3, 6
+            local.get 5
+            local.get 4
+            local.get 3
+            local.get 6
+            local.get 5
+            local.get 4
+            local.get 3
+        wasm.body_end
+        wasm.body
+            wasm.locals
+                wasm.local 5, i32
+            wasm.locals_end
+            retain 16
+            local.get 1
+            local.get 0
+            local.tee 2
+            i32.load8_u 0, 0
+            i32.add
+            local.tee 3
+            accumulate 1, 4
+            accumulate 2, 5
+            accumulate 3, 6
+            local.get 5
+            local.get 4
+            ; A redundant write consumes the second partial sum. Its
+            ; register is now available for the next read.
+            local.set 4
+            local.get 3
+            i32.add
+            i32.add
+        wasm.body_end
+        wasm.body0
+            retain 16
+            loop void
+                local.get 1
+                i32.const -19
+                i32.mul
+                local.get 2
+                i32.extend8_s
+                i32.add
+                local.set 1
+                local.get 0
+                i32.load8_u 0, 0
+                local.set 2
+                local.get 0
+                i32.const 1
+                i32.add
+                local.set 0
+                local.get 2
+                br_if 0
+            finish
+            local.get 0
+            local.get 1
+            local.get 2
+        wasm.body_end
+        wasm.body
+            wasm.locals
+                wasm.local 1, i32
+            wasm.locals_end
+            retain 16
+            local.get 0
+            local.tee 2
+            advance
+            local.get 2
+            i32.const 1
+            i32.add
+            advance
+            local.get 1
+        wasm.body_end
+    wasm.codes_end
+    wasm.datas
+        wasm.data_i32 0
+            emit 1, 65, 66, 65, 255, 0
+        wasm.data_end
+        wasm.data_i32 65532
+            emit 1, 252, 253, 65, 4
+        wasm.data_end
+    wasm.datas_end
+wasm.endmodule

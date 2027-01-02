@@ -1,0 +1,119 @@
+; Linux test for the pinned Core start modules. Pass the original binary,
+; its fixture number and (for 3 and 4) separate get and inc images.
+; Use d for a data bounds trap and e for an element bounds trap.
+; Use f with start.7 to make the import fail. Retrying must not call it again.
+; Each guest call takes the BSS frame in r0 and preserves s0..s4.
+; The spectest callback records the call and its argument outside the frame.
+include "../../lib/elf-seg.fi"
+let mode = byteat(arg(1), 0)
+let fail_import = mode == byteat("f", 0)
+let test_id = mode - byteat("0", 0)
+let expected = fail_import * 100 + (test_id == 8) * 11 + (mode == byteat("d", 0)) * 14 + (mode == byteat("e", 0)) * 16
+let imported = ((test_id >= 5) & (test_id <= 7)) | fail_import
+let print_void = (test_id == 7) | fail_import
+let getter = (test_id == 3) | (test_id == 4)
+let stride = 2097152
+if imported
+    if print_void
+        wb.provide 0, "spectest", "print", 0, 0
+    else
+        wb.provide 0, "spectest", "print_i32", 1, 0
+        wb.input 0, 0, i32
+    end
+end
+rule expect_result value
+    lea r0, bss_start
+    call get_value
+    jne r0, 0, .fail
+    lea r0, bss_start
+    ld r1, [r0 + 0]
+    jne r1, value, .fail
+    jmp .ok
+.fail:
+    set r0, value
+    sys.exit
+.ok:
+end
+elf.text
+start:
+    lea r0, bss_start
+    if imported
+        lea r1, record
+        set r2, stride
+        add r2, r0
+        wb.bind 0
+    end
+    if test_id == 4
+        wb.prepare
+        jeq r0, 0, .failed
+    end
+    if getter
+        expect_result 68
+        lea r0, bss_start
+        call increment
+        jne r0, 0, .failed
+        expect_result 69
+        lea r0, bss_start
+        call increment
+        jne r0, 0, .failed
+        expect_result 70
+    end
+    call instantiate
+    jne r0, expected, .failed
+    lea r0, bss_start
+    call instantiate
+    jne r0, expected, .failed
+    if imported
+        lea r0, bss_start
+        set r1, stride
+        add r0, r1
+        ld r1, [r0 + 0]
+        jne r1, 1, .failed
+        if print_void == 0
+            ld r1, [r0 + 8]
+            jne r1, test_id - 4, .failed
+        end
+    end
+    if test_id == 4
+        lea r0, bss_start
+        wb.prepare
+        jeq r0, 0, .failed
+    end
+    if getter
+        expect_result 70
+    end
+    set r0, 0
+    sys.exit
+.failed:
+    set r0, 1
+    sys.exit
+record:
+    begin
+    ld r2, [r0 + 0]
+    add r2, 1
+    st [r0 + 0], r2
+    if print_void == 0
+        ld r2, [r1 + 0]
+        st [r0 + 8], r2
+    end
+    set r0, fail_import * 100
+    mov r6, r0
+    return
+if getter
+get_value:
+    emit 1, file(arg(2))
+increment:
+    emit 1, file(arg(3))
+end
+instantiate:
+    wb.instantiate file(arg(0))
+    if imported
+        assert wb_frame[0] * 8 <= stride
+    end
+elf.data
+    emit 8, 0
+if imported
+    elf.end stride + 16
+else
+    elf.end wb_frame[0] * 8
+end

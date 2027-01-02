@@ -1,0 +1,173 @@
+; Each function keeps eight independently seeded i32 words in slots 3..10.
+; The operand cache needs at most two words. Store each accumulator after
+; any calls so a clobbered local cannot hide behind a matching checksum.
+include "../lib/wasm-mod.fi"
+
+rule seed_words i
+    if i < 8
+        local.get 0
+        i32.const (i + 1) * 0x1010101
+        i32.xor
+        local.set 3 + i
+        seed_words i + 1
+    end
+end
+
+rule update_words i
+    if i < 8
+        local.get 3 + i
+        local.get 3 + ((i + 1) & 7)
+        i32.add
+        local.get 3 + ((i + 5) & 7)
+        i32.xor
+        local.set 3 + i
+        update_words i + 1
+    end
+end
+
+rule save_words i
+    if i < 8
+        i32.const 0
+        local.get 3 + i
+        i32.store 2, i * 4
+        save_words i + 1
+    end
+end
+
+rule fold_words i
+    if i < 8
+        i32.const 31
+        i32.mul
+        local.get 3 + i
+        i32.add
+        fold_words i + 1
+    end
+end
+
+rule many_body kind
+    wasm.body
+        wasm.locals
+            wasm.local 10, i32
+        wasm.locals_end
+        seed_words 0
+        local.get 1
+        i32.const 7
+        i32.and
+        i32.const 1
+        i32.add
+        local.set 2
+        loop void
+            update_words 0
+            update_words 0
+            update_words 0
+            if kind == 4
+                local.get 5
+                i32.const 0
+                ; Core 2.0 §5.4.1 call_indirect type 0, table 0
+                emit 1, 0x11, 0, 0
+                local.set 11
+                local.get 10
+                local.get 11
+                i32.add
+                local.set 10
+            end
+            if kind == 2
+                ; Nested direct calls on every back edge.
+                local.get 5
+                i32.const 3
+                w.call 3
+                local.set 11
+                local.get 10
+                local.get 11
+                i32.add
+                local.set 10
+            end
+            local.get 2
+            i32.const 1
+            i32.sub
+            local.tee 2
+            br_if 0
+        finish
+        if kind == 3
+            local.get 1
+            w.if void
+                local.get 1
+                i32.const 1
+                i32.sub
+                local.set 2
+                local.get 7
+                local.get 2
+                w.call 3
+                local.set 11
+            w.else
+                local.get 8
+                w.call 0
+                local.set 11
+            finish
+            local.get 4
+            local.get 11
+            i32.xor
+            local.set 4
+        end
+        update_words 0
+        if kind == 1
+            ; Mask a byte intersection, then cross an operand-cache flush.
+            ; All eight words stay live during the variable-count shift.
+            block i32
+                local.get 3
+                local.get 4
+                i32.and
+                i32.const 255
+                i32.and
+                i32.const 0
+                i32.ne
+            finish
+            local.get 0
+            i32.shl
+            local.get 10
+            i32.add
+            local.set 11
+            local.get 11
+            local.set 10
+        end
+        save_words 0
+        i32.const 0
+        fold_words 0
+    wasm.body_end
+end
+
+wasm.module
+    wasm.types
+        wasm.sig11 i32, i32
+        wasm.sig21 i32, i32, i32
+    wasm.types_end
+    wasm.imports
+        wasm.import_func "test", "adjust", 0
+    wasm.imports_end
+    wasm.funcs
+        wasm.func 1
+        wasm.func 1
+        wasm.func 1
+        wasm.func 1
+    wasm.funcs_end
+    wasm.tables
+        wasm.table_funcref 1
+    wasm.tables_end
+    wasm.memories
+        wasm.memory_bounded 1, 1
+    wasm.memories_end
+    wasm.exports
+        wasm.export_func "leaf", 1
+        wasm.export_func "nested", 2
+        wasm.export_func "recur", 3
+        wasm.export_func "indirect", 4
+    wasm.exports_end
+    ; Core 2.0 §5.5.12 active element segment, table[0] = adjust
+    emit 1, 9, 7, 1, 0, 0x41, 0, 0x0b, 1, 0
+    wasm.codes
+        many_body 1
+        many_body 2
+        many_body 3
+        many_body 4
+    wasm.codes_end
+wasm.endmodule

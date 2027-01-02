@@ -1,0 +1,71 @@
+; A do-while loop copies each eight-byte word before advancing two
+; memory32 cursors. Return both cursors to expose wrapping increments.
+include "../lib/wasm-mod.fi"
+
+; Keep the destination eligible for register allocation.
+rule retain n
+    if n > 0
+        block void
+            local.get 0
+            i32.const 0
+            i32.add
+            local.set 0
+            br 0
+        finish
+        retain n - 1
+    end
+end
+
+wasm.module
+    wasm.types
+        emit 1, 0x60, 3, i32, i32, i32, 2, i32, i32
+        ghost wasm_cnt[WASM_SEC_TYPE] = 1
+        wasm.sig31 i32, i32, i32, i32
+    wasm.types_end
+    wasm.funcs
+        wasm.func 0
+        wasm.func 1
+    wasm.funcs_end
+    wasm.memories
+        wasm.memory_bounded 0, 65536
+    wasm.memories_end
+    wasm.exports
+        wasm.export_func "copy", 0
+        wasm.export_func "bulk", 1
+    wasm.exports_end
+    wasm.codes
+        wasm.body0
+            retain 16
+            loop void
+                local.get 0
+                local.get 1
+                i64.load 0, 0
+                i64.store 0, 0
+                local.get 1
+                i32.const 8
+                i32.add
+                local.set 1
+                local.get 0
+                i32.const 8
+                i32.add
+                local.tee 0
+                local.get 2
+                i32.lt_u
+                br_if 0
+            finish
+            local.get 0
+            local.get 1
+        wasm.body_end
+        wasm.body
+            wasm.locals
+                wasm.local 7, i32
+            wasm.locals_end
+            retain 16
+            local.get 0
+            local.get 1
+            local.get 2
+            memory.copy 0, 0
+            local.get 2
+        wasm.body_end
+    wasm.codes_end
+wasm.endmodule

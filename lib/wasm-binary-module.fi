@@ -1,0 +1,220 @@
+; Module tables and calls for wasm-binary.fi. All indices describe
+; validated bytes in the current module. Each accepted function type
+; takes and returns a vector of numeric values.
+; Multi-function entries use the same single frame pointer as leaves.
+; A context after the guest stack holds instance state outside guest
+; space. wl.entry and wl.exit preserve s0..s4 on normal and trap exits.
+
+let wb_stack_words = 131072
+
+@says "The next index belongs to the current vector until its last element ends."
+rule wb.advance state, next_id
+    ghost wb_index[0] = wb_index[0] + 1
+    if wb_index[0] == wb_countdown[0]
+        wb.next next_id
+    else
+        ghost wb_state[0] = state
+    end
+end
+
+rule wb.signature
+    let .i = wb_index[0]
+    ghost wb_inputs[.i] = wb_params[0]
+    ghost wb_outputs[.i] = wb_results[0]
+    wb.advance wb_form, 3
+end
+
+; Check every UTF-8 name, including unselected exports. A prefix has a
+; unique numeric id, so checking duplicate names needs no hash assumption.
+@says "Use the byte position of a new prefix as its id. Zero denotes the empty prefix."
+rule wb.character b
+    let .key = wb_prefix[0] * 256 + b
+    if !known(wb_child[.key])
+        ghost wb_child[.key] = wb_pos[0]
+    end
+    ghost wb_prefix[0] = wb_child[.key]
+    if wb_cont[0] > 0
+        assert (b >= wb_lo[0]) & (b <= wb_hi[0]), "invalid UTF-8 continuation"
+        ghost wb_cont[0] = wb_cont[0] - 1
+        ghost wb_lo[0] = 128
+        ghost wb_hi[0] = 191
+    else
+        if b >= 128
+            assert (b >= 194) & (b <= 244), "invalid UTF-8 lead byte"
+            ghost wb_cont[0] = 1 + (b >= 224) + (b >= 240)
+            ghost wb_lo[0] = 128 + (b == 224) * 32 + (b == 240) * 16
+            ghost wb_hi[0] = 191 - (b == 237) * 32 - (b == 244) * 48
+        end
+    end
+    if wb_match[0]
+        ghost wb_match[0] = b == byteat(wb_compare[0], wb_at[0])
+    end
+    ghost wb_at[0] = wb_at[0] + 1
+    if wb_at[0] == wb_length[0]
+        assert wb_cont[0] == 0, "truncated UTF-8 name"
+        wb.name_end
+    end
+end
+
+@says "Reserve stack space and a private memory-size cell before dispatching the requested export."
+rule wb.wrapper idx
+    wb.instance
+    if wb_only[0]
+        wl.entry 0, void, 1
+    else
+        wl.entry wb_inputs[wb_types[idx]], wb_return[wb_types[idx]], 1
+    end
+    ghost w_seq[0] = 1
+    if wb_start_id[0]
+        wb.run_start
+    end
+    if wb_selected[0]
+        ghost w_sp[0] = 0
+        wb.state_result idx
+    end
+    if wb_only[0] == 0
+        let .type = wb_types[idx]
+        let .np = wb_inputs[.type]
+        ghost w_arity[0] = wb_outputs[.type]
+        ghost w_sp[0] = .np
+        wb.invoke idx, .np, wb_outputs[.type]
+    end
+    wl.exit
+end
+
+@says "Resolve direct calls against the function section. The callee address and exact space above its arguments settle later."
+rule wb.call idx
+    ghost wb_calls[0] = 1
+    assert idx < wb_functions[0], "unknown Wasm callee"
+    if (idx < wb_functions[0]) & (wb_linked[0])
+        let .type = wb_types[idx]
+        let .np = wb_inputs[.type]
+        wb.supply .np
+        assert w_sp[0] >= w_blk_sp[w_blk_depth[0] - 1] + .np, "call arguments missing"
+        let .base = w_sp[0] - .np
+        wb.arguments .type, .base, 0, .np
+        wb.invoke idx, .np, wb_outputs[.type]
+        wb.results .type, .base, 0, wb_outputs[.type], 1
+    end
+end
+
+@says "After a call, push the declared result types in order. At a function exit, compare that same vector with the top of the operand stack."
+rule wb.results sig, base, start, count, producing
+    if count == 1
+        let .type = wb_result_type[sig * 65536 + start]
+        if producing
+            wl.push_ty .type
+        else
+            assert (w_ty[base + start] == .type) | (w_ty[base + start] == wb_any), "Wasm result type mismatch"
+        end
+    else
+        if count > 1
+            let .half = count >> 1
+            let .rest = count - .half
+            let .next = start + .half
+            wb.results sig, base, start, .half, producing
+            wb.results sig, base, .next, .rest, producing
+        end
+    end
+end
+
+@says "Custom sections may occur between any two sections. Validate their name then skip the opaque payload."
+rule wb.name_end
+    if wb_custom[0]
+        ghost wb_pos[0] = wb_limit[0]
+        ghost wb_state[0] = wb_resume[0]
+    else
+        if wb_expected[0] == 2
+            if wb_field_name[0]
+                ghost wb_state[0] = wb_kind
+            else
+                ghost wb_namespace_match[0] = wb_match[0]
+                ghost wb_field_name[0] = 1
+                ghost wb_state[0] = wb_nchars
+            end
+        else
+            ghost wb_state[0] = wb_kind
+        end
+    end
+end
+
+@says "Each local group stores its exclusive upper bound. Search only the current function's groups, skipping empty runs."
+rule wb.find_local idx, first, limit
+    if first + 1 == limit
+        wl.local idx, wb_group_type[first]
+    else
+        let .mid = first + ((limit - first) >> 1)
+        if idx < wb_group_end[.mid - 1]
+            wb.find_local idx, first, .mid
+        else
+            wb.find_local idx, .mid, limit
+        end
+    end
+end
+
+rule wb.declare idx
+    if idx < wb_params[0]
+        wl.local idx, wb_param_type[wb_types[wb_index[0]] * 65536 + idx]
+    else
+        wb.find_local idx, 0, wb_ngroups[0]
+    end
+end
+
+@says "Compare every argument with its declared type before lowering a call."
+rule wb.arguments sig, base, start, count
+    if count == 1
+        assert (w_ty[base + start] == wb_param_type[sig * 65536 + start]) | (w_ty[base + start] == wb_any), "Wasm argument type mismatch"
+    else
+        if count > 1
+            let .n = count >> 1
+            let .next = start + .n
+            let .rest = count - .n
+            wb.arguments sig, base, start, .n
+            wb.arguments sig, base, .next, .rest
+        end
+    end
+end
+
+@says "The word before the size cell is zero before start, 2^32 after success, or a saved 32-bit trap. Preserve export arguments below the start stack."
+rule wb.run_start
+    jne s1, 0, .check
+    mov s0, s2
+    set r2, wb_stack_words * 8 + 40
+    sub s0, r2
+.check:
+    wb.start_cell
+    ld r6, [r2 + -8]
+    set r3, 0x100000000
+    jeq r6, r3, .started
+    jne r6, 0, wasm.propagate
+    ghost w_sp[0] = 0
+    wb.invoke wb_start_id[0] - 1, 0, 0
+    wb.start_cell
+    set r6, 0x100000000
+    st [r2 + -8], r6
+.started:
+    set r6, 0
+    jeq s1, 0, wasm.propagate
+end
+
+rule wb.start_cell
+    if wb_shared_memory[0]
+        set r2, wb_private[0]
+        add r2, s2
+    else
+        ld r2, [s2 + -32]
+    end
+end
+
+@says "Remember a failed start at the outer exit. Later export traps leave successful initialization intact."
+rule wl.finish_instance
+    if wb_start_id[0]
+        if wb_shared_memory[0]
+            wb.start_cell
+        end
+        ld r3, [r2 + -8]
+        jne r3, 0, .done
+        st [r2 + -8], r6
+.done:
+    end
+end

@@ -1,0 +1,122 @@
+; Linux test for an export with one i32 argument. The caller supplies its own
+; zeroed frame. A nonzero exit reports a bad result or missing trap.
+; All volatile registers may change across entry. s0..s4 are preserved.
+include "../../lib/elf-seg.fi"
+; Check the success and trap paths of each fixture.
+if byteat(arg(1), 0) == byteat("count", 0)
+    ghost expected[0] = 3
+    ghost trap_input[0] = 600
+    ghost expected_trap[0] = 15
+else
+    ghost expected[0] = 42
+    ghost trap_input[0] = 0
+    ghost expected_trap[0] = 12
+    if byteat(arg(1), 0) == byteat("switch", 0)
+        ghost trap_input[0] = 0xffffffff
+    end
+    if (byteat(arg(1), 0) == byteat("fetch", 0)) | (byteat(arg(1), 0) == byteat("vpair", 0))
+        ghost trap_input[0] = 65535
+        ghost expected_trap[0] = 14
+    end
+    if byteat(arg(1), 0) == byteat("bulk", 0)
+        ghost trap_input[0] = 65534
+        ghost expected_trap[0] = 14
+    end
+end
+rule trap_case value, status
+    lea r0, bss_start
+    set r1, value
+    st [r0 + 0], r1
+    call entry
+    jne r0, status, .failed
+    jmp .done
+.failed:
+    set r0, 1
+    sys.exit
+.done:
+end
+elf.text
+start:
+    lea r0, bss_start
+    set r1, 3
+    st [r0 + 0], r1
+    call entry
+    jne r0, 0, .fail
+    lea r0, bss_start
+    ld r1, [r0 + 0]
+    jne r1, expected[0], .fail
+    if byteat(arg(1), 0) == byteat("multi", 0)
+        ld r1, [r0 + 8]
+        jne r1, 9, .fail
+    end
+    if byteat(arg(1), 0) == byteat("indirect", 0)
+        trap_case 1, 18
+        trap_case 2, 19
+        ghost trap_input[0] = 4
+        ghost expected_trap[0] = 17
+    end
+    if byteat(arg(1), 0) == byteat("yload", 0)
+        trap_case 11, 14
+        trap_case 65530, 14
+    end
+    if (byteat(arg(1), 0) == byteat("yload", 0)) | (byteat(arg(1), 0) == byteat("zcopy", 0))
+        ghost trap_input[0] = 65535
+        ghost expected_trap[0] = 14
+    end
+    if byteat(arg(1), 0) == byteat("xmap", 0)
+        ghost trap_input[0] = 65522
+        ghost expected_trap[0] = 14
+    end
+    if byteat(arg(1), 0) == byteat("edge", 0)
+        ghost trap_input[0] = 4
+        ghost expected_trap[0] = 14
+    end
+    if byteat(arg(1), 0) == byteat("table", 0)
+        trap_case 65527, 14
+        trap_case 65535, 14
+        ghost trap_input[0] = 0xffffffff
+        ghost expected_trap[0] = 14
+    end
+    if byteat(arg(1), 0) == byteat("load", 0)
+        trap_case 65534, 14
+        ghost trap_input[0] = 0xffffffff
+        ghost expected_trap[0] = 14
+    end
+    if byteat(arg(1), 0) == byteat("use", 0)
+        trap_case 1, 16
+        trap_case 0, 14
+        trap_case 2, 0
+        lea r0, bss_start
+        ld r1, [r0 + 0]
+        jne r1, 42, .fail
+        ; A fresh instance still owns both passive segments.
+        lea r0, bss_start
+        set r1, 2097152
+        add r0, r1
+        set r1, 3
+        st [r0 + 0], r1
+        call entry
+        jne r0, 0, .fail
+        lea r0, bss_start
+        set r1, 2097152
+        add r0, r1
+        ld r1, [r0 + 0]
+        jne r1, 42, .fail
+        ghost expected_trap[0] = 14
+    end
+    trap_case trap_input[0], expected_trap[0]
+    set r0, 0
+    sys.exit
+.fail:
+    set r0, 1
+    sys.exit
+entry:
+    wb.compile file(arg(0)), arg(1)
+elf.data
+    emit 8, 0
+if byteat(arg(1), 0) == byteat("use", 0)
+    assert wb_frame[0] * 8 <= 2097152, "instance frames overlap"
+    elf.end 2097152 + wb_frame[0] * 8
+else
+    elf.end wb_frame[0] * 8
+end

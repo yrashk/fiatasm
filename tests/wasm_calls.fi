@@ -1,0 +1,84 @@
+; wasm_calls.fi – Stateful x64 call tests. Each export takes one i32.
+; A call must preserve operands below its arguments, return traps through
+; every caller and release the call budget on return to the host.
+include "../lib/wasm-mod.fi"
+@from "WebAssembly Core Spec 2.0, §5.3.3 Function Types"
+@says "The same signature describes the pair export and its parameterized if"
+rule pair_type
+    emit 1, 0x60, 1, i32, 2, i64, i32
+    ghost wasm_cnt[WASM_SEC_TYPE] = wasm_cnt[WASM_SEC_TYPE] + 1
+end
+
+wasm.module
+    wasm.types
+        wasm.sig11 i32, i32
+        pair_type
+    wasm.types_end
+    wasm.funcs
+        wasm.func 0
+        wasm.func 0
+        wasm.func 0
+        wasm.func 1
+        wasm.func 0
+    wasm.funcs_end
+    wasm.exports
+        wasm.export_func "outer", 0
+        wasm.export_func "recur", 2
+        wasm.export_func "pair", 3
+        wasm.export_func "fresh", 4
+    wasm.exports_end
+    wasm.codes
+        wasm.body0
+            i32.const 42
+            local.get 0
+            w.call 1
+            i32.add
+        wasm.body_end
+        wasm.body0
+            i32.const 18
+            local.get 0
+            i32.div_u
+        wasm.body_end
+        wasm.body0
+            local.get 0
+            w.if i32
+                local.get 0
+                i32.const 1
+                i32.sub
+                w.call 2
+                i32.const 1
+                i32.add
+            w.else
+                i32.const 0
+            finish
+        wasm.body_end
+        wasm.body0
+            i32.const 10
+            local.get 0
+            w.if 1
+                ; Branch carries the top two slots, discarding the input.
+                i64.const -2
+                i32.const 33
+                br 0
+            w.else
+                i64.extend_i32_u
+                i32.const -1
+            finish
+        wasm.body_end
+        wasm.body
+            wasm.locals
+                wasm.local 1, i32
+            wasm.locals_end
+            local.get 1
+            local.get 0
+            local.set 1
+            local.get 0
+            i32.eqz
+            w.if void
+                i32.const 77
+                local.set 1
+                unreachable
+            finish
+        wasm.body_end
+    wasm.codes_end
+wasm.endmodule

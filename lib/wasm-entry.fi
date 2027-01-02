@@ -1,0 +1,380 @@
+; wasm-entry.fi – SysV AMD64, AAPCS64 and RV64 adapter for checked integer leaves.
+; Input r0 points to zeroed 8-byte slots with arguments at the start.
+; Stateful calls pass r1 = [memory base, size pointer, maximum, stack end, depth, globals...], all
+; 8-byte words. s2 points to globals, s3 to memory, s4 holds the byte size.
+; s1 holds locals, s0 the next free operand. The host sizes both areas
+; from validation. Preserve all nonvolatile registers. Return status
+; in r6 (rax) and r0 (x0 or a0). Only successful calls write a result.
+include "std.fi"
+include "wasm-on-lira.fi"
+include "wasm-tables.fi"
+include "wasm-float.fi"
+include "wasm-trunc.fi"
+
+; Target overlays may reserve an extra preserved register for the entry.
+rule wl.save_extra => fill 0
+rule wl.restore_extra => fill 0
+rule wl.finish_instance => fill 0
+rule wl.save_volatile => fill 0
+rule wl.restore_volatile => fill 0
+rule wl.save_caller => fill 0
+rule wl.restore_caller => fill 0
+
+@says "the host zeroes locals after arguments and reserves the operand stack"
+rule wl.entry slots, ty, stateful
+    wl.init
+    begin
+    ghost w_blk_depth[0] = 1
+    ghost w_blk_id[0] = 0
+    ghost w_blk_kind[0] = 0
+    ghost w_blk_sp[0] = 0
+    ghost w_blk_res[0] = ty
+    ghost w_arity[0] = ty != void
+    push s0
+    push s1
+    ghost w_stateful[0] = stateful
+    if stateful
+        push s2
+        push s3
+        push s4
+        mov s2, r1
+        ld s3, [s2 + 0]
+        ld r2, [s2 + 8]
+        ld s4, [r2 + 0]
+        add s2, 40
+    end
+    mov s1, r0
+    wl.save_extra
+    mov s0, s1
+    if slots > 0
+        add s0, slots * 8
+    end
+end
+
+@says "leave via a common epilogue on both normal and trapping paths"
+rule wl.exit
+    assert w_blk_depth[0] == 1, "unclosed Wasm control block"
+.ret:
+    ghost w_blk_end[0] = .ret
+    if w_arity[0] == 1
+        ld r0, [s0 + -8]
+        st [s1 + 0], r0
+    end
+    if w_arity[0] > 1
+        mov r1, s1
+        wl.move_results w_arity[0]
+    end
+    set r6, 0
+    jmp .done
+wasm.trap_unreachable:
+    set r6, 11
+    jmp .done
+wasm.trap_div0:
+    set r6, 12
+    jmp .done
+wasm.trap_invalid:
+    set r6, 20
+    jmp .done
+wasm.trap_overflow:
+    set r6, 13
+    if w_stateful[0]
+        jmp .done
+wasm.trap_oob:
+        set r6, 14
+        jmp .done
+wasm.trap_stack:
+        set r6, 15
+        jmp .done
+wasm.trap_table:
+        set r6, 16
+        jmp .done
+wasm.trap_undefined:
+        set r6, 17
+        jmp .done
+wasm.trap_uninitialized:
+        set r6, 18
+        jmp .done
+wasm.trap_indirect:
+        set r6, 19
+    end
+.done:
+    if w_stateful[0]
+wasm.propagate:
+        ld r0, [s2 + -8]
+        jeq r0, 0, .host
+        pop s1
+        return
+.host:
+        ld r2, [s2 + -32]
+        st [r2 + 0], s4
+        wl.finish_instance
+        wl.restore_extra
+        pop s4
+        pop s3
+        pop s2
+    end
+    mov r0, r6
+    pop s1
+    pop s0
+    return
+end
+
+@says "Grow into the host's zero-filled reservation. The 32-bit delta in pages plus the old byte count fits in 49 bits."
+rule memory.grow
+    wl.pop_ty i32
+    ld r0, [s0 + -8]
+    wl.mask32
+    shl r0, 16
+    add r0, s4
+    ld r1, [s2 + -24]
+    jb r1, r0, .failed
+    mov r1, s4
+    shr r1, 16
+    mov s4, r0
+    mov r0, r1
+    jmp .done
+.failed:
+    set r0, 0xFFFFFFFF
+.done:
+    wl.put_top i32
+end
+
+; After the globals each data segment occupies two slots, base and length.
+; The reader maps the segment index to the first slot. Only length is mutable.
+@says "Dropping a segment makes its bytes unavailable in this instance"
+rule data.drop slot
+    set r0, 0
+    st [s2 + slot * 8 + 8], r0
+end
+
+@says "Check both ranges before copying. A zero length still requires both offsets to be in bounds."
+rule memory.init slot
+    wl.bulk_args
+    wl.bulk_range r0
+    mov r3, r1
+    add r3, r2
+    ld r4, [s2 + slot * 8 + 8]
+    jb r4, r3, wasm.trap_oob
+    jeq r2, 0, .done
+    add r0, s3
+    ld r4, [s2 + slot * 8]
+    wl.init_copy
+.done:
+end
+
+@says "Copy r2 checked bytes from segment base r4 plus r1 into the native destination r0. Clobber r0..r3."
+rule wl.init_copy
+    add r1, r4
+.copy:
+    load.tid r3, r1, 0, t.u8
+    store.tid r0, 0, r3, t.u8
+    add r0, 1
+    add r1, 1
+    sub r2, 1
+    jne r2, 0, .copy
+end
+
+; Direct calls reuse argument slots as the callee's first locals.
+; s0 carries the stack top, s1 is saved by wl.fn_begin. s2..s4 remain
+; live across calls, including memory growth. r6 carries trap status.
+@says "Check both the native call depth and the validated operand high-water mark before entering a callee"
+rule wl.invoke n, nargs, ty
+    assert w_sp[0] >= nargs, "call argument stack underflow"
+    ghost w_sp[0] = w_sp[0] - nargs
+    ld r0, [s2 + -8]
+    jae r0, 512, wasm.trap_stack
+    mov r1, s0
+    add r1, last(w_need[n]) * 8
+    ld r2, [s2 + -16]
+    jb r2, r1, wasm.trap_stack
+    add r0, 1
+    st [s2 + -8], r0
+    wl.save_caller
+    call last(w_fn_addr[n])
+    wl.restore_caller
+    ld r0, [s2 + -8]
+    sub r0, 1
+    st [s2 + -8], r0
+    jne r6, 0, wasm.propagate
+    if ty != void
+        wl.push_ty ty
+    end
+end
+
+@says "Bound each call by its non-parameter locals plus its maximum operand depth"
+rule wl.callee_end n, need
+    ghost w_need[n] = need
+    wl.fn_end
+end
+
+; Host callbacks use the first four argument registers. Status arrives
+; in r6 on SysV x64 and r0 on AAPCS64 and RV64. Five saved registers at entry and two words
+; per nested call keep the machine stack aligned. The callback preserves
+; s0..s4. Publish the current memory size and reload it even on a trap.
+@says "Keep addresses in instance slots so JIT and linked AOT share the same code"
+rule wl.host slot, nargs, nresults
+    assert w_sp[0] >= nargs, "host argument stack underflow"
+    ghost w_sp[0] = w_sp[0] - nargs
+    if nargs > 0
+        sub s0, nargs * 8
+    end
+    wl.save_volatile
+    ld r4, [s2 + slot * 8]
+    ld r0, [s2 + slot * 8 + 8]
+    mov r1, s0
+    mov r2, s3
+    mov r3, s4
+    ld r5, [s2 + -32]
+    st [r5 + 0], s4
+    callr r4
+    if ELF_MACHINE != 62
+        wl.mask32
+        mov r6, r0
+    end
+    ld r5, [s2 + -32]
+    ld s4, [r5 + 0]
+    wl.restore_volatile
+    jne r6, 0, wasm.propagate
+    if nresults > 0
+        add s0, nresults * 8
+    end
+end
+
+; A reference is an opaque word. Zero is null and function i is i+1 plus the instance tag.
+@says "Push the null reference of the declared type"
+rule ref.null ty
+    set r0, 0
+    st [s0 + 0], r0
+    add s0, 8
+    wl.push_ty ty
+end
+
+@says "Use one-based IDs so that function zero is distinct from null"
+rule ref.func idx
+    set r0, idx + 1
+    if w_stateful[0]
+        ld r1, [s2 + -48]
+        add r0, r1
+    end
+    st [s0 + 0], r0
+    add s0, 8
+    wl.push_ty funcref
+end
+
+@says "A null reference has all bits clear"
+rule ref.is_null
+    wl.pop_any
+    ld r1, [s0 + -8]
+    set r0, 1
+    jeq r1, 0, .done
+    set r0, 0
+.done:
+    wl.put_top i32
+end
+
+; Dispatch through statically typed direct calls. r5 holds the reference
+; until the matching arm. A successful call jumps past every other arm.
+@says "Separate out-of-range indices and null entries before matching function signatures"
+rule wl.dispatch slot
+    wl.pop_ty i32
+    sub s0, 8
+    ld4 r0, [s0 + 0]
+    ld r1, [s2 + slot * 8 + 8]
+    ld r1, [r1 + 0]
+    jae r0, r1, wasm.trap_undefined
+    ld r1, [s2 + slot * 8]
+    shl r0, 3
+    add r0, r1
+    ld r5, [r0 + 0]
+    jeq r5, 0, wasm.trap_uninitialized
+    ghost w_dispatch_sp[0] = w_sp[0]
+    ghost w_dispatch_id[0] = w_seq[0]
+    ghost w_seq[0] = w_seq[0] + 1
+end
+
+@says "Skip a statically type-compatible callee if its ID differs"
+rule wl.target idx
+    ghost w_arm[0] = w_seq[0]
+    ghost w_seq[0] = w_seq[0] + 1
+    set r0, idx + 1
+    if w_stateful[0]
+        ld r1, [s2 + -48]
+        add r0, r1
+    end
+    jne r5, r0, last(w_next[w_arm[0]])
+end
+
+@says "Restore the abstract height before emitting the next alternative"
+rule wl.next_target
+    jmp last(w_join[w_dispatch_id[0]])
+.next:
+    ghost w_next[w_arm[0]] = .next
+    ghost w_sp[0] = w_dispatch_sp[0]
+end
+
+@says "Ask the host to resolve a registered reference and compare its structural signature"
+rule wl.foreign typeidx, nargs, nresults
+    if nargs > 0
+        sub s0, nargs * 8
+    end
+    wl.save_volatile
+    ld r0, [s2 + -64]
+    mov r1, s0
+    mov r2, r5
+    set r3, typeidx
+    ld r4, [s2 + -56]
+    ld r5, [s2 + -32]
+    st [r5 + 0], s4
+    callr r4
+    if ELF_MACHINE != 62
+        wl.mask32
+        mov r6, r0
+    end
+    ld r5, [s2 + -32]
+    ld s4, [r5 + 0]
+    wl.restore_volatile
+    jne r6, 0, wasm.propagate
+    if nresults > 0
+        add s0, nresults * 8
+    end
+end
+
+@says "Join successful local and foreign calls at the same stack height"
+rule wl.dispatch_end nargs
+.done:
+    ghost w_join[w_dispatch_id[0]] = .done
+    ghost w_sp[0] = w_dispatch_sp[0] - nargs
+end
+
+@says "An imported global slot points to its defining instance's storage, including through a re-export"
+rule wl.bound_global.get n
+    ld r0, [s2 + n * 8]
+    ld r1, [r0 + 0]
+    st [s0 + 0], r1
+    add s0, 8
+    wl.push_ty w_glob_ty[n]
+end
+
+@says "Validation has checked mutability. Store through the shared pointer."
+rule wl.bound_global.set n
+    wl.pop_ty w_glob_ty[n]
+    sub s0, 8
+    ld r0, [s2 + n * 8]
+    ld r1, [s0 + 0]
+    st [r0 + 0], r1
+end
+
+@says "Select both words of a vector with a single i32 condition"
+rule wl.select128
+    wl.pop_ty i32
+    wl.pop_ty i64
+    wl.pop_ty i64
+    ld4 r0, [s0 + -8]
+    sub s0, 24
+    jne r0, 0, .done
+    ld r1, [s0 + 0]
+    ld r2, [s0 + 8]
+    st [s0 + -16], r1
+    st [s0 + -8], r2
+.done:
+end

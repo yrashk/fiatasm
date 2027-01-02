@@ -1,0 +1,244 @@
+; x64 register-cache rules for byte classification and record stores.
+; The scan starts and ends with a committed stack. It uses r0 for the
+; byte base, r1 for the cursor, r2 for the exclusive end of the cursor
+; store, r3 for the byte, r6 for the class table and t1 for the limit.
+; The remaining pins and all s-registers survive the normal path.
+;
+; Fold adjacent field initialization in the x64 register cache. The
+; highest store executes first, so checking it covers every later one.
+; Keep the final constant and address registers live for wc.reuse.
+@says "The later stores have no larger offset. Their sources are constants or frame reads."
+rule
+    wc.const b:reg, high
+    wc.store4 a:reg, b, 12
+    wc.reuse a
+    wc.get b, end_slot, i32
+    wc.store4 a, b, 8
+    wc.reuse a
+    wc.get b, start_slot, i32
+    wc.store4 a, b, 4
+    wc.reuse a
+    wc.const b, low
+    wc.store4 a, b, 0
+=> if a != b
+    wc.check a, 12, 4
+    wc.const b, high
+    wc.write4 b, a, 12
+    wc.get b, end_slot, i32
+    wc.write4 b, a, 8
+    wc.get b, start_slot, i32
+    wc.write4 b, a, 4
+    wc.const b, low
+    wc.write4 b, a, 0
+end
+
+@from "Intel SDM vol 2A ADD r/m32,imm8 (83 /0 ib)"
+@says "The updated field is consumed by the store. A local read of the saved address cannot alias guest memory."
+rule
+    wc.set slot, a:reg
+    wc.get b:reg, slot, i32
+    wc.load4 b, offset
+    wc.const c:reg, 1
+    wc.i32.add b, c
+    wc.store4 a, b, offset
+=> if (a != b) & (a != c) & (b != c) & fits(8, offset)
+    wc.set slot, a
+    wc.check a, offset, 4
+    x.sib_rm 0x40, 0x83, 0, s3, a, 1, offset
+    emit 1, 1
+end
+
+; In a loop that reads a byte, branches on delimiters, then validates
+; an interval, fold both tests into a single read-only classification.
+; Collect only the target statements emitted between wc.table and
+; its terminating br. A different depth requires the original code.
+ghost wc_pack[0] = 0
+@says "Start the fallback without matching the same loop a second time."
+rule wc.class_loop => loop void
+rule
+    wc.target depth
+=> if wc_pack[0]
+    ghost wc_delim[wc_p[0]] = depth
+    if (depth != 0) & (depth != 1) & (depth != 3)
+        ghost wc_simple[0] = 0
+    end
+    ghost wc_p[0] = wc_p[0] + 1
+end
+
+@says "Zero accepts the byte. One takes the common exit. Two runs the error block."
+rule wc.classes i, span, n, x, y, bias, floor
+    if span > 1
+        let .half = span >> 1
+        wc.classes i, .half, n, x, y, bias, floor
+        wc.classes i + .half, .half, n, x, y, bias, floor
+    else
+        ; Depth 0 (also the default) tests two extra delimiters.
+        ; Depth 1 checks only the interval. Depth 3 leaves immediately.
+        let .bad = (((i + bias) & 255) < floor) * 2
+        let .special = (i == x) | (i == y)
+        if i < n
+            let .depth = wc_delim[i]
+            if (.depth == 3) | ((.depth == 0) & .special)
+                emit 1, 1
+            else
+                emit 1, .bad
+            end
+        else
+            emit 1, .special + (1 - .special) * .bad
+        end
+    end
+end
+
+@from "Intel SDM vol 2A, LEA r32,m (8D /r), CMP r/m8,imm8 (80 /7 ib)"
+@says "Keep a scan cursor in a register. A valid byte advances it and stores it before testing the limit."
+rule
+    loop void
+    block void
+    block void
+    wc.get r0, base, i32
+    wc.get r1, pos, i32
+    wc.i32.add r0, r1
+    wc.load1 r0, 0
+    wc.set ch, r0
+    wc.selector r0
+    wc.table count
+    labels... 6, 128
+    ! br n
+    ! l:
+    br 0
+    finish
+    wc.get r0, ch, i32
+    wc.const r1, x
+    wc.i32.eq r0, r1
+    wc.br_if r0, 2
+    wc.get r0, ch, i32
+    wc.const r1, y
+    wc.i32.eq r0, r1
+    wc.br_if r0, 2
+    finish
+    block void
+    wc.get r0, ch, i32
+    wc.const r1, bias
+    wc.i32.add r0, r1
+    wc.const r1, 0xff
+    wc.i32.and r0, r1
+    wc.const r1, floor
+    wc.i32.ge_u r0, r1
+    wc.br_if r0, 0
+    wc.get r0, dst, i32
+    wc.get r1, saved, i32
+    wc.store4 r0, r1, 0
+    wc.const r0, error
+    wc.spill r0, 0, i32
+    add s0, 8
+    w.return
+    finish
+    wc.get r0, dst, i32
+    wc.get r1, pos, i32
+    wc.const r2, 0x1
+    wc.i32.add r1, r2
+    wc.set pos, r1
+    wc.store4 r0, r1, 0
+    wc.get r0, limit, i32
+    wc.reuse r1
+    wc.i32.ne r0, r1
+    wc.br_if r0, 0
+    finish
+=> if (count >= 6) & (count <= 128) & (saved != ch) & (saved != pos) & (ch != pos) & (base != ch) & (base != pos) & (dst != ch) & (dst != pos) & (limit != pos) & (limit != ch) & (w_blk_kind[w_blk_depth[0]-1] == 1) & (w_arity[w_blk_depth[0]-1] == 0) & (w_sp[0] == w_blk_sp[w_blk_depth[0]-1])
+    ghost wc_p[0] = 0
+    ghost wc_simple[0] = 1
+    ghost wc_pack[0] = 1
+    labels...
+    ghost wc_pack[0] = 0
+    assert wc_p[0] == count, "incomplete branch table"
+    if wc_simple[0]
+        wc.get r0, base, i32
+        wc.get r1, pos, i32
+        wc.get r2, dst, i32
+        add r2, 4
+        wc.get t1, limit, i32
+        lea r6, .classes
+.next:
+        x.sib_rm 0x40, 0x8d, r3, r0, r1, 1, 0
+        jae r3, s4, wasm.trap_oob
+        wc.read1 r3, r3, 0
+        x.sib_rm 0x40, 0x80, 7, r6, r3, 1, 0
+        emit 1, 1
+        jae .other
+        wc.imm32 0, r1, 1
+        ; Check the store only when reached. It can overlap the input.
+        jb s4, r2, wasm.trap_oob
+        wc.write4 r1, r2, -4
+        jne r1, t1, .next
+        wc.set ch, r3
+        wc.set pos, r1
+        jmp .done
+.other:
+        ; wc.set uses MOV or MOVD, preserving ZF from the class test.
+        wc.set ch, r3
+        wc.set pos, r1
+        wc.flag_branch je, jne, 0
+        wc.get r0, dst, i32
+        wc.get r1, saved, i32
+        wc.store4 r0, r1, 0
+        wc.const r0, error
+        wc.spill r0, 0, i32
+        add s0, 8
+        w.return
+        wl.pop_ty i32
+.classes:
+        wc.classes 0, 256, count, x, y, bias, floor
+.done:
+    else
+        wc.class_loop
+        block void
+        block void
+        wc.get r0, base, i32
+        wc.get r1, pos, i32
+        wc.i32.add r0, r1
+        wc.load1 r0, 0
+        wc.set ch, r0
+        wc.selector r0
+        wc.table count
+        labels...
+        br 0
+        finish
+        wc.get r0, ch, i32
+        wc.const r1, x
+        wc.i32.eq r0, r1
+        wc.br_if r0, 2
+        wc.get r0, ch, i32
+        wc.const r1, y
+        wc.i32.eq r0, r1
+        wc.br_if r0, 2
+        finish
+        block void
+        wc.get r0, ch, i32
+        wc.const r1, bias
+        wc.i32.add r0, r1
+        wc.const r1, 0xff
+        wc.i32.and r0, r1
+        wc.const r1, floor
+        wc.i32.ge_u r0, r1
+        wc.br_if r0, 0
+        wc.get r0, dst, i32
+        wc.get r1, saved, i32
+        wc.store4 r0, r1, 0
+        wc.const r0, error
+        wc.spill r0, 0, i32
+        add s0, 8
+        w.return
+        finish
+        wc.get r0, dst, i32
+        wc.get r1, pos, i32
+        wc.const r2, 0x1
+        wc.i32.add r1, r2
+        wc.set pos, r1
+        wc.store4 r0, r1, 0
+        wc.get r0, limit, i32
+        wc.reuse r1
+        wc.i32.ne r0, r1
+        wc.br_if r0, 0
+        finish
+    end
+end

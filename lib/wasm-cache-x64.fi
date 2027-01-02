@@ -1,0 +1,296 @@
+; x64 Wasm register stack for straight-line integer code. Each live word
+; occupies a distinct Lira register. i32 values have clear upper halves.
+; r3 is scratch. Keep t0 free for the optional loop allocation.
+; s0..s4 retain the stack, locals, globals, memory and limit
+; conventions of wasm-on-lira.fi. Spill before control or host transfers.
+
+@says "commit one previously validated operand at its stack offset"
+rule wc.spill src:reg, slot, ty
+    st [s0 + slot * 8], src
+    wl.push_ty ty
+end
+
+@says "a change of register ownership without a move ends the current rewrite window"
+rule wc.reuse d:reg => fill 0
+rule wc.discard => fill 0
+rule wc.pin slot, x, y, z, a, b, c, e => fill 0
+rule wc.const d:reg, v => set d, v
+rule wc.get d:reg, slot, ty => wc.frame_get d, slot, ty
+rule wc.frame_get d:reg, slot, ty
+    if ty == i32
+        ld4 d, [s1 + slot * 8]
+    else
+        ld d, [s1 + slot * 8]
+    end
+end
+rule wc.set slot, src:reg => st [s1 + slot * 8], src
+
+@says "the cached condition was never written to the operand stack"
+rule wc.br_if cond:reg, depth
+    jeq cond, 0, .fallthrough
+    br depth
+.fallthrough:
+end
+
+@says "check the exclusive end in 64 bits before adding the memory base"
+rule wc.check index:reg, offset, width
+    if fits(32, offset + width)
+        lea r3, [index + offset + width]
+    else
+        set r3, offset + width
+        add r3, index
+    end
+    jb s4, r3, wasm.trap_oob
+end
+rule wc.addr index:reg, offset, width
+    wc.check index, offset, width
+    add r3, s3
+end
+@says "An in-bounds byte at offset zero needs just the unsigned index comparison. For larger spans keep the checked exclusive end in r3."
+rule wc.access op, value:reg, index:reg, offset, width
+    if (width == 1) & (offset == 0)
+        jae index, s4, wasm.trap_oob
+        op value, index, 0
+    else
+        wc.check index, offset, width
+        if fits(8, offset)
+            op value, index, offset
+        else
+            op value, r3, -width
+        end
+    end
+end
+
+@from "Intel SDM vol 2B, MOVZX r32, r/m8 (0F B6 /r) and r/m16 (0F B7 /r)"
+@says "r13 is the linear memory base. The 32-bit destination also clears the upper half."
+rule wc.read_small d:reg, i:reg, o, code
+    emit 1, 0x41 | ((d >> 3) << 2) | ((i >> 3) << 1), 0x0f, code
+    x.sib_mod d, s3, i, 1, o
+end
+rule wc.read1 d:reg, i:reg, o => wc.read_small d, i, o, 0xb6
+rule wc.read2 d:reg, i:reg, o => wc.read_small d, i, o, 0xb7
+@from "Intel SDM vol 2B, MOV r32, r/m32 (8B /r)"
+@says "a dword load clears the upper half of the destination"
+rule wc.read4 d:reg, i:reg, o => x.sib_rm 0x40, 0x8b, d, s3, i, 1, o
+rule wc.load1 d:reg, o => wc.access wc.read1, d, d, o, 1
+rule wc.load2 d:reg, o => wc.access wc.read2, d, d, o, 2
+rule wc.load4 d:reg, o => wc.access wc.read4, d, d, o, 4
+rule wc.load8 d:reg, o
+    wc.addr d, o, 8
+    ld d, [r3 + -8]
+end
+@from "Intel SDM vol 2B, MOV r/m8, r8 (88 /r)"
+@says "store the low byte at the checked address"
+rule wc.write1 v:reg, i:reg, o => x.sib_rm 0x40, 0x88, v, s3, i, 1, o
+@from "Intel SDM vol 2B, MOV r/m16, r16 (66 89 /r)"
+@says "store the low word at the checked address"
+rule wc.write2 v:reg, i:reg, o
+    emit 1, 0x66
+    x.sib_rm 0x40, 0x89, v, s3, i, 1, o
+end
+@from "Intel SDM vol 2B, MOV r/m32, r32 (89 /r)"
+@says "store the low dword at the checked address"
+rule wc.write4 v:reg, i:reg, o => x.sib_rm 0x40, 0x89, v, s3, i, 1, o
+rule wc.store1 a:reg, v:reg, o => wc.access wc.write1, v, a, o, 1
+rule wc.store2 a:reg, v:reg, o => wc.access wc.write2, v, a, o, 2
+rule wc.store4 a:reg, v:reg, o => wc.access wc.write4, v, a, o, 4
+rule wc.byte_store8 a:reg, v:reg, o, bound => wc.store8 a, v, o
+rule wc.store8 a:reg, v:reg, o
+    wc.addr a, o, 8
+    st [r3 + -8], v
+end
+
+@says "an x64 write to reg32 clears the high half without a mask"
+rule wc.op32 op, d:reg, s:reg
+    let .d : reg32 = d
+    let .s : reg32 = s
+    op .d, .s
+end
+rule wc.i32.add d:reg, s:reg => wc.op32 add, d, s
+rule wc.i32.sub d:reg, s:reg => wc.op32 sub, d, s
+rule wc.i32.mul d:reg, s:reg => wc.op32 imul, d, s
+rule wc.i32.and d:reg, s:reg => wc.op32 and, d, s
+rule wc.i32.or d:reg, s:reg => wc.op32 or, d, s
+rule wc.i32.xor d:reg, s:reg => wc.op32 xor, d, s
+rule wc.i64.add d:reg, s:reg => add d, s
+rule wc.i64.sub d:reg, s:reg => sub d, s
+rule wc.i64.mul d:reg, s:reg => mul d, s
+rule wc.i64.and d:reg, s:reg => and d, s
+rule wc.i64.or d:reg, s:reg => or d, s
+rule wc.i64.xor d:reg, s:reg => xor d, s
+@from "Intel SDM vol 2B, MOVSX r32, r/m8 (0F BE /r)"
+@says "REX selects sil and dil, and writing a dword keeps the upper half zero"
+rule wc.i32.extend8_s d:reg
+    emit 1, 0x40 | ((d >> 3) << 2) | (d >> 3), 0x0f, 0xbe, 0xc0 | ((d & 7) << 3) | (d & 7)
+end
+rule wc.i32.wrap_i64 d:reg => wc.op32 mov, d, d
+rule wc.i64.extend_i32_u d:reg => fill 0
+
+@says "only the low five bits select an i32 shift count"
+rule wc.i32.shl d:reg, s:reg
+    mov r3, s
+    and r3, 31
+    shl d, cl
+    wc.i32.wrap_i64 d
+end
+rule wc.i32.shr_u d:reg, s:reg
+    mov r3, s
+    and r3, 31
+    shr d, cl
+end
+rule wc.i64.shl d:reg, s:reg
+    mov r3, s
+    shl d, cl
+end
+rule wc.i64.shr_u d:reg, s:reg
+    mov r3, s
+    shr d, cl
+end
+rule wc.i32.eqz d:reg => cset.eq d, d, 0
+rule wc.i32.eq d:reg, s:reg => cset.eq d, d, s
+rule wc.i32.ne d:reg, s:reg => cset.ne d, d, s
+rule wc.i32.lt_u d:reg, s:reg => cset.b d, d, s
+rule wc.i32.ge_u d:reg, s:reg => cset.ae d, d, s
+rule wc.i32.le_u d:reg, s:reg => cset.ae d, s, d
+rule wc.i32.gt_u d:reg, s:reg => cset.b d, s, d
+rule wc.i64.eqz d:reg => cset.eq d, d, 0
+rule wc.i64.eq d:reg, s:reg => cset.eq d, d, s
+rule wc.i64.ne d:reg, s:reg => cset.ne d, d, s
+rule wc.i64.lt_u d:reg, s:reg => cset.b d, d, s
+rule wc.i64.ge_u d:reg, s:reg => cset.ae d, d, s
+rule wc.i64.le_u d:reg, s:reg => cset.ae d, s, d
+rule wc.i64.gt_u d:reg, s:reg => cset.b d, s, d
+
+@says "constant shift counts are reduced modulo the operand width"
+rule wc.i32.shl_imm d:reg, n
+    shl d, n & 31
+    wc.i32.wrap_i64 d
+end
+rule wc.i32.shr_u_imm d:reg, n => shr d, n & 31
+rule wc.i64.shl_imm d:reg, n => shl d, n & 63
+rule wc.i64.shr_u_imm d:reg, n => shr d, n & 63
+
+; Only zero-arity targets already at the right stack height can use
+; this table. The default still goes through the normal br rule.
+@from "Intel SDM vol 2A, JMP r/m64: FF /4, ModRM 11 100 000 selects rax"
+@says "r6 holds an address selected from a read-only relative jump table"
+rule wc.jump_rax => emit 1, 0xff, 0xe0
+
+rule wc.selector index:reg
+    if index != r5
+        mov r5, index
+    end
+end
+rule wc.lookup index:reg
+    lea r0, [r6 + index * 8 + 0]
+    ld r0, [r0 + 0]
+    add r6, r0
+end
+
+@says "bound the unsigned index before loading a relative offset"
+rule wc.table count
+    wc.i32.wrap_i64 r5
+    wc.dispatch r5, count
+end
+rule wc.dispatch index:reg, count
+    jae index, count, .default
+    lea r6, .base
+    wc.lookup index
+    wc.jump_rax
+.base:
+    ghost wc_base[0] = .base
+    let .default = .base + count * 8
+end
+
+@says "offsets are relative to the table so the image can move"
+rule wc.target n
+    let .d = w_blk_depth[0] - 1 - n
+    let .id = w_blk_id[.d]
+    assert w_arity[.d] == 0, "table edge carries results"
+    assert w_blk_sp[.d] == w_sp[0], "table edge discards operands"
+    if w_blk_kind[.d] == 2
+        emit 8, last(w_blk_start[.id]) - wc_base[0]
+    else
+        emit 8, last(w_blk_end[.id]) - wc_base[0]
+    end
+end
+
+@says "the hardware quotient fits because the dividend is a single unsigned word"
+rule wc.i64.div_u d:reg, s:reg
+    jeq s, 0, wasm.trap_div0
+    div d, s
+end
+rule wc.i64.rem_u d:reg, s:reg
+    jeq s, 0, wasm.trap_div0
+    rem d, s
+end
+rule wc.i32.div_u d:reg, s:reg => wc.i64.div_u d, s
+rule wc.i32.rem_u d:reg, s:reg => wc.i64.rem_u d, s
+
+; For a non-power-of-two divisor n < 2^31, let k = floor(log2 n)
+; and S = 2^(32+k) = m*n + r. Either r or n-r is at most 2^k.
+; Rounding up adds x*(n-r)/(S*n) < 1/n to x/n. Otherwise round
+; down and multiply x+1 instead, adding (1 - (x+1)*r/S)/n in [0,1/n).
+; Thus truncation gives the exact quotient. Both multipliers fit u32
+; and even (2^32)*m fits u64. Only r3 and Lira scratch t1 are clobbered.
+@says "choose a rounded reciprocal at assembly time to avoid a correction branch"
+rule wc.rem_recip d:reg, n
+    let .a = 16 * (n >= 65536)
+    let .b = .a + 8 * ((n >> .a) >= 256)
+    let .c = .b + 4 * ((n >> .b) >= 16)
+    let .e = .c + 2 * ((n >> .c) >= 4)
+    let .k = .e + ((n >> .e) >= 2)
+    let .scale = 1 << (32 + .k)
+    let .m = .scale / n
+    let .r = .scale - .m * n
+    if n - .r <= (1 << .k)
+        mov ecx, .m + 1
+        imul r3, d
+    else
+        mov ecx, .m
+        lea t1, [d + 1]
+        imul r3, t1
+    end
+    shr r3, 32 + .k
+    imul r3, r3, n
+    sub d, r3
+end
+
+rule wc.i32.rem_u_imm d:reg, n
+    if n == 0
+        jmp wasm.trap_div0
+    else
+        if (n & (n - 1)) == 0
+            and d, n - 1
+        else
+            if n < 0x80000000
+                wc.rem_recip d, n
+            else
+                ; The quotient is zero or one. Keep x on unsigned borrow.
+                mov r11d, n
+                mov r3, d
+                sub r3, t1
+                cmovae d, r3
+            end
+        end
+    end
+end
+
+@from "Intel SDM vol 2, REP STOSB (F3 AA), System V AMD64 ABI section 3.2.1 (DF clear)"
+@says "check the entire guest range before filling RCX bytes at RDI with AL"
+rule memory.fill mem
+    assert mem == 0, "memory.fill requires memory zero"
+    wl.bulk_args
+    wl.bulk_range r0
+    add r0, s3
+    mov r3, r2
+    mov r6, r1
+    emit 1, 0xf3, 0xaa
+end
+
+@says "use the free count register directly so variable shifts leave the r10 pin intact"
+rule i32.shl
+    wl.pop2 i32
+    wc.i32.shl r0, r1
+    wl.put_top i32
+end

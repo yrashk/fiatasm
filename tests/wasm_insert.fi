@@ -1,0 +1,111 @@
+; Sweep an inclusive range. Expose both indices, the incoming predecessor
+; pointer and each temporary, including the last word compared.
+include "../lib/wasm-mod.fi"
+
+@from "WebAssembly Core Spec 2.0, §5.3.3 Function Types"
+@says "four i32 inputs and the nine i32 live-outs"
+rule insert_type
+    emit 1, 0x60, 4, i32, i32, i32, i32, 9, i32, i32, i32, i32, i32, i32, i32, i32, i32
+    ghost wasm_cnt[WASM_SEC_TYPE] = wasm_cnt[WASM_SEC_TYPE] + 1
+end
+
+rule sweep locals_count, outer, original, key, count, word
+    wasm.body
+        wasm.locals
+            wasm.local locals_count, i32
+        wasm.locals_end
+        loop void
+            local.get 0
+            local.get 1
+            local.tee outer
+            i32.const 1
+            i32.shl
+            i32.add
+            i32.load16_u 0, 0
+            local.tee original
+            i32.const 65535
+            i32.and
+            local.set key
+            local.get 3
+            local.set 1
+            local.get outer
+            local.set count
+            block void
+                loop void
+                    local.get 1
+                    i32.load16_u 0, 0
+                    local.tee word
+                    local.get key
+                    i32.le_u
+                    br_if 1
+                    local.get 1
+                    i32.const 2
+                    i32.add
+                    local.get word
+                    i32.store16 0, 0
+                    local.get 1
+                    i32.const -2
+                    i32.add
+                    local.set 1
+                    local.get count
+                    i32.const -1
+                    i32.add
+                    local.tee count
+                    br_if 0
+                finish
+                i32.const 0
+                local.set count
+            finish
+            local.get 0
+            local.get count
+            i32.const 1
+            i32.shl
+            i32.add
+            local.get original
+            i32.store16 0, 0
+            local.get 3
+            i32.const 2
+            i32.add
+            local.set 3
+            local.get outer
+            i32.const 1
+            i32.add
+            local.set 1
+            local.get outer
+            local.get 2
+            i32.ne
+            br_if 0
+        finish
+        local.get 0
+        local.get 1
+        local.get 2
+        local.get 3
+        local.get outer
+        local.get original
+        local.get key
+        local.get count
+        local.get word
+    wasm.body_end
+end
+
+wasm.module
+    wasm.types
+        insert_type
+    wasm.types_end
+    wasm.funcs
+        wasm.func 0
+        wasm.func 0
+    wasm.funcs_end
+    wasm.memories
+        wasm.memory_bounded 1, 1
+    wasm.memories_end
+    wasm.exports
+        wasm.export_func "sweep", 0
+        wasm.export_func "permuted", 1
+    wasm.exports_end
+    wasm.codes
+        sweep 5, 4, 5, 6, 7, 8
+        ; Force the temporary slots outside the extra-pin candidates.
+        sweep 37, 39, 36, 40, 38, 37
+    wasm.codes_end
+wasm.endmodule

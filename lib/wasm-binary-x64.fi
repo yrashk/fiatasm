@@ -1,0 +1,370 @@
+; Binary Wasm to x64 through Lira. wb.compile accepts byte strings.
+; See wasm-binary.fi for the frame ABI. Caller supplies the default
+; floating-point environment. Entry preserves s0..s4.
+include "lira-x64.fi"
+include "wasm-binary.fi"
+include "wasm-fp-x64.fi"
+include "wasm-fp.fi"
+include "wasm-simd-fp.fi"
+include "wasm-simd-int.fi"
+include "wasm-cache-x64.fi"
+include "wasm-peephole-x64.fi"
+
+@says "Use the existing relative dispatch for six or more distinct runs. A branch with stack moves still needs the portable edge code."
+rule wb.dispatch id, count
+    ghost wb_direct[0] = 0
+    if last(wb_flat[id]) & (last(wb_ranges[id]) >= 6)
+        ghost wb_direct[0] = 1
+        if (count <= 12) & (count >= 6) & (w_pin[0] != 255)
+            wc.i32.wrap_i64 r5
+            ws.dispatch r5, count, id
+        else
+            wc.table count
+        end
+    end
+end
+
+include "wasm-pin-x64.fi"
+
+; Only linked entries save r15. The wrapper owns no Wasm locals.
+rule wl.save_extra
+    if w_stateful[0]
+        next wl.save_extra
+    end
+    wc.pin 255, 255, 255, 255, 255, 255, 255, 255
+end
+
+@says "Choose the most frequently referenced i32 local in this function. The final score includes both arms of branches and every fused read or write."
+rule wb.allocate idx
+    ghost wb_best[idx] = 0
+    ghost wb_winner[idx] = 255
+    if wb_linked[0]
+        if last(wb_best[idx]) >= 4
+            wc.pin last(wb_winner[idx]), 255, 255, 255, 255, 255, 255, 255
+        else
+            wc.pin 255, 255, 255, 255, 255, 255, 255, 255
+        end
+    end
+end
+
+rule wb.declare idx
+    next wb.declare idx
+    if (idx < 255) & (w_loc_ty[idx] == i32) & wb_linked[0]
+        let .fn = wb_index[0]
+        let .key = .fn * 256 + idx
+        if !known(wb_refs[.key])
+            ghost wb_refs[.key] = 0
+        end
+        ghost wb_refs[.key] = wb_refs[.key] + 1
+        if wb_refs[.key] > wb_best[.fn]
+            ghost wb_best[.fn] = wb_refs[.key]
+            ghost wb_winner[.fn] = idx
+        end
+    end
+end
+
+rule wb.read d:reg, idx
+    if (idx == w_pin[0]) & (idx != 255)
+        mov d, ctx
+    else
+        next wb.read d, idx
+    end
+end
+
+rule wb.write idx, src:reg
+    if (idx == w_pin[0]) & (idx != 255)
+        mov ctx, src
+    else
+        next wb.write idx, src
+    end
+end
+
+@says "The same slot owns r15 on both sides of a back edge. wl.save_caller preserves it through nested calls."
+rule local.get idx
+    if (idx == w_pin[0]) & (idx != 255)
+        st [s0 + 0], ctx
+        add s0, 8
+        wl.push_ty i32
+    else
+        next local.get idx
+    end
+end
+rule local.set idx
+    if (idx == w_pin[0]) & (idx != 255)
+        wl.pop_ty i32
+        ld4 ctx, [s0 + -8]
+        sub s0, 8
+    else
+        next local.set idx
+    end
+end
+rule local.tee idx
+    if (idx == w_pin[0]) & (idx != 255)
+        assert w_ty[w_sp[0] - 1] == i32, "Wasm local.tee type mismatch"
+        ld4 ctx, [s0 + -8]
+    else
+        next local.tee idx
+    end
+end
+
+@says "A checked load8_u at offset zero can feed a dense table directly. Every label still goes through the ordinary branch validator."
+rule wb.fetch slot, pos
+    let .id = pos + 7
+    let .count = byteat(wb_data[0], pos + 6)
+    if (byteat(wb_data[0], pos + 5) == 0x0e) & (.count < 128)
+        ; Consume exactly the same bytes in every round. The register
+        ; choice and label heights settle after the first decoding pass.
+        wb.declare slot
+        assert w_loc_ty[slot] == i32, "expected i32 memory address"
+        ghost wb_pos[0] = .id
+        wb.table_begin .count
+        if last(wb_flat[.id]) & (last(wb_ranges[.id]) >= 6) & (w_pin[0] == slot)
+            ghost wb_direct[0] = 1
+            wc.get r0, slot, i32
+            wc.load1 r0, 0
+            wc.selector r0
+            wc.table .count
+        else
+            wb.read r0, slot
+            wc.i32.wrap_i64 r0
+            wc.access wc.read1, r5, r0, 0, 1
+            wb.dispatch .id, .count
+        end
+    end
+end
+
+; wc.tail only repeats this fetch if it starts exactly at the loop label.
+rule wb.jump depth => wc.tail depth
+
+; Use the same exclusive-end checks as the register cache. The index
+; comes from a 32-bit load, so adding the unsigned offset cannot wrap.
+rule wl.mask32 => wc.i32.wrap_i64 r0
+
+rule wb.checked_read width, offset
+    if width == 1
+        wc.access wc.read1, r0, r0, offset, 1
+    end
+    if width == 2
+        wc.access wc.read2, r0, r0, offset, 2
+    end
+    if width == 4
+        wc.access wc.read4, r0, r0, offset, 4
+    end
+    if width == 8
+        wc.load8 r0, offset
+    end
+end
+
+rule wl.load ty, memty, offset
+    if ty_signed[memty]
+        next wl.load ty, memty, offset
+    else
+        wl.pop_ty i32
+        ld4 r0, [s0 + -8]
+        wb.checked_read ty_size[memty], offset
+        wl.put_top ty
+    end
+end
+
+rule wl.store ty, memty, offset
+    wl.pop_ty ty
+    wl.pop_ty i32
+    ld r1, [s0 + -8]
+    ld4 r0, [s0 + -16]
+    sub s0, 16
+    let .width = ty_size[memty]
+    if .width == 1
+        wc.store1 r0, r1, offset
+    end
+    if .width == 2
+        wc.store2 r0, r1, offset
+    end
+    if .width == 4
+        wc.store4 r0, r1, offset
+    end
+    if .width == 8
+        wc.store8 r0, r1, offset
+    end
+end
+
+@says "Consume a local address without materializing it on the operand stack. Leave signed narrow loads to the regular sign-extension rules."
+rule wb.local_load slot, op, alignment, offset
+    let .p = wb_pos[0]
+    if (op == 0x2d) & (alignment == 0) & (.p + 8 <= wb_body_end[0])
+        wb.scaled_byte slot, offset, .p + 5
+    end
+    if wb_pos[0] == .p
+        wb.simple_load slot, op, alignment, offset
+    end
+end
+
+rule wb.simple_load slot, op, alignment, offset
+    if (op == 0x28) | (op == 0x29) | (op == 0x2d) | (op == 0x2f)
+        let .log = 2 * (op == 0x28) + 3 * (op == 0x29) + (op == 0x2f)
+        assert alignment <= .log, "over-aligned Wasm access"
+        wb.declare slot
+        assert w_loc_ty[slot] == i32, "expected i32 memory address"
+        ghost wb_pos[0] = wb_pos[0] + 5
+        if (slot == w_pin[0]) & (slot != 255)
+            mov r0, ctx
+        else
+            ld4 r0, [s1 + slot * 8]
+        end
+        wb.checked_read 1 << .log, offset
+        if op == 0x29
+            wb.consume i64
+        else
+            wb.consume i32
+        end
+    end
+end
+
+@says "A single-byte signed constant fits the group 1 immediate. Update a pinned local in place only when the result is consumed by that same local.set."
+rule wb.pair x, kind, y, op
+    let .p = wb_pos[0]
+    if (kind == 0x41) & (op == 0x6a) & (.p + 7 <= wb_body_end[0]) & (x == w_pin[0])
+        if (byteat(wb_data[0], .p + 5) == 0x21) & (byteat(wb_data[0], .p + 6) == x)
+            wb.declare x
+            assert w_loc_ty[x] == i32, "Wasm arithmetic operand type mismatch"
+            wb.declare x
+            wc.imm32 0, ctx, (y - 128 * (y >= 64)) & 0xffffffff
+            ghost wb_pos[0] = .p + 7
+        end
+    end
+    if wb_pos[0] == .p
+        next wb.pair x, kind, y, op
+    end
+end
+
+@says "Keep a checked byte in a register through a small constant shift. The result is at most 2040 and fits an unsigned i32."
+rule wb.scaled_byte slot, offset, p
+    let .shift = byteat(wb_data[0], p + 1)
+    if (byteat(wb_data[0], p) == 0x41) & (.shift <= 3) & (byteat(wb_data[0], p + 2) == 0x74)
+        wb.declare slot
+        assert w_loc_ty[slot] == i32, "expected i32 memory address"
+        let .q = p + 3
+        ghost wb_pos[0] = .q
+        if (.shift == 3) & (.q + 9 <= wb_body_end[0])
+            wx.transfer slot, offset, .q
+        end
+        if (wb_pos[0] == .q) & (.q + 3 <= wb_body_end[0])
+            if byteat(wb_data[0], .q) == 0x29
+                wb.indexed slot, offset, .shift, .q, 0, 0
+            end
+        end
+        if (wb_pos[0] == .q) & (.shift == 3) & (.q + 8 <= wb_body_end[0])
+            let .y = byteat(wb_data[0], .q + 4)
+            if (byteat(wb_data[0], .q) == 0x20) & (byteat(wb_data[0], .q + 1) == slot) & (byteat(wb_data[0], .q + 2) == 0x29) & (byteat(wb_data[0], .q + 3) <= 3) & (.y < 128) & (offset <= .y) & (byteat(wb_data[0], .q + 5) == 0x37)
+                wb.indexed slot, offset, .shift, .q + 5, 1, .y
+            end
+        end
+        if wb_pos[0] == .q
+            wb.read r0, slot
+            wc.load1 r0, offset
+            shl r0, .shift
+            wb.consume i32
+        end
+    end
+end
+
+@says "One or two offset bytes imply a table wholly in page zero. A successful byte read proves that page exists. Longer encodings retain the normal bounds check."
+rule wb.indexed slot, offset, shift, p, store, y
+    let .lo = byteat(wb_data[0], p + 2)
+    ghost wb_disp[0] = .lo
+    if (.lo >= 128) & (p + 4 <= wb_body_end[0])
+        ghost wb_disp[0] = .lo - 128 + (byteat(wb_data[0], p + 3) << 7)
+    end
+    if (byteat(wb_data[0], p + 1) <= 3) & ((.lo < 128) | ((p + 4 <= wb_body_end[0]) & (wb_disp[0] < 16384)))
+        ghost wb_pos[0] = p + 3 + (.lo >= 128)
+        if slot != w_pin[0]
+            wb.frame_indexed slot, offset, shift, store, y
+        else
+            if store
+                wb.declare slot
+                wc.get r0, slot, i32
+                wc.load1 r0, offset
+                wc.i32.shl_imm r0, shift
+                wc.get r1, slot, i32
+                wc.load8 r1, y
+                wc.byte_store8 r0, r1, wb_disp[0], 2040
+            else
+                wc.get r0, slot, i32
+                wc.load1 r0, offset
+                wc.i32.shl_imm r0, shift
+                wc.load8 r0, wb_disp[0]
+                wb.consume i64
+            end
+        end
+    end
+end
+
+@from "Intel SDM vol 2B, MOV r64,r/m64 and MOV r/m64,r64 (REX.W 8B and 89 /r)"
+@says "Keep the same number of immediate shifts before and after pin selection. Both addressing modes absorb the scale."
+rule wb.frame_indexed slot, offset, shift, store, y
+    ld4 r1, [s1 + slot * 8]
+    if store
+        wb.declare slot
+        wc.check r1, y, 8
+        wc.read1 r0, r1, offset
+        x.sib_rm 0x48, 0x8b, r1, s3, r1, 1, y
+        x.sib_rm 0x48, 0x89, r1, s3, r0, 8, wb_disp[0]
+    else
+        wc.access wc.read1, r0, r1, offset, 1
+        x.sib_rm 0x48, 0x8b, r0, s3, r0, 1 << shift, wb_disp[0]
+        wb.consume i64
+    end
+end
+
+include "wasm-map-x64.fi"
+include "wasm-binary-map-x64.fi"
+include "wasm-binary-transfer-x64.fi"
+include "wasm-binary-loops-x64.fi"
+
+@says "Read a local directly into its destination or shift the low word before committing the result."
+rule wb.local_follow slot, kind, value, op
+    if (kind == 0x21) & (value < wb_slots[0])
+        wb.declare slot
+        wb.declare value
+        assert w_loc_ty[slot] == w_loc_ty[value], "Wasm local destination type mismatch"
+        if slot != value
+            wb.read r0, slot
+            wb.write value, r0
+        end
+        ghost wb_pos[0] = wb_pos[0] + 4
+    end
+    if (kind == 0x41) & (op == 0x76)
+        wb.declare slot
+        assert w_loc_ty[slot] == i32, "Wasm arithmetic operand type mismatch"
+        wm.read r0, slot
+        wc.i32.shr_u_imm r0, value
+        ghost wb_pos[0] = wb_pos[0] + 5
+        wb.consume i32
+    end
+end
+
+@says "Forward an i32 address to a checked load. A following tee keeps the original byte while a mask selects its low bits."
+rule wb.consume ty
+    let .p = wb_pos[0]
+    if (ty == i32) & wb_memory[0] & (.p + 3 <= wb_body_end[0])
+        if (byteat(wb_data[0], .p) == 0x2d) & (byteat(wb_data[0], .p + 1) == 0)
+            let .off = byteat(wb_data[0], .p + 2)
+            if .off < 128
+                wc.access wc.read1, r0, r0, .off, 1
+                ghost wb_pos[0] = .p + 3
+            end
+        end
+    end
+    let .q = wb_pos[0]
+    if (ty == i32) & (.q + 5 <= wb_body_end[0])
+        let .tmp = byteat(wb_data[0], .q + 1)
+        let .mask = byteat(wb_data[0], .q + 3)
+        if (byteat(wb_data[0], .q) == 0x22) & (.tmp < 128) & (.tmp < wb_slots[0]) & (byteat(wb_data[0], .q + 2) == 0x41) & (.mask < 64) & (byteat(wb_data[0], .q + 4) == 0x71)
+            wb.declare .tmp
+            assert w_loc_ty[.tmp] == i32, "Wasm local destination type mismatch"
+            wb.write .tmp, r0
+            wc.imm32 4, r0, .mask
+            ghost wb_pos[0] = .q + 5
+        end
+    end
+    next wb.consume ty
+end

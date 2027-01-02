@@ -645,6 +645,8 @@ eval_atom:
     jeq s3, r0, .do_bytes
     ld r0, [ctx + CTX_KW_FITS]
     jeq s3, r0, .do_builtin
+    ld r0, [ctx + CTX_KW_BYTEAT]
+    jeq s3, r0, .do_builtin
     ld r0, [ctx + CTX_KW_LEN]
     jeq s3, r0, .do_builtin
     ld r0, [ctx + CTX_KW_FILE]
@@ -843,7 +845,7 @@ eval_atom:
     jmp .done
 
 .do_builtin:
-    ; fits(a, b) | len(a) | file(a) | arg(a)
+    ; fits(a, b) | byteat(a, b) | len(a) | file(a) | arg(a)
     ld r0, [s0 + EX_P]
     add r0, 1                               ; skip '('
     st [s0 + EX_P], r0
@@ -876,6 +878,8 @@ eval_atom:
 
     ld r0, [ctx + CTX_KW_FITS]
     jeq s3, r0, .bi_fits
+    ld r0, [ctx + CTX_KW_BYTEAT]
+    jeq s3, r0, .bi_byteat
     ld r0, [ctx + CTX_KW_LEN]
     jeq s3, r0, .bi_len
     ld r0, [ctx + CTX_KW_ARG]
@@ -960,6 +964,29 @@ eval_atom:
 .fits_yes:
     set r0, 1
     st [s1 + VAL_V], r0
+    jmp .done
+
+.bi_byteat:
+    ld r0, [s4 + VAL_ST]
+    jne r0, VAL_BYTES, .done
+    ld r0, [s4 + VAL_SIZE + VAL_ST]
+    jne r0, VAL_INT, .done
+    if HAS_MEMO
+        ld r0, [s4 + VAL_SIZE + VAL_K]
+        jeq r0, 0, .index_abs
+        set r0, 1
+        st [ctx + CTX_MEMO_ABSPOS], r0
+    .index_abs:
+    end
+    ld r0, [s4 + VAL_SIZE + VAL_V]
+    ld r1, [s4 + VAL_V]
+    jae r0, r1, .done                      ; includes negative indices
+    ld r1, [s4 + VAL_B]
+    add r1, r0
+    ld1 r0, [r1 + 0]
+    st [s1 + VAL_V], r0
+    set r0, VAL_INT
+    st [s1 + VAL_ST], r0
     jmp .done
 
 .bi_len:

@@ -1,0 +1,7 @@
+; With tests/wasm_host.fi the correct field has an i32 result. Supplying
+; "grow" tests the result check. Supplying "swap" tests equal-length names.
+include "../../lib/wasm-binary-x64.fi"
+wb.provide 0, "test", arg(1), 1, 1
+wb.input 0, 0, i32
+wb.output 0, 0, i64
+wb.compile file(arg(0)), "run"

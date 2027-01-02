@@ -1,0 +1,379 @@
+; Core SIMD binary instructions and local layout for wasm-binary.fi.
+; A v128 has one Wasm index and two adjacent frame slots, low word first.
+; Distinct tags keep scalar instructions from consuming half a vector.
+; Only the selected Lira lowering sees two i64s. Preserve s1..s4 and
+; ctx, advance s0 by the stack effect and clobber volatile registers.
+let wb_vlo = 0x7b
+let wb_vhi = 0x7a
+
+@says "Search by Wasm local number, then count backwards from the physical end of the matching group."
+rule wb.locate idx, first, limit
+    if first + 1 == limit
+        let .stride = 1 + (wb_group_type[first] == wb_vlo)
+        ghost wb_local_slot[0] = wb_group_end[first] - (wb_name_end[first] - idx) * .stride
+    else
+        let .mid = first + ((limit - first) >> 1)
+        if idx < wb_name_end[.mid - 1]
+            wb.locate idx, first, .mid
+        else
+            wb.locate idx, .mid, limit
+        end
+    end
+end
+
+@says "Only the first word is addressable by local index. Copy both halves together, leaving the stack unchanged on tee."
+rule wb.wide_local code, idx
+    assert idx < wb_names[0], "Wasm local index out of bounds"
+    if idx < wb_names[0]
+        let .sig = wb_types[wb_index[0]]
+        if idx < wb_param_count[.sig]
+            ghost wb_local_slot[0] = wb_arg_slot[.sig * 65536 + idx]
+        else
+            wb.locate idx, 0, wb_ngroups[0]
+        end
+        let .slot = wb_local_slot[0]
+        wb.declare .slot
+        if w_loc_ty[.slot] == wb_vlo
+            if code == 0x20
+                ld r0, [s1 + .slot * 8]
+                ld r1, [s1 + .slot * 8 + 8]
+                st [s0 + 0], r0
+                st [s0 + 8], r1
+                add s0, 16
+                wl.push_ty wb_vlo
+                wl.push_ty wb_vhi
+            else
+                wb.check_vector w_sp[0]
+                ld r0, [s0 + -16]
+                ld r1, [s0 + -8]
+                st [s1 + .slot * 8], r0
+                st [s1 + .slot * 8 + 8], r1
+                if code == 0x21
+                    sub s0, 16
+                    ghost w_sp[0] = w_sp[0] - 2
+                end
+            end
+        else
+            wb.local code, .slot
+        end
+    end
+end
+
+rule wb.check_vector top
+    assert top >= w_blk_sp[w_blk_depth[0] - 1] + 2, "Wasm vector stack underflow"
+    if top >= 2
+        assert (w_ty[top - 2] == wb_vlo) & (w_ty[top - 1] == wb_vhi), "Wasm vector operand type mismatch"
+    end
+end
+
+rule wb.drop
+    if w_ty[w_sp[0] - 1] == wb_vhi
+        wb.check_vector w_sp[0]
+        drop
+    end
+    drop
+end
+
+rule wb.unpack top
+    wb.check_vector top
+    ghost w_ty[top - 2] = i64
+    ghost w_ty[top - 1] = i64
+end
+
+@says "Only the instruction selected by its subopcode may reinterpret the checked slots. Portable FP rules use two temporary slots above the operands."
+rule wb.vector n, id, arity, op
+    if n == id
+        ghost wb_known[0] = 1
+        let .top = w_sp[0]
+        wb.unpack .top
+        if arity >= 2
+            wb.unpack .top - 2
+            if arity == 3
+                wb.unpack .top - 4
+            end
+        end
+        if .top + 2 > wb_peak[0]
+            ghost wb_peak[0] = .top + 2
+        end
+        op
+        wb.pack
+    end
+end
+
+rule wb.pack
+    ghost w_ty[w_sp[0] - 2] = wb_vlo
+    ghost w_ty[w_sp[0] - 1] = wb_vhi
+end
+
+@from "WebAssembly Core 2.0, §5.4.8 Vector Instructions"
+@says "The prefix is followed by a u32 LEB. Read constant bits as two little-endian words without any floating-point conversion."
+rule wb.simd n
+    ghost wb_known[0] = 0
+    if n == 12
+        ghost wb_known[0] = 1
+        assert wb_pos[0] + 16 <= wb_body_end[0], "truncated Wasm vector"
+        if wb_pos[0] + 16 <= wb_body_end[0]
+            wb.float_const 0x44
+            wb.float_const 0x44
+            wb.pack
+        end
+    end
+    wb.vector n, 65, 2, f32x4.eq
+    wb.vector n, 66, 2, f32x4.ne
+    wb.vector n, 67, 2, f32x4.lt
+    wb.vector n, 68, 2, f32x4.gt
+    wb.vector n, 69, 2, f32x4.le
+    wb.vector n, 70, 2, f32x4.ge
+    wb.vector n, 71, 2, f64x2.eq
+    wb.vector n, 72, 2, f64x2.ne
+    wb.vector n, 73, 2, f64x2.lt
+    wb.vector n, 74, 2, f64x2.gt
+    wb.vector n, 75, 2, f64x2.le
+    wb.vector n, 76, 2, f64x2.ge
+    wb.vector n, 94, 1, f32x4.demote_f64x2_zero
+    wb.vector n, 95, 1, f64x2.promote_low_f32x4
+    wb.vector n, 103, 1, f32x4.ceil
+    wb.vector n, 104, 1, f32x4.floor
+    wb.vector n, 105, 1, f32x4.trunc
+    wb.vector n, 106, 1, f32x4.nearest
+    wb.vector n, 116, 1, f64x2.ceil
+    wb.vector n, 117, 1, f64x2.floor
+    wb.vector n, 122, 1, f64x2.trunc
+    wb.vector n, 148, 1, f64x2.nearest
+    wb.vector n, 224, 1, f32x4.abs
+    wb.vector n, 225, 1, f32x4.neg
+    wb.vector n, 227, 1, f32x4.sqrt
+    wb.vector n, 228, 2, f32x4.add
+    wb.vector n, 229, 2, f32x4.sub
+    wb.vector n, 230, 2, f32x4.mul
+    wb.vector n, 231, 2, f32x4.div
+    wb.vector n, 232, 2, f32x4.min
+    wb.vector n, 233, 2, f32x4.max
+    wb.vector n, 234, 2, f32x4.pmin
+    wb.vector n, 235, 2, f32x4.pmax
+    wb.vector n, 236, 1, f64x2.abs
+    wb.vector n, 237, 1, f64x2.neg
+    wb.vector n, 239, 1, f64x2.sqrt
+    wb.vector n, 240, 2, f64x2.add
+    wb.vector n, 241, 2, f64x2.sub
+    wb.vector n, 242, 2, f64x2.mul
+    wb.vector n, 243, 2, f64x2.div
+    wb.vector n, 244, 2, f64x2.min
+    wb.vector n, 245, 2, f64x2.max
+    wb.vector n, 246, 2, f64x2.pmin
+    wb.vector n, 247, 2, f64x2.pmax
+    wb.vector n, 248, 1, i32x4.trunc_sat_f32x4_s
+    wb.vector n, 249, 1, i32x4.trunc_sat_f32x4_u
+    wb.vector n, 250, 1, f32x4.convert_i32x4_s
+    wb.vector n, 251, 1, f32x4.convert_i32x4_u
+    wb.vector n, 252, 1, i32x4.trunc_sat_f64x2_s_zero
+    wb.vector n, 253, 1, i32x4.trunc_sat_f64x2_u_zero
+    wb.vector n, 254, 1, f64x2.convert_low_i32x4_s
+    wb.vector n, 255, 1, f64x2.convert_low_i32x4_u
+    if wb_known[0] == 0
+        wb.simd_integer n
+    end
+    assert wb_known[0], "unsupported Wasm SIMD instruction"
+end
+
+@says "Map each Wasm parameter to a frame slot before expanding a vector into two distinct slot types."
+rule wb.signature_byte state, octet
+    if state == wb_param
+        assert ((octet >= wb_vlo) & (octet <= i32)) | (octet == funcref) | (octet == externref), "expected numeric or reference parameter"
+        let .key = wb_index[0] * 65536
+        let .slot = wb_params[0] - wb_left[0]
+        ghost wb_arg_slot[.key + wb_param_count[wb_index[0]] - wb_left[0]] = .slot
+        ghost wb_param_type[.key + .slot] = octet
+        if octet == wb_vlo
+            assert wb_params[0] < 65536, "too many Wasm parameter slots"
+            ghost wb_param_type[.key + .slot + 1] = wb_vhi
+            ghost wb_params[0] = wb_params[0] + 1
+        end
+        ghost wb_left[0] = wb_left[0] - 1
+        if wb_left[0] == 0
+            ghost wb_state[0] = wb_nresults
+        end
+    end
+    if state == wb_result
+        assert ((octet >= wb_vlo) & (octet <= i32)) | (octet == funcref) | (octet == externref), "expected numeric or reference result"
+        let .j = wb_results[0] - wb_left[0]
+        ghost wb_result_type[wb_index[0] * 65536 + .j] = octet
+        if octet == wb_vlo
+            assert wb_results[0] < 65536, "too many Wasm result slots"
+            ghost wb_result_type[wb_index[0] * 65536 + .j + 1] = wb_vhi
+            ghost wb_results[0] = wb_results[0] + 1
+        end
+        if .j == 0
+            ghost wb_return[wb_index[0]] = octet
+        end
+        ghost wb_left[0] = wb_left[0] - 1
+        if wb_left[0] == 0
+            wb.signature
+        end
+    end
+end
+
+@says "A vector select consumes five slots and returns two. When the condition is true the low pair is already in place."
+rule wb.select
+    if w_ty[w_sp[0] - 2] == wb_vhi
+        wl.pop_ty i32
+        wb.check_vector w_sp[0]
+        wb.check_vector w_sp[0] - 2
+        ld4 r0, [s0 + -8]
+        sub s0, 24
+        jne r0, 0, .done
+        ld r0, [s0 + 0]
+        ld r1, [s0 + 8]
+        st [s0 + -16], r0
+        st [s0 + -8], r1
+.done:
+        ghost w_sp[0] = w_sp[0] - 2
+    else
+        select
+    end
+end
+
+let wb_valign = 514
+let wb_vdisp = 515
+
+@says "Read both u32 memory immediates through the normal LEB validator. A lane index is a single byte after the offset."
+rule wb.vector_field code, value
+    if code == 0xfd
+        if (value <= 11) | ((value >= 84) & (value <= 93))
+            assert wb_memory[0], "no Wasm memory"
+            ghost wb_vop[0] = value
+            ghost wb_pending[0] = wb_valign
+            ghost wb_imm_shift[0] = 0
+            ghost wb_imm_value[0] = 0
+        else
+            if (value >= 21) & (value <= 34)
+                wb.lane value
+            else
+                if value == 13
+                    wb.shuffle
+                else
+                    wb.simd value
+                end
+            end
+        end
+    end
+    if code == wb_valign
+        ghost wb_align[0] = value
+        ghost wb_pending[0] = wb_vdisp
+        ghost wb_imm_shift[0] = 0
+        ghost wb_imm_value[0] = 0
+    end
+    if code == wb_vdisp
+        wb.vector_memory wb_vop[0], value
+    end
+end
+
+rule wb.lane_index count
+    let .p = wb_pos[0]
+    assert .p < wb_body_end[0], "truncated Wasm lane index"
+    if .p < wb_body_end[0]
+        ghost wb_lane[0] = byteat(wb_data[0], .p)
+        assert wb_lane[0] < count, "invalid Wasm lane index"
+        ghost wb_pos[0] = .p + 1
+    end
+end
+
+rule wb.lane_case n, id, count, replace, op
+    if n == id
+        wb.lane_index count
+        wb.unpack w_sp[0] - replace
+        op wb_lane[0]
+        if replace
+            wb.pack
+        end
+    end
+end
+
+@from "WebAssembly Core 2.0, §5.4.8 Vector Instructions"
+rule wb.lane n
+    wb.lane_case n, 21, 16, 0, i8x16.extract_lane_s
+    wb.lane_case n, 22, 16, 0, i8x16.extract_lane_u
+    wb.lane_case n, 23, 16, 1, i8x16.replace_lane
+    wb.lane_case n, 24, 8, 0, i16x8.extract_lane_s
+    wb.lane_case n, 25, 8, 0, i16x8.extract_lane_u
+    wb.lane_case n, 26, 8, 1, i16x8.replace_lane
+    wb.lane_case n, 27, 4, 0, i32x4.extract_lane
+    wb.lane_case n, 28, 4, 1, i32x4.replace_lane
+    wb.lane_case n, 29, 2, 0, i64x2.extract_lane
+    wb.lane_case n, 30, 2, 1, i64x2.replace_lane
+    wb.lane_case n, 31, 4, 0, f32x4.extract_lane
+    wb.lane_case n, 32, 4, 1, f32x4.replace_lane
+    wb.lane_case n, 33, 2, 0, f64x2.extract_lane
+    wb.lane_case n, 34, 2, 1, f64x2.replace_lane
+end
+
+rule wb.shuffle_word pos
+    wb.lane_index 32
+    ghost wb_mask[0] = wb_mask[0] | (wb_lane[0] << (8 * pos))
+    if pos < 7
+        wb.shuffle_word pos + 1
+    end
+end
+
+@says "Validate all sixteen selectors before using them as stack offsets into the two source vectors."
+rule wb.shuffle
+    assert wb_pos[0] + 16 <= wb_body_end[0], "truncated Wasm shuffle"
+    if wb_pos[0] + 16 <= wb_body_end[0]
+        ghost wb_mask[0] = 0
+        wb.shuffle_word 0
+        let .lo = wb_mask[0]
+        ghost wb_mask[0] = 0
+        wb.shuffle_word 0
+        wb.unpack w_sp[0]
+        wb.unpack w_sp[0] - 2
+        i8x16.shuffle .lo, wb_mask[0]
+        wb.pack
+    end
+end
+
+rule wb.vmem n, id, width, off, op
+    if n == id
+        assert wb_align[0] <= width, "over-aligned Wasm vector access"
+        op off, wb_lane[0]
+    end
+end
+
+@from "WebAssembly Core 2.0, §5.4.8 Vector Instructions"
+@says "Alignment is bounded by the actual access width. Stores and lane loads need a vector above the address."
+rule wb.vector_memory n, off
+    let .lane = (n >= 84) & (n <= 91)
+    let .store = (n == 11) | ((n >= 88) & (n <= 91))
+    ghost wb_lane[0] = 0
+    if .lane
+        wb.lane_index 16 >> (n & 3)
+    end
+    assert w_sp[0] >= w_blk_sp[w_blk_depth[0] - 1] + 1 + 2 * (.store | .lane), "missing Wasm vector memory operand"
+    if .lane | .store
+        wb.unpack w_sp[0]
+    end
+    wb.vmem n, 0, 4, off, v128.load
+    wb.vmem n, 1, 3, off, v128.load8x8_s
+    wb.vmem n, 2, 3, off, v128.load8x8_u
+    wb.vmem n, 3, 3, off, v128.load16x4_s
+    wb.vmem n, 4, 3, off, v128.load16x4_u
+    wb.vmem n, 5, 3, off, v128.load32x2_s
+    wb.vmem n, 6, 3, off, v128.load32x2_u
+    wb.vmem n, 7, 0, off, v128.load8_splat
+    wb.vmem n, 8, 1, off, v128.load16_splat
+    wb.vmem n, 9, 2, off, v128.load32_splat
+    wb.vmem n, 10, 3, off, v128.load64_splat
+    wb.vmem n, 11, 4, off, v128.store
+    wb.vmem n, 84, 0, off, v128.load8_lane
+    wb.vmem n, 85, 1, off, v128.load16_lane
+    wb.vmem n, 86, 2, off, v128.load32_lane
+    wb.vmem n, 87, 3, off, v128.load64_lane
+    wb.vmem n, 88, 0, off, v128.store8_lane
+    wb.vmem n, 89, 1, off, v128.store16_lane
+    wb.vmem n, 90, 2, off, v128.store32_lane
+    wb.vmem n, 91, 3, off, v128.store64_lane
+    wb.vmem n, 92, 2, off, v128.load32_zero
+    wb.vmem n, 93, 3, off, v128.load64_zero
+    if .store == 0
+        wb.pack
+    end
+end

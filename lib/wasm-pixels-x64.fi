@@ -1,0 +1,559 @@
+; x64 Wasm register-cache rules for packed records and byte dispatch.
+; Use r3 and r6 as scratch at cache boundaries. Keep s0..s4 and every
+; pinned local intact except for writes specified by the matched code.
+
+@says "compare a signed word to the immediate consumed by the branch"
+rule
+    wc.const b:reg, v
+    wc.spill a:reg, 0, i32
+    wc.spill b, 1, i32
+    add s0, 16
+    i32.lt_s
+    br_if n
+=> if (w_extra[1] != 255) & (a != b)
+    wc.imm32 7, a, v
+    wc.flag_branch jl, jge, n
+end
+
+; Writing the highest offset first checks all remaining byte stores.
+@says "retain the base and last source as the cache expects"
+rule
+    wc.get b:reg, w, i32
+    wc.store1 a:reg, b, 3
+    wc.reuse a
+    wc.get b, z, i32
+    wc.store1 a, b, 2
+    wc.reuse a
+    wc.get b, y, i32
+    wc.store1 a, b, 1
+    wc.reuse a
+    wc.get b, x, i32
+    wc.store1 a, b, 0
+=> if a != b
+    wc.check a, 3, 1
+    wc.get b, w, i32
+    wc.write1 b, a, 3
+    wc.get b, z, i32
+    wc.write1 b, a, 2
+    wc.get b, y, i32
+    wc.write1 b, a, 1
+    wc.get b, x, i32
+    wc.write1 b, a, 0
+end
+
+; A selector is materialized immediately after the operand cache is
+; flushed. No instruction needs r3 on the untaken path of a case.
+; A taken branch may clobber it while moving results.
+rule wc.selector index:reg
+    if w_extra[1] != 255
+        mov r3, index
+    else
+        if index != r5
+            mov r5, index
+        end
+    end
+end
+
+rule wl.switch
+    wl.pop_ty i32
+    if w_extra[1] != 255
+        ld4 r3, [s0 + -8]
+    else
+        ld r5, [s0 + -8]
+    end
+    sub s0, 8
+end
+
+rule wc.table count
+    if w_extra[1] != 255
+        wc.dispatch r3, count
+    else
+        wc.i32.wrap_i64 r5
+        wc.dispatch r5, count
+    end
+end
+
+rule wl.case index, depth
+    if w_extra[1] != 255
+        wc.imm32 7, r3, index
+        wc.flag_branch je, jne, depth
+    else
+        set r0, index
+        jne r5, r0, .next
+        br depth
+.next:
+    end
+end
+
+@says "a zero constant can clear a register via a dependency-breaking xor"
+rule wc.const d:reg, v
+    if (v == 0) & (w_extra[1] != 255)
+        wc.i32.xor d, d
+    else
+        set d, v
+    end
+end
+
+@from "Intel SDM vol 2A LEA r32,m (8D /r)"
+@says "use one address calculation for constant multipliers supported by the scale field"
+rule
+    wc.const t:reg, factor
+    wc.i32.mul d:reg, t
+=> if (w_extra[1] != 255) & (d != t) & ((factor == 3) | (factor == 5) | (factor == 9))
+    x.sib_rm 0x40, 0x8d, d, d, d, factor - 1, 0
+end
+
+@from "Intel SDM vol 2B MOV r/m8,r8 (88 /r) and MOV r8,r/m8 (8A /r)"
+@says "Append the low byte directly from its owner. All integer pins are extended registers. Only XMM pins need a temporary in CL."
+rule wc.append slot
+    shl r6, 8
+    wc.scan_reg 0, slot, r3
+    let .r : reg = wc_scan[0]
+    if .r != r3
+        emit 1, 0x44, 0x88, 0xc0 + ((.r & 7) << 3)
+    else
+        if (slot >= 32) | ((slot != w_vec[0]) & (slot != w_vec[1]) & (slot != w_vec[2]) & (slot != w_vec[3]))
+            emit 1, 0x8a
+            x.mem r6, s1, slot * 8
+        else
+            wc.get r3, slot, i32
+            emit 1, 0x88, 0xc8
+        end
+    end
+end
+
+rule wc.pack x, y, z, w
+    wc.get r6, w, i32
+    wc.append z
+    wc.append y
+    wc.append x
+end
+
+; Recognize a loop that routes positive repeats straight to a common
+; tail. All branches retain their original targets and stack effects.
+@says "The pinned repeat count is decremented exactly once on the bypass path."
+rule
+    loop void
+    block void
+    block void
+    wc.get a:reg, run, i32
+    wc.const b:reg, 1
+    wc.spill a, 0, i32
+    wc.spill b, 1, i32
+    add s0, 16
+    i32.lt_s
+    br_if 0
+    wc.get a, run, i32
+    wc.const b, 0xffffffff
+    wc.i32.add a, b
+    wc.set run, a
+    br 1
+    finish
+=> if (a != b) & (run == w_pin[0]) & (run != 255)
+    loop void
+    block void
+    block void
+    ghost wp_run[w_blk_id[w_blk_depth[0]-2]] = run
+    wc.get a, run, i32
+    wc.imm32 7, a, 1
+    wc.flag_branch jl, jge, 0
+    wc.imm32 5, a, 1
+    wc.set run, a
+    br 1
+    finish
+.decode:
+    ghost wp_decode[w_blk_id[w_blk_depth[0]-1]] = .decode
+end
+
+@says "Pack once across the block join. Repeat only when advancing the index cannot change any source local. Replay byte stores in order at the memory edge."
+rule
+    wc.get b:reg, w, i32
+    wc.store1 a:reg, b, 3
+    wc.reuse a
+    wc.get b, z, i32
+    wc.store1 a, b, 2
+    wc.reuse a
+    wc.get b, y, i32
+    wc.store1 a, b, 1
+    wc.reuse a
+    wc.get b, x, i32
+    wc.store1 a, b, 0
+    finish
+    wc.get a, base, i32
+    wc.get b, idx, i32
+    wc.i32.add a, b
+    wc.set dst, a
+    wc.get b, x, i32
+    wc.store1 a, b, 0
+    wc.reuse a
+    wc.const b, 2
+    wc.i32.add a, b
+    wc.get b, z, i32
+    wc.store1 a, b, 0
+    wc.get a, dst, i32
+    wc.const b, 1
+    wc.i32.add a, b
+    wc.get b, y, i32
+    wc.store1 a, b, 0
+    block void
+    wc.get a, skip, i32
+    wc.br_if a, 0
+    wc.get a, dst, i32
+    wc.const b, 3
+    wc.i32.add a, b
+    wc.get b, w, i32
+    wc.store1 a, b, 0
+    finish
+    wc.get a, idx, i32
+    wc.get b, stride, i32
+    wc.i32.add a, b
+    wc.set idx, a
+    wc.const b, limit
+    wc.spill a, 0, i32
+    wc.spill b, 1, i32
+    add s0, 16
+    i32.lt_s
+    br_if 0
+    finish
+=> if known(wp_run[w_blk_id[w_blk_depth[0]-1]]) & (a == r0) & (b == r1) & (w_blk_kind[w_blk_depth[0]-1] == 1) & (w_blk_sp[w_blk_depth[0]-1] == w_sp[0]) & (w_arity[w_blk_depth[0]-1] == 0) & (idx != dst) & (stride != dst) & (dst != skip) & (dst != x) & (dst != y) & (dst != z) & (dst != w)
+    let .join = w_blk_id[w_blk_depth[0]-1]
+    let .run = wp_run[.join]
+    wc.check a, 3, 1
+    wc.pack x, y, z, w
+    wc.write4 r6, a, 0
+    finish
+    ; Branches to the block end bypassed the descending stores.
+    ; Only those entries need to reconstruct the packed value.
+    ghost w_blk_end[.join] = .fallback
+.have:
+    wc.get r2, idx, i32
+    wc.get a, base, i32
+    wc.i32.add a, r2
+    if (.run != idx) & (.run != dst) & (.run != stride) & (.run != x) & (.run != y) & (.run != z) & (.run != w) & (.run != skip) & (.run != base) & (idx != stride) & (idx != x) & (idx != y) & (idx != z) & (idx != w) & (idx != skip) & (idx != base) & (dst != base)
+
+        wc.get b, skip, i32
+        jne b, 0, .edge
+        wc.get b, stride, i32
+.again:
+        lea r3, [a + 4]
+        jb s4, r3, .edge
+        wc.write4 r6, a, 0
+        wc.i32.add r2, b
+        wc.set dst, a
+        wc.set idx, r2
+        wc.imm32 7, r2, limit
+        jge .out
+        wc.imm32 7, ctx, 1
+        jl wp_decode[.join]
+        wc.imm32 5, ctx, 1
+        wc.i32.add a, b
+        jmp .again
+    else
+        jmp .edge
+    end
+.fallback:
+    wc.pack x, y, z, w
+    jmp .have
+.edge:
+    wc.set dst, a
+    wc.set idx, r2
+    wc.get b, x, i32
+    wc.store1 a, b, 0
+    wc.imm32 0, a, 2
+    wc.get b, z, i32
+    wc.store1 a, b, 0
+    wc.get a, dst, i32
+    wc.imm32 0, a, 1
+    wc.get b, y, i32
+    wc.store1 a, b, 0
+    wc.get b, skip, i32
+    jne b, 0, .done
+    wc.get a, dst, i32
+    wc.imm32 0, a, 3
+    wc.get b, w, i32
+    wc.store1 a, b, 0
+.done:
+    wc.get b, stride, i32
+    wc.i32.add r2, b
+    wc.set idx, r2
+    wc.imm32 7, r2, limit
+    wc.flag_branch jl, jge, 0
+.out:
+    finish
+end
+
+; Two neighboring byte tags read the same three fields. The second
+; also reads a fourth field. Select the already valid tag address on
+; the shorter path so no unselected load can trap.
+@says "The selector bias maps two input bytes to 0 and 1. Both arms clear the selector, advance the cursor and join the same block."
+rule
+    block void
+    block void
+    block void
+    wc.get r0, src, i32
+    wc.get r1, pos, i32
+    wc.i32.add r0, r1
+    wc.load1 r0, 0
+    wc.set tag, r0
+    wc.const r1, bias
+    wc.i32.add r0, r1
+    wc.selector r0
+    wl.case 0, 0
+    wl.case 1, 1
+    br 2
+    finish
+    wc.get r0, boff, i32
+    wc.get r1, pos, i32
+    wc.i32.add r0, r1
+    wc.load1 r0, 0
+    wc.set blue, r0
+    wc.get r0, goff, i32
+    wc.reuse r1
+    wc.i32.add r0, r1
+    wc.load1 r0, 0
+    wc.set green, r0
+    wc.get r0, src, i32
+    wc.get r1, next, i32
+    wc.i32.add r0, r1
+    wc.load1 r0, 0
+    wc.set red, r0
+    wc.const r0, 0x0
+    wc.set tag, r0
+    wc.get r0, pos, i32
+    wc.const r1, short_step
+    wc.i32.add r0, r1
+    wc.set pos, r0
+    br 2
+    finish
+    wc.get r0, aoff, i32
+    wc.get r1, pos, i32
+    wc.i32.add r0, r1
+    wc.load1 r0, 0
+    wc.set alpha, r0
+    wc.get r0, boff, i32
+    wc.reuse r1
+    wc.i32.add r0, r1
+    wc.load1 r0, 0
+    wc.set blue, r0
+    wc.get r0, goff, i32
+    wc.reuse r1
+    wc.i32.add r0, r1
+    wc.load1 r0, 0
+    wc.set green, r0
+    wc.get r0, src, i32
+    wc.get r1, next, i32
+    wc.i32.add r0, r1
+    wc.load1 r0, 0
+    wc.set red, r0
+    wc.const r0, 0x0
+    wc.set tag, r0
+    wc.get r0, pos, i32
+    wc.const r1, long_step
+    wc.i32.add r0, r1
+    wc.set pos, r0
+    br 1
+    finish
+=> if (tag != pos) & (alpha != pos) & (blue != pos) & (green != pos) & (red != pos) & (long_step == short_step + 1)
+    block void
+    wc.get r0, src, i32
+    wc.get r1, pos, i32
+    wc.i32.add r0, r1
+    jae r0, s4, wasm.trap_oob
+    wc.read1 r2, r0, 0
+    wc.set tag, r2
+    ; A byte shifted by -254 has exactly two in-range values, 254
+    ; and 255. Test the lower bound before normalizing these tags.
+    if bias == 0xffffff02
+        wc.imm32 7, r2, 254
+        wc.flag_branch jb, jae, 0
+        wc.imm32 0, r2, bias
+    else
+        wc.imm32 0, r2, bias
+        wc.imm32 7, r2, 1
+        wc.flag_branch ja, jbe, 0
+    end
+    wc.get r3, aoff, i32
+    wc.i32.add r3, r1
+    test r2, r2
+    x.cmov 4, r3, r0
+    jae r3, s4, wasm.trap_oob
+    wc.read1 r3, r3, 0
+    wc.get r0, alpha, i32
+    test r2, r2
+    x.cmov 4, r3, r0
+    wc.set alpha, r3
+    wc.get r0, boff, i32
+    wc.i32.add r0, r1
+    wc.load1 r0, 0
+    wc.set blue, r0
+    wc.get r0, goff, i32
+    wc.i32.add r0, r1
+    wc.load1 r0, 0
+    wc.set green, r0
+    wc.i32.add r1, r2
+    wc.imm32 0, r1, short_step
+    wc.get r0, src, i32
+    wc.get r2, next, i32
+    wc.i32.add r0, r2
+    wc.load1 r0, 0
+    wc.set red, r0
+    wc.const r0, 0
+    wc.set tag, r0
+    wc.set pos, r1
+    br 1
+    finish
+end
+
+; Split a raw field, adding a shared offset to both halves. The masked
+; source is used once more before its reset. The branch flushes the cache.
+@from "Intel SDM vol 2A LEA r32,m (8D /r), REX.B selects r15 as base"
+@says "The two field expressions retain the raw byte and the biased term until both are consumed. Keep all local writes visible at the join."
+rule
+    wc.load1 r1, o
+    wc.set raw, r1
+    wc.const r2, mask
+    wc.i32.and r1, r2
+    wc.get r2, source, i32
+    wc.const r4, field
+    wc.i32.and r2, r4
+    wc.set source, r2
+    wc.const r4, delta
+    wc.i32.add r2, r4
+    wc.set bias, r2
+    wc.i32.add r1, r2
+    wc.i32.add r0, r1
+    wc.set low, r0
+    wc.get r0, high, i32
+    wc.get r1, raw, i32
+    wc.i32.shr_u_imm r1, shift
+    wc.get r2, bias, i32
+    wc.i32.add r1, r2
+    wc.i32.add r0, r1
+    wc.set high, r0
+    wc.get r0, idx, i32
+    wc.const r1, step
+    wc.i32.add r0, r1
+    wc.set idx, r0
+    wc.get r0, mid, i32
+    wc.get r1, source, i32
+    wc.i32.add r0, r1
+    wc.const r1, addend
+    wc.i32.add r0, r1
+    wc.set mid, r0
+    wc.const r0, 0
+    wc.set source, r0
+    br n
+=> if (raw != source) & (raw != bias) & (raw != low) & (bias != low) & (source == w_pin[0]) & (source != 255) & (source != bias) & (source != low) & (source != high) & (idx == w_extra[1]) & (idx != 255) & (mid == w_extra[0]) & (mid != 255)
+    wc.load1 r1, o
+    wc.set raw, r1
+    mov r3, r1
+    wc.imm32 4, r1, mask
+    wc.imm32 4, ctx, field
+    let .d = delta - ((delta >> 31) << 32)
+    x.rm 0x40, 0x8d, r2, ctx, .d
+    wc.set bias, r2
+    wc.i32.add r1, r2
+    wc.i32.add r0, r1
+    wc.set low, r0
+    wc.get r0, high, i32
+    wc.i32.shr_u_imm r3, shift
+    wc.i32.add r3, r2
+    wc.i32.add r0, r3
+    wc.set high, r0
+    wc.imm32 0, r5, step
+    let .a = addend - ((addend >> 31) << 32)
+    x.sib_rm 0x40, 0x8d, t0, t0, ctx, 1, .a
+    wc.i32.xor ctx, ctx
+    br n
+end
+
+; When the default repeats the first case, a dispatch with four arms
+; needs only three comparisons. Check the middle key before either side.
+@says "Test the three nondefault keys directly and fall back to the shared branch for all remaining values."
+rule
+    wc.get a:reg, slot, i32
+    wc.i32.shr_u_imm a, shift
+    wc.selector a
+    wl.case 0, miss
+    wl.case 1, left
+    wl.case 2, middle
+    wl.case 3, right
+    br miss
+=> if (w_extra[1] != 255)
+    wc.get a, slot, i32
+    wc.i32.shr_u_imm a, shift
+    wc.imm32 7, a, 2
+    wc.flag_branch je, jne, middle
+    wc.imm32 7, a, 1
+    wc.flag_branch je, jne, left
+    wc.imm32 7, a, 3
+    wc.flag_branch je, jne, right
+    br miss
+end
+
+@from "Intel SDM vol 2A CMP r32,r/m32 (3B /r), LEA r32,m (8D /r)"
+@says "Use the pinned index in place for the bound and the increment. Recover its low word before writing the next local."
+rule
+    wc.const r0, 0
+    wc.set clear, r0
+    wc.get r0, idx, i32
+    wc.get r1, limit, i32
+    wc.spill r0, 0, i32
+    wc.spill r1, 1, i32
+    add s0, 16
+    i32.ge_s
+    br_if n
+    wc.get r0, idx, i32
+    wc.const r1, stride
+    wc.i32.add r0, r1
+    wc.set tmp, r0
+=> if (clear == w_pin[0]) & (clear != 255) & (idx == w_extra[1]) & (idx != 255) & (stride < 128)
+    wc.i32.xor ctx, ctx
+    if (limit < 32) & (limit != w_pin[0]) & (limit != w_extra[0]) & (limit != w_extra[1]) & (limit != w_extra[2]) & (limit != w_vec[0]) & (limit != w_vec[1]) & (limit != w_vec[2]) & (limit != w_vec[3])
+        x.rm 0x40, 0x3b, r5, s1, limit * 8
+        wc.flag_branch jge, jl, n
+    else
+        wc.get r1, limit, i32
+        wc.signed_branch r5, r1, jge, jl, n
+    end
+    x.rm 0x40, 0x8d, r0, r5, stride
+    wc.set tmp, r0
+end
+
+@from "Intel SDM vol 2A IMUL r32,r/m32,imm8 (6B /r ib)"
+@says "A nonnegative factor below 128 is exact after sign extension. Only read a frame slot if it has no register owner."
+rule
+    wc.get a:reg, slot, i32
+    wc.const b:reg, factor
+    wc.i32.mul a, b
+=> if (w_extra[1] != 255) & (a != b) & (slot < 32) & (slot != w_pin[0]) & (slot != w_extra[0]) & (slot != w_extra[1]) & (slot != w_extra[2]) & (slot != w_vec[0]) & (slot != w_vec[1]) & (slot != w_vec[2]) & (slot != w_vec[3]) & (factor < 128)
+    if a >= 8
+        emit 1, 0x44
+    end
+    emit 1, 0x6b
+    x.mem a, s1, slot * 8
+    emit 1, factor
+end
+
+@from "Intel SDM vol 2A LEA r32,m (8D /r)"
+@says "Use the pinned local directly as both base and scaled index, leaving its value intact."
+rule
+    wc.get a:reg, slot, i32
+    wc.const b:reg, factor
+    wc.i32.mul a, b
+=> if (w_extra[1] != 255) & (a != b) & (slot < 32) & ((slot == w_pin[0]) | (slot == w_extra[0]) | (slot == w_extra[1]) | (slot == w_extra[2])) & ((factor == 3) | (factor == 5) | (factor == 9))
+    wc.scan_reg 0, slot, a
+    let .r : reg = wc_scan[0]
+    x.sib_rm 0x40, 0x8d, a, .r, .r, factor - 1, 0
+end
+
+@from "Intel SDM vol. 2A LEA r32,m"
+@says "Two additions modulo 2^32 share the address calculation. The second addition kills the source's cached association."
+rule
+    wc.i32.add a:reg, b:reg
+    wc.const b, v
+    wc.i32.add a, b
+=> if (w_extra[1] != 255) & (a != b)
+    let .d = v - ((v >> 31) << 32)
+    x.sib_rm 0x40, 0x8d, a, a, b, 1, .d
+end

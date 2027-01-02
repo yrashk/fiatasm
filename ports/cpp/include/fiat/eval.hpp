@@ -2,7 +2,7 @@
 //
 // Layer: L2. Reads names and ghosts through State; reports problems as diagnostics and yields
 // an unknown value, never throws. Builtins: known(G), last(G), bytes(UNIT), fits(N, V),
-// len(B), file(PATH), arg(N); a ghost may be indexed G[E].
+// len(B), byteat(B, I), file(PATH), arg(N); a ghost may be indexed G[E].
 // Invariants: arithmetic wraps; `+`/`-` keep address counts only while the result is still a
 // position or a difference (values.hpp); shifts outside 0..63 and division by zero are errors.
 #pragma once
@@ -113,7 +113,7 @@ class Evaluator {
       if (!u || !w_.S(u->sym).ubytes) return {};
       return bytes_val(w_.S(u->sym).ubytes);
     }
-    if ((s == k_.fits || s == k_.len || s == k_.file || s == k_.arg) && x.peek(Op::LParen)) {
+    if ((s == k_.fits || s == k_.len || s == k_.file || s == k_.arg || s == k_.byteat) && x.peek(Op::LParen)) {
       x.p++;
       Val a = expr(x, 1), b;
       if (x.peek(Op::Comma)) { x.p++; b = expr(x, 1); }
@@ -122,6 +122,10 @@ class Evaluator {
         if (!a.is_int() || !b.is_int()) return {};
         const int64_t n = a.v, v = b.v;
         return int_val(n >= 64 || (n > 0 && v >= -(int64_t{1} << (n - 1)) && v < int64_t{1} << (n - 1)));
+      }
+      if (s == k_.byteat) {
+        if (!a.is_bytes() || !b.is_int() || b.v < 0 || b.v >= a.v) return {};
+        return int_val(static_cast<unsigned char>((*a.b)[static_cast<size_t>(b.v)]));
       }
       if (s == k_.len) return a.is_bytes() ? int_val(a.v) : Val{};
       if (s == k_.arg) {

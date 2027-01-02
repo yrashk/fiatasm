@@ -1,0 +1,30 @@
+; wasm_host.fi – Test typed function binding, re-export and memory growth
+; in callbacks. Each export takes and returns one i32. The host receives
+; the input in slot zero and replaces it with a result on success.
+include "../lib/wasm-mod.fi"
+wasm.module
+    wasm.types
+        wasm.sig11 i32, i32
+    wasm.types_end
+    wasm.imports
+        wasm.import_func "test", "grow", 0
+    wasm.imports_end
+    wasm.funcs
+        wasm.func 0
+    wasm.funcs_end
+    wasm.memories
+        wasm.memory_bounded 1, 2
+    wasm.memories_end
+    wasm.exports
+        wasm.export_func "callback", 0
+        wasm.export_func "run", 1
+    wasm.exports_end
+    wasm.codes
+        wasm.body0
+            local.get 0
+            w.call 0
+            memory.size
+            i32.add
+        wasm.body_end
+    wasm.codes_end
+wasm.endmodule

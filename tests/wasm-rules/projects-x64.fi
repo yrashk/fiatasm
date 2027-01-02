@@ -1,0 +1,5 @@
+; Upstream batches have 512 records of 304 bytes and 192-byte results.
+let batch_calls = 512
+include "batch-x64.fi"
+assert input_size == 512 * 304
+assert output_size == 512 * 192

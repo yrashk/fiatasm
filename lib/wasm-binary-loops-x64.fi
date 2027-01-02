@@ -1,0 +1,653 @@
+; Counted loops in the raw binary reader. Use the map lookahead at a
+; void loop header and preserve s0..s4. All specialized loops have only
+; local, integer and memory operations. The ordinary decoder validates
+; the complete body and binds the exit label after its original code.
+; r0..r6, t1 and XMM0..7 are scratch. Update ctx if it holds a live local.
+
+@says "Assign a distinct local to each role. Leave larger indices and aliased roles to ordinary lowering."
+rule wx.bind code
+    wx.read code
+    let .slot = wx_value[0]
+    if (.slot < 64) & (.slot < wb_slots[0])
+        let .bit = 1 << .slot
+        ghost wx_ok[0] = wx_ok[0] & ((wx_used[0] & .bit) == 0)
+        ghost wx_used[0] = wx_used[0] | .bit
+    else
+        ghost wx_ok[0] = 0
+    end
+end
+
+rule wx.i32 value
+    wx.read 0x41
+    ghost wx_ok[0] = wx_ok[0] & (wx_signed[0] == value)
+end
+
+rule wx.increment slot, amount, dest
+    wx.use 0x20, slot
+    wx.i32 amount
+    wx.op 0x6a
+    wx.use dest, slot
+end
+
+rule wx.end_loop
+    wx.use 0x0d, 0
+    wx.op 0x0b
+end
+
+@says "Only a complete match can jump to the label of the loop about to open."
+rule wx.counted
+    wx.start
+    ghost wx_used[0] = 0
+    wx.peek
+    if wx_code[0] == 2
+        wx.search
+    end
+    wx.start
+    ghost wx_used[0] = 0
+    wx.bind 0x20
+    let .first = wx_value[0]
+    wx.peek
+    if wx_code[0] == 0x20
+        wx.bind 0x20
+        let .second = wx_value[0]
+        wx.peek
+        if wx_code[0] == 0x6a
+            wx.op 0x6a
+            wx.bind 0x22
+            let .addr = wx_value[0]
+            wx.bind 0x20
+            if wx_ok[0]
+                let .state = wx_value[0]
+                wx.series .first, .second, .addr, .state, 1
+            end
+        else
+            let .head = wx_code[0]
+            if .head == 0x41
+                wx.series .first, -1, .first, .second, 2
+            end
+            if .head == 0x22
+                wx.insert .first, .second
+            end
+            if .head == 0x20
+                wx.sums .first, .second
+            end
+        end
+    else
+        if wx_code[0] == 0x41
+            wx.read 0x41
+            let .factor = wx_signed[0]
+            wx.op 0x6c
+            wx.bind 0x20
+            let .next = wx_value[0]
+            wx.peek
+            if wx_code[0] == 0xc0
+                wx.signed_fold .first, .factor, .next
+            end
+            if wx_code[0] == 0x2f
+                wx.word_fold .first, .factor, .next
+            end
+        end
+    end
+end
+
+@says "The accumulator uses the signed low byte of the previous character before reading and testing the next one."
+rule wx.signed_fold acc, factor, ch
+    wx.op 0xc0
+    wx.op 0x6a
+    wx.use 0x21, acc
+    wx.bind 0x20
+    let .ptr = wx_value[0]
+    wx.use 0x2d, 0
+    wx.op 0
+    wx.use 0x21, ch
+    wx.increment .ptr, 1, 0x21
+    wx.use 0x20, ch
+    wx.end_loop
+    if wx_ok[0]
+        wm.read r0, acc
+        wm.read r1, ch
+        wm.read r2, .ptr
+        wc.run_signed_fold factor
+        wm.write acc, r0
+        wm.write ch, r1
+        wm.write .ptr, r2
+        jmp last(w_blk_end[w_seq[0]])
+    end
+end
+
+rule wx.word_term factor, ptr, off
+    wx.i32 factor
+    wx.op 0x6c
+    wx.use 0x20, ptr
+    wx.i32 off
+    wx.op 0x6a
+    wx.use 0x2f, 1
+    wx.op 0
+    wx.op 0x6a
+end
+
+@says "A polynomial over four consecutive unsigned halfwords advances the pointer by eight bytes and the counter by four."
+rule wx.word_fold acc, factor, ptr
+    wx.use 0x2f, 1
+    wx.op 0
+    wx.op 0x6a
+    wx.word_term factor, ptr, 2
+    wx.word_term factor, ptr, 4
+    wx.word_term factor, ptr, 6
+    wx.use 0x21, acc
+    wx.increment ptr, 8, 0x21
+    wx.bind 0x20
+    let .limit = wx_value[0]
+    wx.bind 0x20
+    let .idx = wx_value[0]
+    wx.i32 4
+    wx.op 0x6a
+    wx.use 0x22, .idx
+    wx.op 0x47
+    wx.end_loop
+    if wx_ok[0]
+        wm.read r0, acc
+        wm.read r1, ptr
+        wm.read r2, .idx
+        wm.read r6, .limit
+        wc.i32.sub r6, r2
+.again:
+        wc.fold_words factor
+        wc.imm32 0, r1, 8
+        wc.imm32 5, r6, 4
+        jne .again
+        wm.write acc, r0
+        wm.write ptr, r1
+        wm.read r2, .limit
+        wm.write .idx, r2
+        jmp last(w_blk_end[w_seq[0]])
+    end
+end
+
+@says "Match equal affine updates before using independent polynomial coefficients. Each output byte comes from the shifted state, a lookup or a biased remainder."
+rule wx.series base, index, addr, state, width
+    wx.read 0x41
+    let .m = wx_signed[0]
+    wx.op 0x6c
+    wx.read 0x41
+    let .c = wx_signed[0]
+    wx.op 0x6a
+    wx.use 0x22, state
+    wx.read 0x41
+    let .k = wx_signed[0] & 31
+    wx.op 0x76
+    wx.peek
+    if wx_code[0] == 0x41
+        wx.read 0x41
+        let .v = wx_signed[0]
+        wx.peek
+        if (width == 1) & (wx_code[0] == 0x6a) & fits(32, .v + (0xffffffff >> .k) + 1)
+            wx.op 0x6a
+            wx.use 0x2d, 0
+            wx.op 0
+            wx.rows_affine base, index, addr, state, 2, 1, .m, .c, .k, wc.emit_table, .v, 0
+        else
+            if (width == 1) & (wx_code[0] == 0x70) & (.v != 0)
+                wx.op 0x70
+                wx.read 0x41
+                let .bias = wx_signed[0]
+                wx.op 0x6a
+                wx.rows_affine base, index, addr, state, 2, 1, .m, .c, .k, wc.emit_bias, .bias, .v
+            end
+        end
+    else
+        if wx_ok[0]
+            wx.rows_affine base, index, addr, state, 4, width, .m, .c, .k, wc.emit_top, 0, 0
+        end
+    end
+end
+
+rule wx.rows_affine base, index, addr, state, group, width, m, c, k, convert, extra, divisor
+    wx.use 0x39 + width, width - 1
+    wx.op 0
+    wx.row addr, state, group, width, m, c, k, extra, divisor, 1
+    if wx_ok[0]
+        if width == 2
+            wx.increment addr, 8, 0x21
+        end
+        let .begin = wx_pos[0]
+        wx.read 0x20
+        let .limit = wx_value[0]
+        wx.peek
+        if (width == 1) & (.limit == index) & (wx_code[0] == 0x41)
+            wx.i32 group
+            wx.op 0x6a
+            wx.use 0x22, index
+            wx.read 0x41
+            let .end = wx_signed[0]
+            wx.op 0x47
+            wx.end_loop
+            if wx_ok[0]
+                wm.read r0, base
+                wm.read r1, state
+                set r2, .end
+                wm.read r3, index
+                wc.run_series group, width, m, c, k, convert, extra, divisor
+                wm.write addr, r0
+                wm.write state, r1
+                set r2, .end
+                wm.write index, r2
+                jmp last(w_blk_end[w_seq[0]])
+            end
+        else
+            ghost wx_pos[0] = .begin
+            wx.bind 0x20
+            if width == 2
+                wx.bind 0x20
+            else
+                wx.use 0x20, index
+            end
+            let .idx = wx_value[0]
+            wx.i32 group
+            wx.op 0x6a
+            wx.use 0x22, .idx
+            wx.op 0x47
+            wx.end_loop
+            if wx_ok[0]
+                wm.read r0, base
+                wm.read r1, state
+                wm.read r2, .limit
+                wm.read r3, .idx
+                wc.run_series group, width, m, c, k, convert, extra, divisor
+                wm.write addr, r0
+                wm.write state, r1
+                wm.read r2, .limit
+                wm.write .idx, r2
+                jmp last(w_blk_end[w_seq[0]])
+            end
+        end
+    end
+end
+
+rule wx.row addr, state, group, width, m, c, k, extra, divisor, i
+    if wx_ok[0] & (i < group)
+        wx.use 0x20, addr
+        wx.i32 i * width
+        wx.op 0x6a
+        wx.use 0x20, state
+        wx.i32 m
+        wx.op 0x6c
+        wx.i32 c
+        wx.op 0x6a
+        wx.use 0x22, state
+        wx.read 0x41
+        ghost wx_ok[0] = wx_ok[0] & ((wx_signed[0] & 31) == k)
+        wx.op 0x76
+        if group == 2
+            if divisor == 0
+                wx.i32 extra
+                wx.op 0x6a
+                wx.use 0x2d, 0
+                wx.op 0
+            else
+                wx.i32 divisor
+                wx.op 0x70
+                wx.i32 extra
+                wx.op 0x6a
+            end
+        end
+        wx.use 0x39 + width, width - 1
+        wx.op 0
+        wx.row addr, state, group, width, m, c, k, extra, divisor, i + 1
+    end
+end
+
+@says "Match a complete unsigned halfword insertion sweep, including both loop exits and the write of the original key."
+rule wx.insert base, idx
+    wx.bind 0x22
+    let .outer = wx_value[0]
+    wx.i32 1
+    wx.op 0x74
+    wx.op 0x6a
+    wx.use 0x2f, 1
+    wx.op 0
+    wx.bind 0x22
+    let .orig = wx_value[0]
+    wx.i32 65535
+    wx.op 0x71
+    wx.bind 0x21
+    let .key = wx_value[0]
+    wx.bind 0x20
+    let .prev = wx_value[0]
+    wx.use 0x21, idx
+    wx.use 0x20, .outer
+    wx.bind 0x21
+    let .count = wx_value[0]
+    wx.op 2
+    wx.op void
+    wx.op 3
+    wx.op void
+    wx.use 0x20, idx
+    wx.use 0x2f, 1
+    wx.op 0
+    wx.bind 0x22
+    let .word = wx_value[0]
+    wx.use 0x20, .key
+    wx.op 0x4d
+    wx.use 0x0d, 1
+    wx.use 0x20, idx
+    wx.i32 2
+    wx.op 0x6a
+    wx.use 0x20, .word
+    wx.use 0x3b, 1
+    wx.op 0
+    wx.increment idx, 0xfffffffe, 0x21
+    wx.increment .count, 0xffffffff, 0x22
+    wx.end_loop
+    wx.i32 0
+    wx.use 0x21, .count
+    wx.op 0x0b
+    wx.use 0x20, base
+    wx.use 0x20, .count
+    wx.i32 1
+    wx.op 0x74
+    wx.op 0x6a
+    wx.use 0x20, .orig
+    wx.use 0x3b, 1
+    wx.op 0
+    wx.increment .prev, 2, 0x21
+    wx.use 0x20, .outer
+    wx.i32 1
+    wx.op 0x6a
+    wx.use 0x21, idx
+    wx.use 0x20, .outer
+    wx.bind 0x20
+    let .limit = wx_value[0]
+    wx.op 0x47
+    wx.end_loop
+    if wx_ok[0]
+        wm.read r0, base
+        wm.read r1, idx
+        wm.read r2, .limit
+        wm.read r3, .prev
+        jeq r1, 0, .ordinary
+        jb r2, r1, .ordinary
+        lea r6, [r0 + r1 * 2 + -2]
+        jne r3, r6, .ordinary
+        lea r6, [r0 + r2 * 2 + 2]
+        jb s4, r6, .ordinary
+        wc.insert_range
+        wm.write .word, r6
+        wm.write .key, t1
+        wm.write .orig, t1
+        wm.write .count, r3
+        wm.write .outer, r2
+        wm.write idx, r1
+        sub r0, s3
+        lea r0, [r0 + r2 * 2 + 0]
+        wm.write .prev, r0
+        jmp last(w_blk_end[w_seq[0]])
+.ordinary:
+    end
+end
+
+rule wx.partial ptr, off
+    wx.use 0x20, ptr
+    wx.i32 off
+    wx.op 0x6a
+    wx.use 0x2d, 0
+    wx.op 0
+    wx.op 0x6a
+end
+
+@says "Four byte additions feed a second sum of all four intermediate results. Preserve the intermediate locals of the final group."
+rule wx.sums acc, base
+    wx.bind 0x20
+    let .idx = wx_value[0]
+    wx.op 0x6a
+    wx.bind 0x22
+    let .ptr = wx_value[0]
+    wx.use 0x2d, 0
+    wx.op 0
+    wx.op 0x6a
+    if wx_ok[0]
+        wx.bind 0x22
+        let .x = wx_value[0]
+        wx.partial .ptr, 1
+        wx.bind 0x22
+        let .y = wx_value[0]
+        wx.partial .ptr, 2
+        wx.bind 0x22
+        let .z = wx_value[0]
+        wx.partial .ptr, 3
+        wx.use 0x22, acc
+        wx.use 0x20, .z
+        wx.use 0x20, .y
+        wx.use 0x20, .x
+        wx.bind 0x20
+        let .total = wx_value[0]
+        wx.op 0x6a
+        wx.op 0x6a
+        wx.op 0x6a
+        wx.op 0x6a
+        wx.use 0x21, .total
+        wx.bind 0x20
+        let .limit = wx_value[0]
+        wx.increment .idx, 4, 0x22
+        wx.op 0x47
+        wx.end_loop
+        if wx_ok[0]
+            wm.read r0, acc
+            wm.read r1, base
+            wm.read r2, .total
+            wm.read r3, .limit
+            wm.read r4, .idx
+            wc.i32.add r1, r4
+            wc.i32.sub r3, r4
+            je .slow
+            test r3, 3
+            jne .slow
+            add r3, r1
+            jb s4, r3, .slow
+            wx.vector_sums
+.next:
+            wc.read1 r4, r1, 0
+            wc.read1 r5, r1, 1
+            wc.read1 r6, r1, 2
+            wc.read1 t1, r1, 3
+            wc.i32.add r4, r0
+            wc.i32.add r5, r4
+            wc.i32.add r6, r5
+            wc.i32.add t1, r6
+            mov r0, t1
+            wc.i32.add r2, r4
+            wc.i32.add r2, r5
+            wc.i32.add r2, r6
+            wc.i32.add r2, r0
+            add r1, 4
+            jne r1, r3, .next
+            wm.write .x, r4
+            wm.write .y, r5
+            wm.write .z, r6
+            wm.write acc, r0
+            wm.write .total, r2
+            sub r1, 4
+            wm.write .ptr, r1
+            wm.read r3, .limit
+            wm.write .idx, r3
+            jmp last(w_blk_end[w_seq[0]])
+.slow:
+        end
+    end
+end
+
+@says "Skip only iterations whose first byte is nonzero and whose pair does not match. The original loop handles the first candidate and the end of memory."
+rule wx.search
+    wx.op 2
+    wx.op void
+    wx.op 2
+    wx.op void
+    wx.bind 0x20
+    let .base = wx_value[0]
+    wx.bind 0x20
+    let .idx = wx_value[0]
+    wx.op 0x6a
+    wx.bind 0x22
+    let .ptr = wx_value[0]
+    wx.use 0x2d, 0
+    wx.op 0
+    wx.bind 0x22
+    let .ch = wx_value[0]
+    wx.read 0x41
+    let .first = wx_signed[0]
+    wx.op 0x46
+    wx.use 0x0d, 0
+    if wx_ok[0] & (.first > 0) & (.first < 256)
+        wx.use 0x20, .ch
+        wx.use 0x0d, 1
+        wx.read 0x41
+        wx.use 0x21, .idx
+        wx.use 0x0c, 3
+        wx.op 0x0b
+        wx.use 0x20, .ptr
+        wx.i32 1
+        wx.op 0x6a
+        wx.use 0x2d, 0
+        wx.op 0
+        wx.read 0x41
+        let .second = wx_signed[0]
+        wx.op 0x46
+        wx.use 0x0d, 2
+        wx.op 0x0b
+        wx.increment .idx, 1, 0x21
+        wx.use 0x0c, 0
+        wx.op 0x0b
+        if wx_ok[0] & (.second < 256)
+            wx.skip_pairs .base, .idx, .first, .second
+        end
+    end
+end
+
+@from "Intel SDM vol 2B, MOVDQU (F3 0F 6F /r), PCMPEQB and PMOVMSKB"
+@says "A checked span of 17 bytes holds 16 adjacent pairs. BSF selects the earliest zero or match. Subtraction recovers the wrapping i32 index."
+rule wx.skip_pairs base, idx, first, second
+    wm.read r0, base
+    wm.read r1, idx
+    wc.i32.add r1, r0
+    wm.mask xmm0, first * 0x01010101
+    wm.mask xmm1, second * 0x01010101
+    pxor xmm2, xmm2
+.next:
+    lea r3, [r1 + 17]
+    jb s4, r3, .done
+    lea r2, [s3 + r1 * 1 + 0]
+    emit 1, 0xf3, 0x0f, 0x6f, 0x1a
+    emit 1, 0xf3, 0x0f, 0x6f, 0x62, 1
+    movdqa xmm5, xmm3
+    pcmpeqb xmm3, xmm0
+    pcmpeqb xmm4, xmm1
+    pcmpeqb xmm5, xmm2
+    pand xmm3, xmm4
+    por xmm3, xmm5
+    pmovmskb eax, xmm3
+    test r6, r6
+    jne .found
+    add r1, 16
+    jmp .next
+.found:
+    bsf r6, r6
+    add r1, r6
+.done:
+    wc.i32.sub r1, r0
+    wm.write idx, r1
+end
+
+@says "At the end of a table target, inspect the first complete local update and branch. The original decoder still checks the types and all label depths."
+rule wb.close b
+    let .frame = w_blk_depth[0] - 1
+    if (b == 0x0b) & (.frame > 0) & (w_pin[0] != 255)
+        if known(ws_id_for[w_blk_id[.frame]])
+            wx.arm w_pin[0]
+        end
+    end
+    next wb.close b
+end
+
+rule wx.arm dst
+    wx.start
+    wx.read 0x20
+    let .a = wx_value[0]
+    wx.peek
+    if wx_code[0] == 0x20
+        wx.read 0x20
+        let .b = wx_value[0]
+        wx.peek
+        let .op = wx_code[0]
+        wx.op .op
+        wx.use 0x21, dst
+        wx.read 0x0c
+        let .depth = wx_value[0]
+        if wx_ok[0] & (.depth + 1 < w_blk_depth[0]) & (.a < wb_slots[0]) & (.b < wb_slots[0])
+            if ((.op == 0x6a) | (.op == 0x73)) & ((.a == dst) | (.b == dst))
+                let .other = .a + .b - dst
+                ws.record 1 + (.op == 0x73), .other, 0, .depth
+            end
+            if (.a == dst) & ((.op == 0x74) | (.op == 0x76))
+                ws.record 3 + (.op == 0x76), .b, 0, .depth
+            end
+        end
+    else
+        if wx_code[0] == 0x41
+            wx.read 0x41
+            let .imm = wx_signed[0]
+            wx.op 0x72
+            wx.use 0x20, dst
+            wx.op 0x6c
+            wx.use 0x21, dst
+            wx.read 0x0c
+            let .depth = wx_value[0]
+            if wx_ok[0] & (.depth + 1 < w_blk_depth[0]) & (.a < wb_slots[0])
+                ws.record 5, .a, .imm, .depth
+            end
+        end
+    end
+end
+
+@from "Intel SDM vol 2B, MOVDQU (F3 0F 6F /r), PSADBW and PMADDWD"
+@says "For sixteen bytes the second sum increases by sixteen times the incoming sum plus the bytes weighted from 16 to 1. Keep at least one scalar group to materialize its intermediate values."
+rule wx.vector_sums
+    lea r4, [r1 + 16]
+    jae r4, r3, .scalar
+    pxor xmm0, xmm0
+    lea r4, .weights
+    emit 1, 0xf3, 0x41, 0x0f, 0x6f, 0x08
+    emit 1, 0xf3, 0x41, 0x0f, 0x6f, 0x50, 16
+    movd xmm6, edi
+    movd xmm7, edx
+.next:
+    lea r4, [s3 + r1 * 1 + 0]
+    emit 1, 0xf3, 0x41, 0x0f, 0x6f, 0x18
+    movdqa xmm4, xmm3
+    movdqa xmm5, xmm3
+    punpcklbw xmm4, xmm0
+    punpckhbw xmm5, xmm0
+    pmaddwd xmm4, xmm1
+    pmaddwd xmm5, xmm2
+    paddd xmm4, xmm5
+    movdqa xmm5, xmm6
+    pslld xmm5, 4
+    paddd xmm7, xmm5
+    paddd xmm7, xmm4
+    psadbw xmm3, xmm0
+    paddd xmm6, xmm3
+    add r1, 16
+    lea r4, [r1 + 16]
+    jb r4, r3, .next
+    pshufd xmm3, xmm6, 0x4e
+    paddd xmm6, xmm3
+    movd edi, xmm6
+    pshufd xmm3, xmm7, 0x4e
+    paddd xmm7, xmm3
+    pshufd xmm3, xmm7, 0xb1
+    paddd xmm7, xmm3
+    movd edx, xmm7
+    jmp .scalar
+.weights:
+    emit 2, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1
+.scalar:
+end

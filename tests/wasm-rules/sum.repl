@@ -1,0 +1,18 @@
+:begin
+include "lib/wasm-binary.fi"
+guest:
+wb.compile file("build/sum.wasm"), "sum"
+:code
+:begin
+slots:
+fill 128
+:data
+:begin
+lea r0, slots
+set r1, 100
+st [r0 + 0], r1
+call guest
+:run
+:p $r0
+:x slots, 8
+:quit

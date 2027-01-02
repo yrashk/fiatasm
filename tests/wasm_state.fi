@@ -1,0 +1,51 @@
+; wasm_state.fi – Two instances of this Wasm module must keep independent
+; globals and linear memories. All exports take and return one i32.
+include "../lib/wasm-mod.fi"
+wasm.module
+    wasm.types
+        wasm.sig11 i32, i32
+    wasm.types_end
+    wasm.funcs
+        wasm.func 0
+        wasm.func 0
+        wasm.func 0
+    wasm.funcs_end
+    wasm.memories
+        wasm.memory_bounded 1, 2
+    wasm.memories_end
+    wasm.globals
+        wasm.global_i32 1, 7
+    wasm.globals_end
+    wasm.exports
+        wasm.export_func "read", 0
+        wasm.export_func "update", 1
+        wasm.export_func "grow", 2
+    wasm.exports_end
+    wasm.codes
+        wasm.body0
+            local.get 0
+            i32.load8_u 0, 0
+            global.get 0
+            i32.add
+        wasm.body_end
+        wasm.body0
+            global.get 0
+            i32.const 1
+            i32.add
+            global.set 0
+            local.get 0
+            i32.const 20
+            i32.store8 0, 0
+            global.get 0
+        wasm.body_end
+        wasm.body0
+            local.get 0
+            memory.grow
+        wasm.body_end
+    wasm.codes_end
+    wasm.datas
+        wasm.data_i32 0
+            emit 1, 42
+        wasm.data_end
+    wasm.datas_end
+wasm.endmodule

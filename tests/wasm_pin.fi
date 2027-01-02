@@ -1,0 +1,160 @@
+; Force a frequently accessed i32 local across a call, a branch and a trap.
+include "../lib/wasm-mod.fi"
+@says "the repeated additions keep the local live across basic blocks"
+rule advance n
+    if n > 0
+        block void
+            local.get 0
+            i32.const 1
+            i32.add
+            local.set 0
+            br 0
+        finish
+        advance n - 1
+    end
+end
+
+@says "an unsigned byte scaled by eight addresses the last eight bytes of a page at offset 63488"
+rule byte_table offset
+    local.get 0
+    i32.load8_u 0, 0
+    i32.const 35
+    i32.shl
+    i64.load 3, offset
+    i32.wrap_i64
+end
+
+wasm.module
+    wasm.types
+        wasm.sig11 i32, i32
+    wasm.types_end
+    wasm.funcs
+        wasm.func 0
+        wasm.func 0
+        wasm.func 0
+        wasm.func 0
+        wasm.func 0
+        wasm.func 0
+        wasm.func 0
+        wasm.func 0
+        wasm.func 0
+        wasm.func 0
+        wasm.func 0
+    wasm.funcs_end
+    wasm.memories
+        wasm.memory_bounded 1, 1
+    wasm.memories_end
+    wasm.globals
+        wasm.global_i32 0, 17
+    wasm.globals_end
+    wasm.exports
+        wasm.export_func "pinned", 0
+        wasm.export_func "fallback", 2
+        wasm.export_func "edge", 3
+        wasm.export_func "past", 4
+        wasm.export_func "pinned_edge", 5
+        wasm.export_func "store_edge", 6
+        wasm.export_func "store_past", 7
+        wasm.export_func "store_add", 8
+        wasm.export_func "store_shift", 9
+        wasm.export_func "nested", 10
+    wasm.exports_end
+    wasm.codes
+        wasm.body0
+            advance 16
+            local.get 0
+            w.call 1
+            local.get 0
+            i32.add
+        wasm.body_end
+        wasm.body0
+            local.get 0
+            i32.load8_u 0, 0
+            local.get 0
+            i32.add
+        wasm.body_end
+        wasm.body0
+            advance 16
+            global.get 0
+            local.set 0
+            local.get 0
+        wasm.body_end
+        wasm.body0
+            byte_table 63488
+        wasm.body_end
+        wasm.body0
+            byte_table 63489
+        wasm.body_end
+        wasm.body0
+            advance 16
+            byte_table 63488
+        wasm.body_end
+        wasm.body0
+            local.get 0
+            i32.load8_u 0, 0
+            i32.const 35
+            i32.shl
+            i64.const 40
+            i64.const 3
+            i64.add
+            i64.store 3, 63488
+            i32.const 65528
+            i32.load 2, 0
+        wasm.body_end
+        wasm.body0
+            local.get 0
+            i32.load8_u 0, 0
+            i32.const 3
+            i32.shl
+            i64.const 7
+            i64.store 3, 63489
+            i32.const 0
+        wasm.body_end
+        wasm.body0
+            local.get 0
+            i32.load8_u 0, 0
+            i32.const 65536
+            i32.add
+            i64.const 7
+            i64.store 3, 0
+            i32.const 0
+        wasm.body_end
+        wasm.body0
+            local.get 0
+            i32.load8_u 0, 0
+            i32.const 9
+            i32.shl
+            i64.const 7
+            i64.store 3, 0
+            i32.const 0
+        wasm.body_end
+        ; The entry uses a frame slot. Its recursive copies pin local 0
+        ; and must recover their own value after the next frame returns.
+        wasm.body0
+            advance 4
+            local.get 0
+            i32.const 4
+            i32.sub
+            local.set 0
+            local.get 0
+            w.if i32
+                local.get 0
+                i32.const 1
+                i32.sub
+                w.call 10
+                local.get 0
+                i32.add
+            w.else
+                i32.const 0
+            finish
+        wasm.body_end
+    wasm.codes_end
+    wasm.datas
+        wasm.data_i32 1
+            emit 1, 255
+        wasm.data_end
+        wasm.data_i32 65528
+            emit 1, 42
+        wasm.data_end
+    wasm.datas_end
+wasm.endmodule

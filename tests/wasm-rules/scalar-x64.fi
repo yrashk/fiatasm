@@ -1,0 +1,5 @@
+; Scalar fixtures repeat the same 10,000 rows sixteen times.
+let batch_calls = 160000
+include "batch-x64.fi"
+assert (input_size == 40000) | (input_size == 80000) | (input_size == 160000)
+assert (output_size == 40000) | (output_size == 80000)

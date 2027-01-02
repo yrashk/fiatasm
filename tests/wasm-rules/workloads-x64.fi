@@ -1,0 +1,5 @@
+; Clang workload fixtures use one 32-bit input and result per row.
+let batch_calls = 10000
+include "batch-x64.fi"
+assert input_size == 40000
+assert output_size == 40000

@@ -1,0 +1,102 @@
+{
+  "_start": {
+    "profile": "profile-assembler-cut.json",
+    "image_sha256": "d8ea4dffc54875f7bb6ee3efcf2467d834fdfb9c7194430dc0c57cb73f4d9d78",
+    "in_image": 3315,
+    "samples": {
+      "other memory operand": 1089,
+      "address calculation": 534,
+      "other": 515,
+      "other comparison": 366,
+      "memory end comparison": 274,
+      "indirect jump": 255,
+      "register or immediate move": 107,
+      "memory base addition": 76,
+      "local frame": 68,
+      "direct jump": 26,
+      "operand stack": 4,
+      "conditional jump": 1
+    }
+  },
+  "string_search": {
+    "profile": "profile-clang-cut.json",
+    "image_sha256": "4092b2b4473c39849035654777475695f3c7b564e5645bcad230228f6bac92be",
+    "in_image": 1289,
+    "samples": {
+      "other": 516,
+      "register or immediate move": 269,
+      "other comparison": 200,
+      "other memory operand": 163,
+      "local frame": 92,
+      "memory end comparison": 24,
+      "address calculation": 11,
+      "operand stack": 9,
+      "direct jump": 5
+    }
+  },
+  "sort": {
+    "profile": "profile-clang-cut.json",
+    "image_sha256": "96c1c9704cf2bac3cb99bb08c5d7f17f705364bc442b5c90e38c3db92c920388",
+    "in_image": 1297,
+    "samples": {
+      "other": 544,
+      "register or immediate move": 463,
+      "other memory operand": 98,
+      "other comparison": 74,
+      "local frame": 53,
+      "address calculation": 34,
+      "memory end comparison": 21,
+      "operand stack": 8,
+      "conditional jump": 2
+    }
+  },
+  "djb2": {
+    "profile": "profile-clang-cut.json",
+    "image_sha256": "85187e3e40de93c5db8ca717b8927de8f3977d4af1546f65b267283a439e42e9",
+    "in_image": 1296,
+    "samples": {
+      "other": 604,
+      "register or immediate move": 330,
+      "other comparison": 126,
+      "other memory operand": 90,
+      "local frame": 73,
+      "address calculation": 35,
+      "memory end comparison": 24,
+      "operand stack": 14
+    }
+  },
+  "adler32": {
+    "profile": "profile-clang-cut.json",
+    "image_sha256": "28bc6f3dd3e6468f82f0c5488d6a867352677fb7f807588d49ac273ac953c8bf",
+    "in_image": 1297,
+    "samples": {
+      "other": 529,
+      "register or immediate move": 220,
+      "local frame": 200,
+      "other memory operand": 193,
+      "other comparison": 93,
+      "address calculation": 17,
+      "memory end comparison": 17,
+      "direct jump": 14,
+      "operand stack": 10,
+      "conditional jump": 4
+    }
+  },
+  "interpreter": {
+    "profile": "profile-clang-cut.json",
+    "image_sha256": "73d5665854a3b8cb480d9cd6aba444cf890e201e9ebcdce091b75ab268f17c6b",
+    "in_image": 1308,
+    "samples": {
+      "local frame": 338,
+      "register or immediate move": 279,
+      "other memory operand": 224,
+      "other": 197,
+      "other comparison": 92,
+      "address calculation": 80,
+      "indirect jump": 71,
+      "conditional jump": 20,
+      "operand stack": 4,
+      "direct jump": 3
+    }
+  }
+}

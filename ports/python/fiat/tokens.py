@@ -72,7 +72,7 @@ class Sym:
         self.name = name
         self.many = len(name) > 3 and name.endswith('...')
         self.local = name[0:1] == '.'
-        self.special = name in ('known', 'last', 'bytes', 'fits', 'len', 'file', 'arg')
+        self.special = name in ('known', 'last', 'bytes', 'fits', 'len', 'file', 'arg', 'byteat')
         self.val = self.old = self.ghost_val = self.ghost_last = UNKV
         self.round = self.rules_round = self.ghost = self.captured = 0
         self.ghost_round = self.ghost_flow = self.floor = self.has_unit = 0

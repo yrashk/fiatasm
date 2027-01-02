@@ -1,0 +1,62 @@
+; Core bulk memory and table fixture for the one-i32 caller. Install
+; passive data and elements once per instance, then call through the
+; copied slot. Retrying an init after a drop must trap before any write.
+include "../../lib/wasm-mod.fi"
+wasm.module
+    wasm.types
+        wasm.sig11 i32, i32
+        wasm.sig01 i32
+    wasm.types_end
+    wasm.funcs
+        wasm.func 0
+        wasm.func 1
+    wasm.funcs_end
+    wasm.tables
+        wasm.table_funcref 2
+    wasm.tables_end
+    wasm.memories
+        wasm.memory_bounded 1, 1
+    wasm.memories_end
+    wasm.exports
+        wasm.export_func "use", 0
+    wasm.exports_end
+    ; One passive funcref index vector containing function 1.
+    emit 1, 9, 5, 1, 1, 0, 1, 1
+    ; One data segment, declared before the code section.
+    emit 1, 12, 1, 1
+    wasm.codes
+        wasm.body0
+            local.get 0
+            i32.const 2
+            i32.ne
+            w.if void
+                local.get 0
+                i32.const 1
+                i32.ne
+                w.if void
+                    i32.const 65535
+                    i32.const 0
+                    i32.const 1
+                    memory.init 0, 0
+                    data.drop 0
+                finish
+                i32.const 0
+                i32.const 0
+                i32.const 1
+                table.init 0, 0
+                elem.drop 0
+                i32.const 1
+                i32.const 0
+                i32.const 1
+                table.copy 0, 0
+            finish
+            i32.const 1
+            call_indirect 1, 0
+        wasm.body_end
+        wasm.body0
+            i32.const 65535
+            i32.load8_u 0, 0
+        wasm.body_end
+    wasm.codes_end
+    emit 1, 11, 4, 1, 1, 1, 42
+wasm.endmodule

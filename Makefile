@@ -81,11 +81,13 @@ CORE_CHECKS = isa elfcheck libfiat search withcheck optcheck m7 m8 wave3 wave4 w
 ifeq ($(HOST),Linux-x86_64)
 REPL_SRC = src/fiat-repl-linux-x64.fi
 REPL_ASM = build/fiat-x64
-CORE_CHECKS += replcheck build/fiat-repl-linux-a64
+CORE_CHECKS += replcheck build/fiat-repl-linux-a64 wasm-integer-check
 else ifeq ($(HOST),Linux-aarch64)
 LIBFIAT_ARCH = a64
 REPL_SRC = src/fiat-repl-linux-a64.fi
 REPL_ASM = build/fiat-a64
+else ifeq ($(HOST),Linux-riscv64)
+LIBFIAT_ARCH = rv64
 endif
 ifneq ($(REPL_SRC),)
 $(REPL): $(REPL_SRC) src/*.fi lib/*.fi $(REPL_ASM)
@@ -306,6 +308,70 @@ blockdump: build/blockdump-x64 build/blockdump-a64
 embed: build/embed-x64.bin build/embed-a64.bin
 	gcc -O2 -w -o build/embed-x64 spikes/embed.c && build/embed-x64 build/embed-x64.bin
 	aarch64-linux-gnu-gcc -O2 -w -static -o build/embed-a64 spikes/embed.c && $(QA) build/embed-a64 build/embed-a64.bin
+LIBFIAT_ARCH ?= x64
+WASM_SRC = tools/fm/wasm.c tools/fm/wasm_jit.c
+WASM_RULES = lib/wasm-simd.fi lib/wasm-simd-int.fi lib/wasm-simd-fp.fi \
+             lib/wasm-simd-int-lira.fi lib/wasm-simd-fp-lira.fi \
+             lib/wasm-entry.fi lib/wasm-reg32.fi lib/wasm-cache-x64.fi lib/wasm-peephole-x64.fi lib/wasm-pin-x64.fi \
+             lib/wasm-dispatch-x64.fi lib/wasm-affine-x64.fi lib/wasm-loop-x64.fi lib/wasm-switch-x64.fi lib/wasm-scan-x64.fi lib/wasm-insert-x64.fi lib/wasm-copy-x64.fi lib/wasm-transfer-x64.fi lib/wasm-bits-x64.fi \
+             lib/wasm-class-x64.fi lib/wasm-stride-x64.fi lib/wasm-pixels-x64.fi lib/wasm-map-x64.fi lib/wasm-tables.fi lib/wasm-float.fi lib/wasm-fp.fi \
+             lib/wasm-trunc.fi $(foreach arch,x64 a64 rv64,lib/wasm-fp-$(arch).fi) lib/gen/x64-sse.fi \
+             lib/std.fi lib/types.fi lib/wasm-on-lira.fi \
+             $(foreach arch,x64 a64 rv64,lib/lira-$(arch).fi lib/$(arch).fi lib/gen/$(arch)-ext.fi)
+build/wasm_rules.h: $(WASM_RULES)
+	@mkdir -p build
+	@{ for f in $^; do \
+		printf '{ "%s", %s, (const unsigned char[]){\n' "$$f" "$$(wc -c < "$$f")"; \
+		od -An -tx1 -v "$$f" | awk '{for(i=1;i<=NF;i++) printf "0x%s,", $$i; print ""}'; \
+		echo '} },'; done; } > $@
+build/libfiatwasm.so: $(WASM_SRC) build/wasm_rules.h $(wildcard tools/fm/wasm*.h) src/libfiat.c include/fiat.h build/libfiat_blob_$(LIBFIAT_ARCH).h
+	$(CC) -std=c99 -O2 -Wall -Wextra -fPIC -shared -Ibuild -DFIAT_BLOB_HEADER=\"libfiat_blob_$(LIBFIAT_ARCH).h\" -o $@ $(WASM_SRC) src/libfiat.c
+.PHONY: wasm-binary-check
+wasm-binary-check: build/libfiatwasm.so
+	python3 tools/gen_wasm_decode.py --check
+	python3 tests/wasm_binary.py $(WASM_SUITE)
+	python3 spikes/wasm_leb_check.py
+.PHONY: wasm-integer-check
+wasm-integer-check: wasm-binary-check build/fiat0
+	$(CC) -std=c99 -Wall -Wextra -O2 tests/wasm_embed.c -Lbuild -lfiatwasm -Wl,-rpath,'$$ORIGIN' -o build/wasm_embed
+	build/wasm_embed
+	python3 spikes/wasm_bits_check.py
+	python3 spikes/wasm_signed_check.py
+	python3 spikes/wasm_memory_check.py
+	python3 spikes/wasm_bulk_check.py
+	python3 spikes/wasm_tables_check.py
+	python3 spikes/wasm_trunc_check.py
+	python3 spikes/wasm_fp_x64_check.py
+	python3 spikes/wasm_fp_a64_check.py
+	python3 spikes/wasm_fp_rv64_check.py
+	python3 tests/wasm_integer.py
+	python3 tests/wasm_state.py
+	python3 tests/wasm_bits.py
+	python3 tests/wasm_series.py
+	python3 tests/wasm_class.py
+	python3 tests/wasm_stride.py
+	python3 tests/wasm_pixels.py
+	python3 tests/wasm_start.py
+	python3 tests/wasm_linked.py
+ifneq ($(strip $(WASM_SUITE)),)
+	python3 tests/wasm_execution.py $(WASM_SUITE)
+endif
+.PHONY: wasm-sanitize
+wasm-sanitize: build/fiat0
+	build/fiat0 tests/wasm_vector.fi build/wasm_vector.wasm
+	$(CC) -std=c99 -g -O1 -DFW_RUNTIME_ONLY -fno-omit-frame-pointer -fsanitize=address,undefined \
+		tests/wasm_attach.c $(WASM_SRC) -o build/wasm_attach_san
+	build/wasm_attach_san build/wasm_vector.wasm $(if $(WASM_SUITE),$(WASM_SUITE)/*.wasm)
+
+WASM_JOBS ?= 1
+.PHONY: wasm-core-check
+wasm-core-check: build/libfiatwasm.so build/fiat0
+	python3 tools/gen_wasm_decode.py --check
+	python3 -u tests/wasm_execution.py --strict --jobs $(WASM_JOBS) $(WASM_SUITE)
+
+.PHONY: wasm-selfhost
+wasm-selfhost: build/fiat.wasm build/libfiatwasm.so build/fiat-x64
+	python3 tests/wasm_selfhost.py
 wasm: build/fiat0
 	$(F) spikes/wasm.fi build/sum.wasm
 	node -e 'const m=require("fs").readFileSync("build/sum.wasm");WebAssembly.instantiate(m).then(x=>process.exit(x.instance.exports.sum(100)==5050?0:1))'
@@ -388,19 +454,15 @@ air-gpu: build/fiat0 $(HOST_FIAT)
 	python3 spikes/air_check.py $(HOST_FIAT) --gpu
 elfcheck: build/fiat build/fiat-x64 build/fiat-a64
 	python3 spikes/elf_check.py
-build/libfiat-x64.bin: src/libfiat-x64.fi src/*.fi lib/*.fi build/fiat0
+LIBFIAT_TARGETS = x64 a64 rv64
+$(LIBFIAT_TARGETS:%=build/libfiat-%.bin): build/libfiat-%.bin: src/libfiat-%.fi src/*.fi lib/*.fi build/fiat0
 	$(F) $< $@
-build/libfiat-a64.bin: src/libfiat-a64.fi src/*.fi lib/*.fi build/fiat0
-	$(F) $< $@
-build/libfiat_blob_x64.h: build/libfiat-x64.bin
-	@{ echo 'static const unsigned char fiat_blob_bytes[] = {'; od -An -tx1 -v $< | awk '{for(i=1;i<=NF;i++) printf "0x%s,", $$i; print ""}'; echo '}; static const size_t fiat_blob_size = sizeof fiat_blob_bytes;'; } > $@
-build/libfiat_blob_a64.h: build/libfiat-a64.bin
+$(LIBFIAT_TARGETS:%=build/libfiat_blob_%.h): build/libfiat_blob_%.h: build/libfiat-%.bin
 	@{ echo 'static const unsigned char fiat_blob_bytes[] = {'; od -An -tx1 -v $< | awk '{for(i=1;i<=NF;i++) printf "0x%s,", $$i; print ""}'; echo '}; static const size_t fiat_blob_size = sizeof fiat_blob_bytes;'; } > $@
 FM_SRC = tools/fm/fiatm.c tools/fm/means.c tools/fm/vm.c tools/fm/sim.c tools/fm/serve.c tools/fm/mach.c tools/fm/ieee.c tools/fm/dis.c tools/fm/dis_main.c tools/fm/lift.c tools/fm/smt.c tools/fm/synth.c tools/fm/function.c
 build/fiatm: $(FM_SRC) $(MEANING_DEPS)
 	@mkdir -p build
 	$(CC) -std=c99 -O2 -Wall -Wextra -o $@ $(FM_SRC) -lm
-LIBFIAT_ARCH ?= x64
 build/libfiat.a: src/libfiat.c include/fiat.h build/libfiat_blob_$(LIBFIAT_ARCH).h
 	$(CC) -std=c99 -O2 -Wall -Wextra -Ibuild -DFIAT_BLOB_HEADER=\"libfiat_blob_$(LIBFIAT_ARCH).h\" -c src/libfiat.c -o build/libfiat-$(LIBFIAT_ARCH).o
 	ar rcs $@ build/libfiat-$(LIBFIAT_ARCH).o

@@ -1,0 +1,2 @@
+include "../../lib/wasm-binary-a64.fi"
+include "growth.fi"

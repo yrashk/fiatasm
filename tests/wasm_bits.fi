@@ -1,0 +1,199 @@
+; Standalone Wasm fixtures for an MSB-first reader and circular copy.
+; Vary field layouts and expose every modified local at normal exits.
+include "../lib/wasm-mod.fi"
+
+@from "WebAssembly Core Spec 2.0, §5.3.3 Function Types"
+@says "the reader returns all seven mutable i32 words"
+rule reader_type
+    emit 1, 0x60, 3, i32, i32, i32, 7, i32, i32, i32, i32, i32, i32, i32
+    ghost wasm_cnt[WASM_SEC_TYPE] = wasm_cnt[WASM_SEC_TYPE] + 1
+end
+
+@from "WebAssembly Core Spec 2.0, §5.3.3 Function Types"
+@says "the copy returns its head, remaining count, last byte and previous head"
+rule window_type
+    emit 1, 0x60, 7, i32, i32, i32, i32, i32, i32, i32, 4, i32, i32, i32, i32
+    ghost wasm_cnt[WASM_SEC_TYPE] = wasm_cnt[WASM_SEC_TYPE] + 1
+end
+
+rule reader position, octet, bit, data
+    wasm.body
+        wasm.locals
+            wasm.local 5, i32
+        wasm.locals_end
+        block void
+            i32.const 0
+            local.set 4
+            i32.const 8
+            local.set 5
+            loop void
+                block void
+                    block void
+                        local.get 1
+                        i32.const 255
+                        i32.and
+                        i32.eqz
+                        br_if 0
+                        local.get 0
+                        i32.load8_u 0, octet
+                        local.set 6
+                        local.get 1
+                        local.set 3
+                        br 1
+                    finish
+                    local.get 2
+                    i32.const 65535
+                    i32.and
+                    local.tee 1
+                    i32.eqz
+                    br_if 2
+                    local.get 0
+                    local.get 0
+                    i32.load16_u 0, position
+                    local.tee 3
+                    i32.const 1
+                    i32.add
+                    local.tee 7
+                    i32.store16 0, position
+                    local.get 0
+                    local.get 0
+                    local.get 3
+                    i32.add
+                    i32.const data
+                    i32.add
+                    i32.load8_u 0, 0
+                    local.tee 6
+                    i32.store8 0, octet
+                    i32.const 128
+                    local.set 3
+                    local.get 7
+                    i32.const 65535
+                    i32.and
+                    local.get 1
+                    i32.ne
+                    br_if 0
+                    i32.const 0
+                    local.set 2
+                    local.get 0
+                    i32.const 0
+                    i32.store 0, 0
+                finish
+                local.get 0
+                local.get 3
+                i32.const 1
+                i32.shr_u
+                i32.const 127
+                i32.and
+                local.tee 1
+                i32.store8 0, bit
+                local.get 4
+                i32.const 1
+                i32.shl
+                local.get 3
+                local.get 6
+                i32.and
+                i32.const 255
+                i32.and
+                i32.const 0
+                i32.ne
+                i32.or
+                local.set 4
+                local.get 5
+                i32.const -1
+                i32.add
+                local.tee 5
+                br_if 0
+            finish
+        finish
+        local.get 1
+        local.get 2
+        local.get 3
+        local.get 4
+        local.get 5
+        local.get 6
+        local.get 7
+    wasm.body_end
+end
+
+rule window limit, offset
+    wasm.body
+        wasm.locals
+            wasm.local 2, i32
+        wasm.locals_end
+        loop void
+            local.get 0
+            local.get 1
+            local.get 2
+            i32.sub
+            i32.const limit
+            i32.and
+            i32.add
+            i32.load8_u 0, 0
+            local.set 7
+            local.get 3
+            local.get 3
+            i32.load 0, 0
+            local.tee 1
+            i32.const 1
+            i32.add
+            i32.store 0, 0
+            local.get 4
+            local.get 1
+            i32.add
+            local.get 7
+            i32.store8 0, 0
+            local.get 5
+            local.get 5
+            i32.load16_u 0, offset
+            local.tee 8
+            i32.const 1
+            i32.add
+            local.tee 1
+            i32.store16 0, offset
+            local.get 0
+            local.get 8
+            i32.const limit
+            i32.and
+            i32.add
+            local.get 7
+            i32.store8 0, 0
+            local.get 6
+            i32.const -1
+            i32.add
+            local.tee 6
+            br_if 0
+        finish
+        local.get 1
+        local.get 6
+        local.get 7
+        local.get 8
+    wasm.body_end
+end
+
+wasm.module
+    wasm.types
+        reader_type
+        window_type
+    wasm.types_end
+    wasm.funcs
+        wasm.func 0
+        wasm.func 0
+        wasm.func 1
+        wasm.func 1
+    wasm.funcs_end
+    wasm.memories
+        wasm.memory_bounded 1, 2
+    wasm.memories_end
+    wasm.exports
+        wasm.export_func "octet", 0
+        wasm.export_func "padded", 1
+        wasm.export_func "ring", 2
+        wasm.export_func "small", 3
+    wasm.exports_end
+    wasm.codes
+        reader 2, 11, 12, 13
+        reader 7, 22, 30, 32
+        window 255, 8
+        window 15, 3
+    wasm.codes_end
+wasm.endmodule

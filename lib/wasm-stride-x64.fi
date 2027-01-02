@@ -1,0 +1,144 @@
+; x64 cache overlay. r0 holds the pointer, r1 the count and r3 the checked
+; end. Preserve s0..s4 and all other locals.
+; A loop over records rejects a record if the first field equals mark
+; OR the second field differs from mark. A tag check may reject more.
+; Keep the ordinary header for entry, possible hits and boundary cases.
+; Record the exact branch target, keyed by the unique loop id. This
+; permits any hit path without consuming or moving any of its statements.
+rule wc.record ptr, high, mark
+    loop void
+    block void
+    let .id = w_blk_id[w_blk_depth[0]-2]
+    ghost wr_end[.id] = w_blk_id[w_blk_depth[0]-1]
+    ghost wr_ptr[.id] = ptr
+    ghost wr_high[.id] = high
+    ghost wr_mark[.id] = mark
+end
+
+rule
+    loop void
+    block void
+    wc.get r0, ptr, i32
+    wc.load4 r0, 0
+    wc.const r1, mark
+    wc.i32.eq r0, r1
+    wc.br_if r0, 0
+    wc.get r0, ptr, i32
+    wc.const r1, 0x4
+    wc.i32.add r0, r1
+    wc.load4 r0, 0
+    wc.const r1, mark
+    wc.i32.ne r0, r1
+    wc.br_if r0, 0
+=> if (mark <= 127) | (mark >= 0xffffff80)
+    wc.record ptr, 4, mark
+    wc.get r0, ptr, i32
+    wc.load4 r0, 0
+    wc.const r1, mark
+    wc.i32.eq r0, r1
+    wc.br_if r0, 0
+    wc.get r0, ptr, i32
+    wc.const r1, 0x4
+    wc.i32.add r0, r1
+    wc.load4 r0, 0
+    wc.const r1, mark
+    wc.i32.ne r0, r1
+    wc.br_if r0, 0
+end
+
+rule
+    loop void
+    block void
+    wc.get r0, ptr, i32
+    wc.load4 r0, 0
+    wc.const r1, bias
+    wc.i32.add r0, r1
+    wc.const r1, limit
+    wc.i32.gt_u r0, r1
+    wc.br_if r0, 0
+    wc.get r0, ptr, i32
+    wc.const r1, 0x4
+    wc.i32.add r0, r1
+    wc.load4 r0, 0
+    wc.const r1, mark
+    wc.i32.eq r0, r1
+    wc.br_if r0, 0
+    wc.get r0, ptr, i32
+    wc.const r1, 0x8
+    wc.i32.add r0, r1
+    wc.load4 r0, 0
+    wc.const r1, mark
+    wc.i32.ne r0, r1
+    wc.br_if r0, 0
+=> if (mark <= 127) | (mark >= 0xffffff80)
+    wc.record ptr, 8, mark
+    wc.get r0, ptr, i32
+    wc.load4 r0, 0
+    wc.const r1, bias
+    wc.i32.add r0, r1
+    wc.const r1, limit
+    wc.i32.gt_u r0, r1
+    wc.br_if r0, 0
+    wc.get r0, ptr, i32
+    wc.const r1, 0x4
+    wc.i32.add r0, r1
+    wc.load4 r0, 0
+    wc.const r1, mark
+    wc.i32.eq r0, r1
+    wc.br_if r0, 0
+    wc.get r0, ptr, i32
+    wc.const r1, 0x8
+    wc.i32.add r0, r1
+    wc.load4 r0, 0
+    wc.const r1, mark
+    wc.i32.ne r0, r1
+    wc.br_if r0, 0
+end
+
+; At the miss target, advance the pointer and signed countdown in
+; registers. A fresh TEST is necessary when INT_MIN decrements to
+; INT_MAX. Check the entire span in 64 bits before probing only the
+; final field. Otherwise retry the short-circuiting header, which
+; handles i32 address wrap and traps only on fields actually read.
+@from "Intel SDM vol 2, TEST r/m32,r32 (85 /r), CMP r/m32,imm8 (83 /7 ib)"
+@says "Skip only iterations that return to this exact miss target without side effects."
+rule
+    finish
+    wc.get r0, ptr, i32
+    wc.const r1, stride
+    wc.i32.add r0, r1
+    wc.set ptr, r0
+    wc.get r0, count, i32
+    wc.const r1, 0xffffffff
+    wc.i32.add r0, r1
+    wc.set count, r0
+    wc.const r1, 0x0
+    wc.spill r0, 0, i32
+    wc.spill r1, 1, i32
+    add s0, 16
+    i32.gt_s
+    br_if 0
+=> if (w_blk_depth[0] >= 3) & (w_blk_kind[w_blk_depth[0]-2] == 2) & (wr_end[w_blk_id[w_blk_depth[0]-2]] == w_blk_id[w_blk_depth[0]-1]) & (wr_ptr[w_blk_id[w_blk_depth[0]-2]] == ptr) & (count != ptr)
+    finish
+    let .lp = w_blk_id[w_blk_depth[0]-1]
+    let .off = wr_high[.lp]
+    wc.get r0, ptr, i32
+    wc.get r1, count, i32
+.more:
+    wc.imm32 0, r0, stride
+    wc.imm32 0, r1, 0xffffffff
+    x.rr32 0x85, r1, r1
+    jle .done
+    lea r3, [r0 + .off + 4]
+    jb s4, r3, .retry
+    x.sib_rm 0x40, 0x83, 7, s3, r0, 1, .off
+    emit 1, wr_mark[.lp] & 255
+    jne .more
+.retry:
+    wc.set ptr, r0
+    wc.set count, r1
+    jmp last(w_blk_start[.lp])
+.done:
+    wc.set ptr, r0
+    wc.set count, r1
+end

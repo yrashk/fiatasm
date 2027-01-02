@@ -193,7 +193,7 @@ class Evaluator:
             x[1] += 1; self._close(x, ')')
             if q.kind != ID or not q.data.has_unit: return UNKV
             return (BYTES, 0, len(q.data.unit_bytes), q.data.unit_bytes, None)
-        if nm in ('fits', 'len', 'file', 'arg') and _peek(x, '('):
+        if nm in ('fits', 'len', 'file', 'arg', 'byteat') and _peek(x, '('):
             x[1] += 1; a = self._expr(x, 1); b = UNKV
             if _peek(x, ','):
                 x[1] += 1; b = self._expr(x, 1)
@@ -202,6 +202,9 @@ class Evaluator:
                 if a[0] != INT or b[0] != INT: return UNKV
                 n, v = a[2], b[2]
                 return (INT, 0, int(n >= 64 or (n > 0 and -(1 << (n - 1)) <= v < (1 << (n - 1)))), None, None)
+            if nm == 'byteat':
+                if a[0] != BYTES or b[0] != INT or not 0 <= b[2] < a[2]: return UNKV
+                return (INT, 0, ord(a[3][b[2]]), None, None)
             if nm == 'len': return (INT, 0, a[2], None, None) if a[0] == BYTES else UNKV
             if nm == 'arg':
                 if a[0] != INT: return UNKV

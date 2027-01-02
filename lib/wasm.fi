@@ -8,6 +8,17 @@
 ;   Because over-long LEB128 (up to 5 bytes for u32/i32) is valid WebAssembly,
 ;   ratcheting is always sound without needing `if`.
 
+; ---- Abstract machine state (SPEC §15 meanings) ----
+; Operand stack grows upward in 8-byte slots (top is load(8, sp - 8); i32/f32
+; values occupy the low 32 bits, zero-extended). Locals and globals live at
+; 8-byte-strided slots from locbase and globbase. Linear memory 0 spans
+; [membase, membase + memsize).
+state sp : 64
+state locbase : 64
+state globbase : 64
+state membase : 64
+state memsize : 64
+
 ; ---- Variable-length integers (LEB128) ----
 
 @says "unsigned 32-bit LEB128; ratchets to wider form as value grows"
@@ -144,6 +155,18 @@ rule w.call n
 end
 
 ; ---- Parametric & variable instructions ----
+
+@from "WebAssembly Core Spec 2.0, §5.4.3 Parametric Instructions (typed select)"
+@says "select one value of the declared type. Core 2.0 requires exactly one result type"
+@property typed_select bytes
+@operand ty in 127, 126, 125, 124, 123, 112, 111
+@when select.typed ty
+@ensure size == 3
+@ensure byte(0) == 28
+@ensure byte(1) == 1
+@ensure byte(2) == ty
+rule select.typed t => emit 1, 0x1C, 0x01, t
+
 
 
 ; ---- Memory instructions ----

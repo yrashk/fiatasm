@@ -1,0 +1,200 @@
+; Core 2.0 vector layout. Two consecutive i64 slots carry sixteen bytes,
+; in little-endian lane order. r0..r6 are scratch, s0 is past the top.
+
+rule v128.const lo, hi
+    i64.const lo
+    i64.const hi
+end
+
+rule wl.push128
+    wl.push_ty i64
+    wl.push_ty i64
+    add s0, 16
+end
+
+rule wl.pop128
+    wl.pop_ty i64
+    wl.pop_ty i64
+    sub s0, 16
+end
+
+@says "Read a lane with the signedness requested by the instruction"
+rule wl.extract ty, tid, lane
+    wl.pop128
+    load.tid r0, s0, lane * ty_size[tid], tid
+    if ty == i32
+        wl.mask32
+    end
+    st [s0 + 0], r0
+    add s0, 8
+    wl.push_ty ty
+end
+
+@says "Overwrite one lane, preserving all other bytes"
+rule wl.replace ty, tid, lane
+    wl.pop_ty ty
+    sub s0, 8
+    wl.pop128
+    ld r0, [s0 + 16]
+    store.tid s0, lane * ty_size[tid], r0, tid
+    wl.push128
+end
+
+@says "Repeat the low bytes of r0 across the result"
+rule wl.broadcast tid, pos
+    store.tid s0, pos, r0, tid
+    if pos + ty_size[tid] < 16
+        wl.broadcast tid, pos + ty_size[tid]
+    end
+end
+
+rule wl.splat ty, tid
+    wl.pop_ty ty
+    sub s0, 8
+    ld r0, [s0 + 0]
+    wl.broadcast tid, 0
+    wl.push128
+end
+
+@says "Shuffle into scratch registers before either input is overwritten"
+rule wl.shuffle_half dst:reg, mask, pos
+    load.tid r0, s0, (mask >> (8 * pos)) & 31, t.u8
+    if pos == 0
+        mov dst, r0
+    else
+        shl r0, pos * 8
+        or dst, r0
+    end
+    if pos < 7
+        wl.shuffle_half dst, mask, pos + 1
+    end
+end
+
+rule i8x16.shuffle lo, hi
+    wl.pop128
+    wl.pop128
+    wl.shuffle_half r1, lo, 0
+    wl.shuffle_half r2, hi, 0
+    st [s0 + 0], r1
+    st [s0 + 8], r2
+    wl.push128
+end
+
+@says "Validate the full accessed width before touching memory"
+rule wl.vector_addr offset, width
+    wl.pop_ty i32
+    sub s0, 8
+    ld r0, [s0 + 0]
+    wl.mem_addr offset, width
+end
+
+rule v128.load offset, unused
+    wl.vector_addr offset, 16
+    ld r1, [r0 + 0]
+    ld r2, [r0 + 8]
+    st [s0 + 0], r1
+    st [s0 + 8], r2
+    wl.push128
+end
+
+rule v128.store offset, unused
+    wl.pop128
+    wl.vector_addr offset, 16
+    ld r1, [s0 + 8]
+    ld r2, [s0 + 16]
+    st [r0 + 0], r1
+    st [r0 + 8], r2
+end
+
+rule wl.load_splat offset, tid
+    wl.vector_addr offset, ty_size[tid]
+    load.tid r0, r0, 0, tid
+    wl.broadcast tid, 0
+    wl.push128
+end
+
+rule wl.load_zero offset, tid
+    wl.vector_addr offset, ty_size[tid]
+    load.tid r0, r0, 0, tid
+    set r1, 0
+    st [s0 + 0], r0
+    st [s0 + 8], r1
+    wl.push128
+end
+
+rule wl.load_lane offset, tid, lane
+    wl.pop128
+    wl.vector_addr offset, ty_size[tid]
+    load.tid r0, r0, 0, tid
+    ld r1, [s0 + 8]
+    ld r2, [s0 + 16]
+    st [s0 + 0], r1
+    st [s0 + 8], r2
+    store.tid s0, lane * ty_size[tid], r0, tid
+    wl.push128
+end
+
+rule wl.store_lane offset, tid, lane
+    wl.pop128
+    wl.vector_addr offset, ty_size[tid]
+    load.tid r1, s0, 8 + lane * ty_size[tid], tid
+    store.tid r0, 0, r1, tid
+end
+
+rule wl.widen src, dst, pos
+    load.tid r1, r0, pos, src
+    store.tid s0, pos * 2, r1, dst
+    if pos + ty_size[src] < 8
+        wl.widen src, dst, pos + ty_size[src]
+    end
+end
+
+rule wl.load_extend offset, src, dst
+    wl.vector_addr offset, 8
+    wl.widen src, dst, 0
+    wl.push128
+end
+
+rule i8x16.splat => wl.splat i32, t.u8
+rule i8x16.replace_lane lane => wl.replace i32, t.u8, lane
+rule i8x16.extract_lane_s lane => wl.extract i32, t.i8, lane
+rule i8x16.extract_lane_u lane => wl.extract i32, t.u8, lane
+rule v128.load8_lane o, lane => wl.load_lane o, t.u8, lane
+rule v128.store8_lane o, lane => wl.store_lane o, t.u8, lane
+rule v128.load8_splat o, unused => wl.load_splat o, t.u8
+rule v128.load8x8_s o, unused => wl.load_extend o, t.i8, t.u16
+rule v128.load8x8_u o, unused => wl.load_extend o, t.u8, t.u16
+
+rule i16x8.splat => wl.splat i32, t.u16
+rule i16x8.replace_lane lane => wl.replace i32, t.u16, lane
+rule i16x8.extract_lane_s lane => wl.extract i32, t.i16, lane
+rule i16x8.extract_lane_u lane => wl.extract i32, t.u16, lane
+rule v128.load16_lane o, lane => wl.load_lane o, t.u16, lane
+rule v128.store16_lane o, lane => wl.store_lane o, t.u16, lane
+rule v128.load16_splat o, unused => wl.load_splat o, t.u16
+rule v128.load16x4_s o, unused => wl.load_extend o, t.i16, t.u32
+rule v128.load16x4_u o, unused => wl.load_extend o, t.u16, t.u32
+
+rule i32x4.splat => wl.splat i32, t.u32
+rule i32x4.replace_lane lane => wl.replace i32, t.u32, lane
+rule i32x4.extract_lane lane => wl.extract i32, t.u32, lane
+rule f32x4.splat => wl.splat f32, t.u32
+rule f32x4.replace_lane lane => wl.replace f32, t.u32, lane
+rule f32x4.extract_lane lane => wl.extract f32, t.u32, lane
+rule v128.load32_lane o, lane => wl.load_lane o, t.u32, lane
+rule v128.store32_lane o, lane => wl.store_lane o, t.u32, lane
+rule v128.load32_splat o, unused => wl.load_splat o, t.u32
+rule v128.load32_zero o, unused => wl.load_zero o, t.u32
+rule v128.load32x2_s o, unused => wl.load_extend o, t.i32, t.u64
+rule v128.load32x2_u o, unused => wl.load_extend o, t.u32, t.u64
+
+rule i64x2.splat => wl.splat i64, t.u64
+rule i64x2.replace_lane lane => wl.replace i64, t.u64, lane
+rule i64x2.extract_lane lane => wl.extract i64, t.u64, lane
+rule f64x2.splat => wl.splat f64, t.u64
+rule f64x2.replace_lane lane => wl.replace f64, t.u64, lane
+rule f64x2.extract_lane lane => wl.extract f64, t.u64, lane
+rule v128.load64_lane o, lane => wl.load_lane o, t.u64, lane
+rule v128.store64_lane o, lane => wl.store_lane o, t.u64, lane
+rule v128.load64_splat o, unused => wl.load_splat o, t.u64
+rule v128.load64_zero o, unused => wl.load_zero o, t.u64

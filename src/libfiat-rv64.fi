@@ -1,0 +1,20 @@
+; libfiat-rv64.fi – Position-independent RV64IM engine blob for libfiat (SPEC §9, M6).
+;
+; C callable: int64_t fiat_blob_entry(void *ctx)
+; The caller provides a zeroed 4096-byte page with fiat_dev in the first
+; 128 bytes. All host services, including fatal errors, use that table.
+; c.enter preserves the LP64 callee-saved registers and installs ctx.
+
+include "../lib/lira-rv64.fi"
+include "../lib/std.fi"
+include "../lib/dev.fi"
+
+entry:
+    c.enter
+    call main
+    set r0, 0
+    c.leave
+
+let HAS_MEMO = 1
+include "main.fi"
+include "memo.fi"

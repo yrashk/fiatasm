@@ -1,0 +1,189 @@
+; Standalone grouped affine streams. The three i32 results expose every
+; mutable local, including the address of the last group in byte streams.
+include "../lib/wasm-mod.fi"
+
+@from "WebAssembly Core Spec 2.0, §5.3.3 Function Types"
+@says "all streams accept four i32 arguments and return three i32 results"
+rule series_sig
+    emit 1, 0x60, 4, i32, i32, i32, i32, 3, i32, i32, i32
+    ghost wasm_cnt[WASM_SEC_TYPE] = wasm_cnt[WASM_SEC_TYPE] + 1
+end
+
+rule step shift, divisor, table, store
+    local.get 1
+    i32.const -19
+    i32.mul
+    i32.const -77
+    i32.add
+    local.tee 1
+    i32.const shift
+    i32.shr_u
+    if divisor
+        i32.const divisor
+        i32.rem_u
+        i32.const -23
+        i32.add
+    end
+    if table
+        i32.const table
+        i32.add
+        i32.load8_u 0, 0
+    end
+    store 0, 0
+end
+
+rule advance group
+    local.get 3
+    local.get 2
+    i32.const group
+    i32.add
+    local.tee 2
+    i32.ne
+    br_if 0
+end
+
+rule stream shift, divisor, table
+    wasm.body
+        wasm.locals
+            wasm.local 1, i32
+        wasm.locals_end
+        loop void
+            local.get 0
+            local.get 2
+            i32.add
+            local.tee 4
+            step shift, divisor, table, i32.store8
+            local.get 4
+            i32.const 1
+            i32.add
+            step shift, divisor, table, i32.store8
+            if divisor | table
+                advance 2
+            else
+                local.get 4
+                i32.const 2
+                i32.add
+                step shift, divisor, table, i32.store8
+                local.get 4
+                i32.const 3
+                i32.add
+                step shift, divisor, table, i32.store8
+                advance 4
+            end
+        finish
+        local.get 4
+        local.get 1
+        local.get 2
+    wasm.body_end
+end
+
+rule term offset
+    i32.const -19
+    i32.mul
+    local.get 0
+    if offset
+        i32.const offset
+        i32.add
+    end
+    i32.load16_u 0, 0
+    i32.add
+end
+
+rule halves writing
+    wasm.body0
+        loop void
+            if writing
+                local.get 0
+                step 2, 0, 0, i32.store16
+                local.get 0
+                i32.const 2
+                i32.add
+                step 2, 0, 0, i32.store16
+                local.get 0
+                i32.const 4
+                i32.add
+                step 2, 0, 0, i32.store16
+                local.get 0
+                i32.const 6
+                i32.add
+                step 2, 0, 0, i32.store16
+            else
+                local.get 1
+                term 0
+                term 2
+                term 4
+                term 6
+                local.set 1
+            end
+            local.get 0
+            i32.const 8
+            i32.add
+            local.set 0
+            advance 4
+        finish
+        local.get 0
+        local.get 1
+        local.get 2
+    wasm.body_end
+end
+
+wasm.module
+    wasm.types
+        series_sig
+    wasm.types_end
+    wasm.funcs
+        wasm.func 0
+        wasm.func 0
+        wasm.func 0
+        wasm.func 0
+        wasm.func 0
+        wasm.func 0
+        wasm.func 0
+        wasm.func 0
+    wasm.funcs_end
+    wasm.memories
+        wasm.memory_bounded 1, 1
+    wasm.memories_end
+    wasm.exports
+        wasm.export_func "bytes", 0
+        wasm.export_func "lookup", 1
+        wasm.export_func "edge", 2
+        wasm.export_func "reduce", 3
+        wasm.export_func "wide", 4
+        wasm.export_func "half", 5
+        wasm.export_func "poly", 6
+        wasm.export_func "signed", 7
+    wasm.exports_end
+    wasm.codes
+        stream 9, 0, 0
+        stream 28, 0, 33
+        stream 28, 0, 65529
+        stream 8, 71, 0
+        stream 1, 71, 0
+        halves 1
+        halves 0
+        wasm.body0
+            loop void
+                local.get 1
+                i32.const 32767
+                i32.mul
+                local.get 2
+                i32.extend8_s
+                i32.add
+                local.set 1
+                local.get 0
+                i32.load8_u 0, 0
+                local.set 2
+                local.get 0
+                i32.const 1
+                i32.add
+                local.set 0
+                local.get 2
+                br_if 0
+            finish
+            local.get 0
+            local.get 1
+            local.get 2
+        wasm.body_end
+    wasm.codes_end
+wasm.endmodule

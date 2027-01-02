@@ -1,0 +1,191 @@
+; Block signatures for the Core binary reader. A frame holds a type index
+; plus one, or zero for inline types. The function is frame zero. Lira
+; owns s0 and moves label operands on taken edges. Restoring a signature
+; changes only the validator stack, never the native registers.
+
+@from "WebAssembly Core 2.0 §5.4.1 Control instructions"
+@says "An inline negative type is exactly one byte. Other block types are nonnegative s33 values, with at most four bits in byte five."
+rule wb.block_byte kind, b
+    if (wb_imm_shift[0] == 0) & (b >= 64) & (b < 128)
+        ghost wb_pending[0] = 0
+        ghost wb_shape[w_blk_depth[0]] = 0
+        wb.open kind, b
+    else
+        assert (b >= 128) | (b < 64), "negative Wasm block type index"
+        wb.leb b
+    end
+end
+
+@says "The condition sits above the arguments. Open the frame with the arguments still in place, then move its floor below them."
+rule wb.typed_block kind, sig
+    assert sig < wb_ntypes[0], "unknown Wasm block type"
+    if sig < wb_ntypes[0]
+        let .d = w_blk_depth[0]
+        let .np = wb_inputs[sig]
+        wb.supply .np + (kind == 4)
+        let .base = w_sp[0] - (kind == 4) - .np
+        assert .base >= w_blk_sp[.d - 1], "missing Wasm block arguments"
+        if .base >= w_blk_sp[.d - 1]
+            wb.arguments sig, .base, 0, .np
+            ghost wb_shape[.d] = sig + 1
+            if wb_terminal[0]
+                ghost w_sp[0] = .base
+                wb.restore_inputs sig, 0, .np, 1
+                if kind == 4
+                    wb.constrain w_sp[0], i32
+                    ghost w_sp[0] = w_sp[0] + 1
+                end
+            end
+            wb.open kind, wb_return[sig]
+            wl.shape .np, wb_outputs[sig]
+        end
+    end
+end
+
+@says "An edge to a loop carries the next iteration's inputs. Every other edge carries results. Two scalar slots and one vector have different types."
+rule wb.label_types frame, top
+    let .count = w_arity[frame]
+    if wb_shape[frame]
+        let .sig = wb_shape[frame] - 1
+        if w_blk_kind[frame] == 2
+            wb.arguments .sig, top - .count, 0, .count
+        else
+            wb.results .sig, top - .count, 0, .count, 0
+        end
+    else
+        if (.count == 1) & wb_terminal[0]
+            assert (w_ty[top - 1] == wb_any) | (w_ty[top - 1] == w_blk_res[frame]), "Wasm branch result type mismatch"
+        end
+        if .count == 2
+            wb.check_vector top
+        end
+    end
+end
+
+@says "The false path has the original parameters. With no explicit else, its input and output types must match slot for slot."
+rule wb.false_arm frame, explicit
+    if wb_shape[frame]
+        let .sig = wb_shape[frame] - 1
+        if explicit == 0
+            assert wb_inputs[.sig] == wb_outputs[.sig], "Wasm implicit else arity mismatch"
+        end
+        wb.restore_inputs .sig, 0, wb_inputs[.sig], explicit
+    else
+        assert explicit | (w_blk_res[frame] == void), "missing Wasm else"
+    end
+end
+
+rule wb.restore_inputs sig, first, count, explicit
+    if count == 1
+        let .key = sig * 65536 + first
+        if explicit
+            wl.push_ty wb_param_type[.key]
+        else
+            assert wb_param_type[.key] == wb_result_type[.key], "Wasm implicit else type mismatch"
+        end
+    else
+        if count > 1
+            let .half = count >> 1
+            wb.restore_inputs sig, first, .half, explicit
+            wb.restore_inputs sig, first + .half, count - .half, explicit
+        end
+    end
+end
+
+@says "A terminal arm can omit leading results. Values explicitly pushed above its floor must match the suffix of the signature."
+rule wb.check_arm frame
+    let .base = w_blk_sp[frame]
+    let .count = w_sp[0] - .base
+    if wb_shape[frame]
+        let .sig = wb_shape[frame] - 1
+        let .missing = wb_outputs[.sig] - .count
+        assert (.missing == 0) | (wb_terminal[0] & (.missing > 0)), "wrong Wasm result count"
+        if (.count > 0) & (.missing >= 0)
+            wb.results .sig, .base - .missing, .missing, .count, 0
+        end
+    else
+        if (wb_terminal[0] == 0) | (.count != 0)
+            let .ty = w_blk_res[frame]
+            let .width = (.ty != void) + (.ty == wb_vlo)
+            assert .count == .width, "wrong Wasm block result count"
+            if .width
+                assert (w_ty[.base] == .ty) | (w_ty[.base] == wb_any), "wrong Wasm block result type"
+                if .width == 2
+                    wb.check_vector w_sp[0]
+                end
+            end
+        end
+    end
+end
+
+@says "br_if consumes its arguments and pushes the label types back on fallthrough. A polymorphic operand now has a concrete type."
+rule wb.fallthrough frame
+    ghost w_sp[0] = w_sp[0] - w_arity[frame]
+    if wb_shape[frame]
+        let .sig = wb_shape[frame] - 1
+        if w_blk_kind[frame] == 2
+            wb.restore_inputs .sig, 0, wb_inputs[.sig], 1
+        else
+            wb.results .sig, 0, 0, wb_outputs[.sig], 1
+        end
+    else
+        if w_arity[frame] > 0
+            wl.push_ty w_blk_res[frame]
+            if w_arity[frame] == 2
+                wl.push_ty wb_vhi
+            end
+        end
+    end
+end
+
+@says "A repeating pair of single-byte depths needs only two edges. Check every byte before shortening the table. An out-of-range selector still takes the original default."
+rule wb.switch size
+    let .p = wb_pos[0]
+    ghost wb_periodic[0] = 0
+    if (size >= 32) & (.p + size < wb_body_end[0]) & (wb_body_end[0] <= len(wb_data[0]))
+        let .a = byteat(wb_data[0], .p)
+        let .b = byteat(wb_data[0], .p + 1)
+        if (.a < 128) & (.b < 128)
+            ghost wb_periodic[0] = 1
+            wb.pairs .p + 2, (size >> 1) - 1, .a, .b
+            if size & 1
+                ghost wb_periodic[0] = wb_periodic[0] & (byteat(wb_data[0], .p + size - 1) == .a)
+            end
+            if wb_periodic[0]
+                wb.table_begin 2
+                ghost wb_direct[0] = 0
+                set r0, size
+                jb r5, r0, .inside
+                set r5, 2
+                jmp .ready
+.inside:
+                set r0, 1
+                and r5, r0
+.ready:
+                wb.table_edge .a
+                wb.table_edge .b
+                ghost wb_pos[0] = .p + size
+            end
+        end
+    end
+    if wb_periodic[0] == 0
+        wb.table_begin size
+        if wb_terminal[0]
+            ghost wb_direct[0] = 0
+        else
+            wb.dispatch .p, size
+        end
+    end
+end
+
+rule wb.pairs pos, count, a, b
+    if wb_periodic[0]
+        if count == 1
+            ghost wb_periodic[0] = (byteat(wb_data[0], pos) == a) & (byteat(wb_data[0], pos + 1) == b)
+        else
+            let .half = count >> 1
+            wb.pairs pos, .half, a, b
+            wb.pairs pos + .half * 2, count - .half, a, b
+        end
+    end
+end

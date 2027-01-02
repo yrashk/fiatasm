@@ -1,0 +1,132 @@
+; wasm-float.fi – Portable scalar Wasm operations on IEEE 754 bit patterns.
+; Include after wasm-on-lira.fi. s0 is the next free operand slot. A unary
+; operation replaces the top slot, a binary operation consumes two and
+; leaves one. Preserve s1..s4. Scratch r0..r6. No host floating-point state.
+
+@says "Negation toggles just the sign bit. Absolute value clears it without quieting a signaling NaN."
+rule wl.float_sign ty, sign, toggle
+    wl.pop_ty ty
+    ld r0, [s0 + -8]
+    if toggle
+        set r1, sign
+        xor r0, r1
+    else
+        set r1, sign - 1
+        and r0, r1
+    end
+    wl.put_top ty
+end
+
+@says "Keep the magnitude and payload of the first operand and only the sign of the second"
+rule wl.copy_sign ty, sign
+    wl.pop2 ty
+    set r2, sign - 1
+    and r0, r2
+    set r2, sign
+    and r1, r2
+    or r0, r1
+    wl.put_top ty
+end
+
+@says "For non-NaNs the bit order is monotone after complementing negative encodings and flipping the sign of positive ones. This orders negative zero before positive zero."
+rule wl.float_extreme ty, sign, infinity, nan, maximum
+    wl.pop2 ty
+    set r2, sign - 1
+    set r3, infinity
+    mov r4, r0
+    mov r5, r1
+    and r4, r2
+    and r5, r2
+    jb r3, r4, .nan
+    jb r3, r5, .nan
+    set r3, sign
+    jb r0, r3, .positive_a
+    xor r4, r2
+    jmp .second
+.positive_a:
+    or r4, r3
+.second:
+    jb r1, r3, .positive_b
+    xor r5, r2
+    jmp .compare
+.positive_b:
+    or r5, r3
+.compare:
+    if maximum
+        jae r4, r5, .done
+    else
+        jae r5, r4, .done
+    end
+    mov r0, r1
+    jmp .done
+.nan:
+    set r0, nan
+.done:
+    wl.put_top ty
+end
+
+rule f32.neg => wl.float_sign f32, 0x80000000, 1
+rule f64.neg => wl.float_sign f64, 0x8000000000000000, 1
+rule f32.abs => wl.float_sign f32, 0x80000000, 0
+rule f64.abs => wl.float_sign f64, 0x8000000000000000, 0
+rule f32.copysign => wl.copy_sign f32, 0x80000000
+rule f64.copysign => wl.copy_sign f64, 0x8000000000000000
+rule f32.min => wl.float_extreme f32, 0x80000000, 0x7f800000, 0x7fc00000, 0
+rule f32.max => wl.float_extreme f32, 0x80000000, 0x7f800000, 0x7fc00000, 1
+rule f64.min => wl.float_extreme f64, 0x8000000000000000, 0x7ff0000000000000, 0x7ff8000000000000, 0
+rule f64.max => wl.float_extreme f64, 0x8000000000000000, 0x7ff0000000000000, 0x7ff8000000000000, 1
+
+@says "Normalize the integer magnitude to bit 63, then round once to nearest, ties to even. Add the implicit one into an exponent biased one low so carry from rounding renormalizes the result."
+rule wl.to_float src, dst, signed_int, fraction, bias, sign
+    wl.pop_ty src
+    ld r0, [s0 + -8]
+    if src == i32
+        if signed_int
+            wl.sext32 r0
+        else
+            wl.mask32
+        end
+    end
+    jeq r0, 0, .done
+    set r1, 0
+    if signed_int
+        jge r0, 0, .magnitude
+        sub r1, r0
+        mov r0, r1
+        set r1, sign
+    end
+.magnitude:
+    set r2, bias + 62
+.normalize:
+    jlt r0, 0, .round
+    shl r0, 1
+    sub r2, 1
+    jmp .normalize
+.round:
+    mov r3, r0
+    shl r3, fraction + 1
+    shr r0, 63 - fraction
+    set r4, 0x8000000000000000
+    jb r3, r4, .pack
+    jne r3, r4, .increment
+    mov r4, r0
+    and r4, 1
+    jeq r4, 0, .pack
+.increment:
+    add r0, 1
+.pack:
+    shl r2, fraction
+    add r0, r2
+    or r0, r1
+.done:
+    wl.put_top dst
+end
+
+rule f32.convert_i32_s => wl.to_float i32, f32, 1, 23, 127, 0x80000000
+rule f32.convert_i32_u => wl.to_float i32, f32, 0, 23, 127, 0x80000000
+rule f32.convert_i64_s => wl.to_float i64, f32, 1, 23, 127, 0x80000000
+rule f32.convert_i64_u => wl.to_float i64, f32, 0, 23, 127, 0x80000000
+rule f64.convert_i32_s => wl.to_float i32, f64, 1, 52, 1023, 0x8000000000000000
+rule f64.convert_i32_u => wl.to_float i32, f64, 0, 52, 1023, 0x8000000000000000
+rule f64.convert_i64_s => wl.to_float i64, f64, 1, 52, 1023, 0x8000000000000000
+rule f64.convert_i64_u => wl.to_float i64, f64, 0, 52, 1023, 0x8000000000000000

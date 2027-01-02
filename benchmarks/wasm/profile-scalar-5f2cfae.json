@@ -1,0 +1,965 @@
+{
+  "kind": "scalar",
+  "library_sha256": "511741a435e07ff6c4ac845e241f2f589f3c4ad0e035f9c281c3ef5239345bb5",
+  "cpu": 3,
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "period_ns": 4500000,
+  "timer": "CLOCK_THREAD_CPUTIME_ID, SIGEV_THREAD_ID, ucontext REG_RIP",
+  "offsets": "decimal byte offsets relative to fw_image, regions aligned to 128 bytes",
+  "limitations": "Statistical samples, subject to timer resolution, instruction skid, aliasing and preemption. Outside counts include callbacks and runtime. Profiled CPU time includes timer overhead and is not a benchmark. Timer continues during result checks and buffer resets.",
+  "seconds_per_export": 6.0,
+  "results": {
+    "mul_add64": {
+      "image_sha256": "5c61a0667a48b2edefa704c60d63a9684f3822577ca84682d1798393e5f515c6",
+      "image_bytes": 590,
+      "invocations": 6648,
+      "profiled_thread_ns": 6000490229,
+      "in_image": 1241,
+      "outside_image": 46,
+      "timer_overruns": 45,
+      "offset_counts": {
+        "85": 36,
+        "89": 35,
+        "97": 37,
+        "100": 1,
+        "104": 2,
+        "108": 2,
+        "117": 36,
+        "120": 10,
+        "124": 39,
+        "128": 4,
+        "131": 18,
+        "135": 1,
+        "147": 1,
+        "151": 62,
+        "155": 11,
+        "159": 71,
+        "163": 37,
+        "167": 3,
+        "192": 10,
+        "197": 3,
+        "206": 53,
+        "210": 33,
+        "215": 2,
+        "220": 2,
+        "225": 1,
+        "229": 3,
+        "244": 1,
+        "248": 1,
+        "252": 42,
+        "256": 44,
+        "278": 3,
+        "294": 1,
+        "297": 58,
+        "301": 46,
+        "305": 12,
+        "308": 1,
+        "312": 6,
+        "316": 3,
+        "330": 45,
+        "523": 98,
+        "525": 1,
+        "536": 4,
+        "554": 189,
+        "558": 42,
+        "569": 14,
+        "587": 67,
+        "589": 50
+      },
+      "regions_128_bytes": {
+        "0": 198,
+        "128": 359,
+        "256": 219,
+        "512": 465
+      },
+      "hot": [
+        {
+          "offset": 554,
+          "count": 189,
+          "instruction": "mov QWORD PTR [rbx+0x0],rdi"
+        },
+        {
+          "offset": 523,
+          "count": 98,
+          "instruction": "rex push rbp"
+        },
+        {
+          "offset": 159,
+          "count": 71,
+          "instruction": "mov QWORD PTR [rbx+0x10],rdx"
+        },
+        {
+          "offset": 587,
+          "count": 67,
+          "instruction": "rex pop rbp"
+        },
+        {
+          "offset": 151,
+          "count": 62,
+          "instruction": "mov QWORD PTR [rbx+0x0],rdi"
+        },
+        {
+          "offset": 297,
+          "count": 58,
+          "instruction": "mov QWORD PTR [rdi+0x0],rsi"
+        },
+        {
+          "offset": 206,
+          "count": 53,
+          "instruction": "add rdi,0x1"
+        },
+        {
+          "offset": 589,
+          "count": 50,
+          "instruction": "ret"
+        },
+        {
+          "offset": 301,
+          "count": 46,
+          "instruction": "rex mov edi,DWORD PTR [rbp+0x18]"
+        },
+        {
+          "offset": 330,
+          "count": 45,
+          "instruction": "cmp rdi,rsi"
+        },
+        {
+          "offset": 256,
+          "count": 44,
+          "instruction": "movabs rax,0xffffffff"
+        },
+        {
+          "offset": 252,
+          "count": 42,
+          "instruction": "sub rbx,0x10"
+        },
+        {
+          "offset": 558,
+          "count": 42,
+          "instruction": "add rbx,0x8"
+        },
+        {
+          "offset": 124,
+          "count": 39,
+          "instruction": "rex mov edx,DWORD PTR [rbp+0x28]"
+        },
+        {
+          "offset": 97,
+          "count": 37,
+          "instruction": "rex add esi,edx"
+        },
+        {
+          "offset": 163,
+          "count": 37,
+          "instruction": "add rbx,0x18"
+        }
+      ],
+      "node_rows": 10000,
+      "repeat": 16,
+      "expected_sha256": "bb80265893797bb9fc0dc8ded85667db43313442c2a6b9026c9379ee664d28ff",
+      "input_sha256": "0790a9d57d6c661f748377a1dc74b8fb572ad299610cb51c7b4742b2c0e85d76"
+    },
+    "gcd": {
+      "image_sha256": "5f945872d33d64c9391dd8aa6adafd419431afd81c4ba1ee14ad7ee2e308831b",
+      "image_bytes": 676,
+      "invocations": 214,
+      "profiled_thread_ns": 6011543781,
+      "in_image": 1321,
+      "outside_image": 6,
+      "timer_overruns": 8,
+      "offset_counts": {
+        "93": 9,
+        "101": 3,
+        "104": 1,
+        "108": 2,
+        "126": 2,
+        "130": 6,
+        "151": 1,
+        "192": 1,
+        "215": 4,
+        "220": 2,
+        "266": 2,
+        "284": 1,
+        "305": 2,
+        "527": 5,
+        "558": 7,
+        "577": 114,
+        "581": 1,
+        "598": 1,
+        "602": 14,
+        "605": 31,
+        "608": 81,
+        "614": 912,
+        "621": 1,
+        "627": 2,
+        "631": 24,
+        "636": 37,
+        "640": 50,
+        "644": 1,
+        "655": 3,
+        "673": 1
+      },
+      "regions_128_bytes": {
+        "0": 17,
+        "128": 14,
+        "256": 5,
+        "512": 1230,
+        "640": 55
+      },
+      "hot": [
+        {
+          "offset": 614,
+          "count": 912,
+          "instruction": "mov r11,rdx"
+        },
+        {
+          "offset": 577,
+          "count": 114,
+          "instruction": "rex mov edi,DWORD PTR [rbp+0x0]"
+        },
+        {
+          "offset": 608,
+          "count": 81,
+          "instruction": "xor rdx,rdx"
+        },
+        {
+          "offset": 640,
+          "count": 50,
+          "instruction": "mov QWORD PTR [rbx+0x0],rdi"
+        },
+        {
+          "offset": 636,
+          "count": 37,
+          "instruction": "rex mov edi,DWORD PTR [rbp+0x10]"
+        },
+        {
+          "offset": 605,
+          "count": 31,
+          "instruction": "mov rax,rdi"
+        },
+        {
+          "offset": 631,
+          "count": 24,
+          "instruction": "test rdi,rdi"
+        },
+        {
+          "offset": 602,
+          "count": 14,
+          "instruction": "mov r11,rsi"
+        },
+        {
+          "offset": 93,
+          "count": 9,
+          "instruction": "rex mov esi,DWORD PTR [rbp+0x0]"
+        },
+        {
+          "offset": 558,
+          "count": 7,
+          "instruction": "test rdi,rdi"
+        },
+        {
+          "offset": 130,
+          "count": 6,
+          "instruction": "add edx,0x4"
+        },
+        {
+          "offset": 527,
+          "count": 5,
+          "instruction": "rex push rbp"
+        },
+        {
+          "offset": 215,
+          "count": 4,
+          "instruction": "call 0x20f"
+        },
+        {
+          "offset": 101,
+          "count": 3,
+          "instruction": "rex add esi,edx"
+        },
+        {
+          "offset": 655,
+          "count": 3,
+          "instruction": "mov QWORD PTR [rsi+0x0],rdi"
+        },
+        {
+          "offset": 108,
+          "count": 2,
+          "instruction": "lea rcx,[rsi+0x4]"
+        }
+      ],
+      "node_rows": 10000,
+      "repeat": 16,
+      "expected_sha256": "4d32a1f71fe728c3184c4caf050c28de3886cefc1adb1da1870d2afc4551ef0a",
+      "input_sha256": "70580736091c125ffe21c9af2ba4f47d52eaa3f7cb217598de2a43b2c805511f"
+    },
+    "sum": {
+      "image_sha256": "580e603f1743003114da9b9234d37c464a93e6c5072ad424747058bd2870b62d",
+      "image_bytes": 613,
+      "invocations": 6510,
+      "profiled_thread_ns": 6000732069,
+      "in_image": 1285,
+      "outside_image": 26,
+      "timer_overruns": 22,
+      "offset_counts": {
+        "67": 22,
+        "71": 31,
+        "74": 18,
+        "78": 9,
+        "88": 53,
+        "106": 15,
+        "110": 5,
+        "114": 26,
+        "118": 4,
+        "136": 54,
+        "143": 1,
+        "148": 7,
+        "157": 11,
+        "161": 25,
+        "166": 2,
+        "171": 10,
+        "176": 2,
+        "180": 29,
+        "199": 27,
+        "203": 23,
+        "207": 25,
+        "217": 10,
+        "220": 1,
+        "229": 41,
+        "232": 2,
+        "245": 51,
+        "248": 26,
+        "252": 47,
+        "256": 24,
+        "263": 46,
+        "270": 1,
+        "463": 99,
+        "465": 1,
+        "497": 90,
+        "519": 2,
+        "545": 2,
+        "548": 142,
+        "552": 2,
+        "556": 57,
+        "567": 1,
+        "577": 115,
+        "581": 28,
+        "585": 10,
+        "592": 32,
+        "596": 1,
+        "610": 32,
+        "612": 23
+      },
+      "regions_128_bytes": {
+        "0": 183,
+        "128": 394,
+        "256": 71,
+        "384": 190,
+        "512": 447
+      },
+      "hot": [
+        {
+          "offset": 548,
+          "count": 142,
+          "instruction": "mov QWORD PTR [rbp+0x8],rdi"
+        },
+        {
+          "offset": 577,
+          "count": 115,
+          "instruction": "mov QWORD PTR [rbx+0x0],rdi"
+        },
+        {
+          "offset": 463,
+          "count": 99,
+          "instruction": "rex push rbp"
+        },
+        {
+          "offset": 497,
+          "count": 90,
+          "instruction": "add rsi,0x8"
+        },
+        {
+          "offset": 556,
+          "count": 57,
+          "instruction": "rex mov edx,DWORD PTR [rbp+0x0]"
+        },
+        {
+          "offset": 136,
+          "count": 54,
+          "instruction": "mov rsi,rbx"
+        },
+        {
+          "offset": 88,
+          "count": 53,
+          "instruction": "lea rcx,[rsi+0x4]"
+        },
+        {
+          "offset": 245,
+          "count": 51,
+          "instruction": "add rdi,r13"
+        },
+        {
+          "offset": 252,
+          "count": 47,
+          "instruction": "rex mov edi,DWORD PTR [rbp+0x10]"
+        },
+        {
+          "offset": 263,
+          "count": 46,
+          "instruction": "mov rsi,0x9c40"
+        },
+        {
+          "offset": 229,
+          "count": 41,
+          "instruction": "mov rdx,r14"
+        },
+        {
+          "offset": 592,
+          "count": 32,
+          "instruction": "mov QWORD PTR [rsi+0x0],rdi"
+        },
+        {
+          "offset": 610,
+          "count": 32,
+          "instruction": "rex pop rbp"
+        },
+        {
+          "offset": 71,
+          "count": 31,
+          "instruction": "rex add edi,esi"
+        },
+        {
+          "offset": 180,
+          "count": 29,
+          "instruction": "mov QWORD PTR [r12-0x8],rdi"
+        },
+        {
+          "offset": 581,
+          "count": 28,
+          "instruction": "add rbx,0x8"
+        }
+      ],
+      "node_rows": 10000,
+      "repeat": 16,
+      "expected_sha256": "955f2ac746facf6003bd80816416f63567574abf167dfe1220919da2edeabde5",
+      "input_sha256": "2a39aa218391c5357b78d2e83cff8b766d1c54a5bc364a3be3f8f48ba50d44af"
+    },
+    "popcnt": {
+      "image_sha256": "f8c56e7fb8c66b8a0615244851bbf0f56e04a653d1c8c3bc1f06bd24bcfc4eb1",
+      "image_bytes": 623,
+      "invocations": 6083,
+      "profiled_thread_ns": 6000073681,
+      "in_image": 1286,
+      "outside_image": 27,
+      "timer_overruns": 20,
+      "offset_counts": {
+        "71": 16,
+        "74": 5,
+        "78": 10,
+        "88": 11,
+        "92": 65,
+        "101": 1,
+        "106": 2,
+        "110": 9,
+        "114": 1,
+        "118": 9,
+        "136": 5,
+        "139": 69,
+        "157": 17,
+        "161": 1,
+        "166": 18,
+        "171": 7,
+        "180": 2,
+        "185": 77,
+        "199": 2,
+        "203": 10,
+        "207": 1,
+        "217": 19,
+        "229": 6,
+        "232": 59,
+        "248": 15,
+        "252": 4,
+        "256": 16,
+        "259": 1,
+        "263": 2,
+        "270": 54,
+        "463": 101,
+        "465": 1,
+        "488": 16,
+        "498": 77,
+        "527": 1,
+        "531": 102,
+        "544": 1,
+        "550": 1,
+        "557": 1,
+        "560": 7,
+        "570": 279,
+        "573": 2,
+        "587": 40,
+        "591": 8,
+        "595": 60,
+        "602": 7,
+        "606": 59,
+        "620": 9
+      },
+      "regions_128_bytes": {
+        "0": 129,
+        "128": 312,
+        "256": 73,
+        "384": 195,
+        "512": 577
+      },
+      "hot": [
+        {
+          "offset": 570,
+          "count": 279,
+          "instruction": "and rdi,rdx"
+        },
+        {
+          "offset": 531,
+          "count": 102,
+          "instruction": "movabs rdx,0x3333333333333333"
+        },
+        {
+          "offset": 463,
+          "count": 101,
+          "instruction": "rex push rbp"
+        },
+        {
+          "offset": 185,
+          "count": 77,
+          "instruction": "cmp rax,0x0"
+        },
+        {
+          "offset": 498,
+          "count": 77,
+          "instruction": "and rdi,rax"
+        },
+        {
+          "offset": 139,
+          "count": 69,
+          "instruction": "add rsi,0x8"
+        },
+        {
+          "offset": 92,
+          "count": 65,
+          "instruction": "cmp r14,rcx"
+        },
+        {
+          "offset": 595,
+          "count": 60,
+          "instruction": "mov rsi,rbp"
+        },
+        {
+          "offset": 232,
+          "count": 59,
+          "instruction": "sub rdx,rdi"
+        },
+        {
+          "offset": 606,
+          "count": 59,
+          "instruction": "mov rbx,rbp"
+        },
+        {
+          "offset": 270,
+          "count": 54,
+          "instruction": "cmp rdi,rsi"
+        },
+        {
+          "offset": 587,
+          "count": 40,
+          "instruction": "shr rdi,0x38"
+        },
+        {
+          "offset": 217,
+          "count": 19,
+          "instruction": "and rdi,rax"
+        },
+        {
+          "offset": 166,
+          "count": 18,
+          "instruction": "call 0x1cf"
+        },
+        {
+          "offset": 157,
+          "count": 17,
+          "instruction": "add rdi,0x1"
+        },
+        {
+          "offset": 71,
+          "count": 16,
+          "instruction": "rex add edi,esi"
+        }
+      ],
+      "node_rows": 10000,
+      "repeat": 16,
+      "expected_sha256": "533edf1ee0ca57e2232b37d798d7594396cb25eac87fad331f56280c4cc080ee",
+      "input_sha256": "2a39aa218391c5357b78d2e83cff8b766d1c54a5bc364a3be3f8f48ba50d44af"
+    },
+    "quotient": {
+      "image_sha256": "c875e30843a0c6050eb8338e6a2aa7c6b291e931c1c574bb3c20405c574c4b14",
+      "image_bytes": 837,
+      "invocations": 3591,
+      "profiled_thread_ns": 6001019807,
+      "in_image": 1313,
+      "outside_image": 17,
+      "timer_overruns": 3,
+      "offset_counts": {
+        "85": 24,
+        "89": 2,
+        "93": 2,
+        "97": 5,
+        "100": 6,
+        "104": 3,
+        "108": 6,
+        "117": 12,
+        "122": 31,
+        "126": 1,
+        "129": 1,
+        "133": 12,
+        "142": 2,
+        "147": 5,
+        "151": 2,
+        "155": 8,
+        "159": 26,
+        "163": 1,
+        "168": 1,
+        "181": 4,
+        "184": 1,
+        "188": 2,
+        "193": 2,
+        "202": 12,
+        "206": 27,
+        "211": 1,
+        "216": 1,
+        "221": 1,
+        "225": 11,
+        "230": 2,
+        "240": 5,
+        "244": 10,
+        "248": 13,
+        "252": 19,
+        "274": 10,
+        "277": 2,
+        "280": 5,
+        "290": 6,
+        "293": 14,
+        "297": 22,
+        "301": 2,
+        "304": 4,
+        "308": 9,
+        "312": 1,
+        "315": 9,
+        "319": 10,
+        "326": 15,
+        "369": 1,
+        "373": 1,
+        "519": 49,
+        "553": 55,
+        "586": 1,
+        "595": 54,
+        "627": 1,
+        "631": 2,
+        "643": 1,
+        "647": 65,
+        "651": 11,
+        "655": 1,
+        "685": 69,
+        "692": 2,
+        "710": 1,
+        "727": 41,
+        "730": 1,
+        "733": 1,
+        "746": 1,
+        "749": 351,
+        "752": 1,
+        "759": 8,
+        "762": 17,
+        "765": 28,
+        "768": 40,
+        "781": 4,
+        "785": 22,
+        "793": 2,
+        "797": 6,
+        "801": 17,
+        "805": 30,
+        "812": 1,
+        "816": 16,
+        "820": 5,
+        "823": 2,
+        "834": 10,
+        "836": 25
+      },
+      "regions_128_bytes": {
+        "0": 92,
+        "128": 169,
+        "256": 111,
+        "512": 162,
+        "640": 599,
+        "768": 180
+      },
+      "hot": [
+        {
+          "offset": 749,
+          "count": 351,
+          "instruction": "mov r11,rax"
+        },
+        {
+          "offset": 685,
+          "count": 69,
+          "instruction": "mov rdx,0xffffffff80000000"
+        },
+        {
+          "offset": 647,
+          "count": 65,
+          "instruction": "mov rsi,QWORD PTR [rbx-0x8]"
+        },
+        {
+          "offset": 553,
+          "count": 55,
+          "instruction": "add rsi,0x8"
+        },
+        {
+          "offset": 595,
+          "count": 54,
+          "instruction": "rex mov edi,DWORD PTR [rbp+0x0]"
+        },
+        {
+          "offset": 519,
+          "count": 49,
+          "instruction": "rex push rbp"
+        },
+        {
+          "offset": 727,
+          "count": 41,
+          "instruction": "xor rsi,r8"
+        },
+        {
+          "offset": 768,
+          "count": 40,
+          "instruction": "movabs rax,0xffffffff"
+        },
+        {
+          "offset": 122,
+          "count": 31,
+          "instruction": "rex mov edx,DWORD PTR [rbp+0x28]"
+        },
+        {
+          "offset": 805,
+          "count": 30,
+          "instruction": "add rbx,0x8"
+        },
+        {
+          "offset": 765,
+          "count": 28,
+          "instruction": "sub rdi,rcx"
+        },
+        {
+          "offset": 206,
+          "count": 27,
+          "instruction": "mov QWORD PTR [r12-0x8],rdi"
+        },
+        {
+          "offset": 159,
+          "count": 26,
+          "instruction": "add rbx,0x18"
+        },
+        {
+          "offset": 836,
+          "count": 25,
+          "instruction": "ret"
+        },
+        {
+          "offset": 85,
+          "count": 24,
+          "instruction": "rex mov edi,DWORD PTR [rbp+0x18]"
+        },
+        {
+          "offset": 297,
+          "count": 22,
+          "instruction": "rex mov edi,DWORD PTR [rbp+0x18]"
+        }
+      ],
+      "node_rows": 10000,
+      "repeat": 16,
+      "expected_sha256": "9da7971861d0e159cdf815677540f81f1f948a02f867a07429fb6343511c251f",
+      "input_sha256": "70580736091c125ffe21c9af2ba4f47d52eaa3f7cb217598de2a43b2c805511f"
+    },
+    "minimum64": {
+      "image_sha256": "6c0dd8bede1199710d279673b964af99675a3445f332683566d47efce53c3c97",
+      "image_bytes": 665,
+      "invocations": 3057,
+      "profiled_thread_ns": 6000388172,
+      "in_image": 1295,
+      "outside_image": 30,
+      "timer_overruns": 7,
+      "offset_counts": {
+        "85": 3,
+        "89": 51,
+        "93": 7,
+        "97": 23,
+        "100": 4,
+        "104": 17,
+        "108": 7,
+        "120": 1,
+        "124": 48,
+        "128": 17,
+        "131": 23,
+        "135": 1,
+        "144": 7,
+        "147": 9,
+        "151": 17,
+        "159": 34,
+        "163": 15,
+        "167": 9,
+        "172": 2,
+        "188": 1,
+        "192": 2,
+        "206": 27,
+        "210": 14,
+        "215": 9,
+        "220": 22,
+        "225": 12,
+        "229": 11,
+        "234": 7,
+        "244": 12,
+        "248": 12,
+        "256": 1,
+        "266": 17,
+        "269": 11,
+        "278": 14,
+        "281": 3,
+        "284": 14,
+        "294": 13,
+        "301": 4,
+        "305": 19,
+        "308": 8,
+        "312": 12,
+        "316": 4,
+        "319": 20,
+        "323": 9,
+        "330": 1,
+        "523": 79,
+        "536": 3,
+        "540": 6,
+        "548": 2,
+        "552": 116,
+        "556": 1,
+        "560": 1,
+        "572": 23,
+        "576": 4,
+        "583": 36,
+        "587": 2,
+        "595": 3,
+        "599": 13,
+        "603": 11,
+        "607": 3,
+        "621": 31,
+        "630": 16,
+        "633": 50,
+        "637": 246,
+        "640": 7,
+        "644": 53,
+        "648": 1,
+        "651": 4,
+        "655": 7,
+        "662": 2,
+        "664": 1
+      },
+      "regions_128_bytes": {
+        "0": 161,
+        "128": 263,
+        "256": 150,
+        "512": 646,
+        "640": 75
+      },
+      "hot": [
+        {
+          "offset": 637,
+          "count": 246,
+          "instruction": "mov rsi,rbp"
+        },
+        {
+          "offset": 552,
+          "count": 116,
+          "instruction": "mov QWORD PTR [rbx+0x8],rsi"
+        },
+        {
+          "offset": 523,
+          "count": 79,
+          "instruction": "rex push rbp"
+        },
+        {
+          "offset": 644,
+          "count": 53,
+          "instruction": "mov QWORD PTR [rsi+0x0],rdi"
+        },
+        {
+          "offset": 89,
+          "count": 51,
+          "instruction": "rex mov esi,DWORD PTR [rbp+0x0]"
+        },
+        {
+          "offset": 633,
+          "count": 50,
+          "instruction": "mov QWORD PTR [rbx-0x8],rdi"
+        },
+        {
+          "offset": 124,
+          "count": 48,
+          "instruction": "rex mov edx,DWORD PTR [rbp+0x28]"
+        },
+        {
+          "offset": 583,
+          "count": 36,
+          "instruction": "setl dil"
+        },
+        {
+          "offset": 159,
+          "count": 34,
+          "instruction": "mov QWORD PTR [rbx+0x10],rdx"
+        },
+        {
+          "offset": 621,
+          "count": 31,
+          "instruction": "and rdx,rax"
+        },
+        {
+          "offset": 206,
+          "count": 27,
+          "instruction": "add rdi,0x1"
+        },
+        {
+          "offset": 97,
+          "count": 23,
+          "instruction": "rex add esi,edx"
+        },
+        {
+          "offset": 131,
+          "count": 23,
+          "instruction": "lea rcx,[rdx+0x8]"
+        },
+        {
+          "offset": 572,
+          "count": 23,
+          "instruction": "mov rdi,QWORD PTR [rbx-0x10]"
+        },
+        {
+          "offset": 220,
+          "count": 22,
+          "instruction": "mov rdi,QWORD PTR [r12-0x8]"
+        },
+        {
+          "offset": 319,
+          "count": 20,
+          "instruction": "mov QWORD PTR [rbp+0x20],rdi"
+        }
+      ],
+      "node_rows": 10000,
+      "repeat": 16,
+      "expected_sha256": "a409e02624efe4f1953dddb193cb6a00c57008dbec9499c7bd6f84cb4a42b11b",
+      "input_sha256": "0790a9d57d6c661f748377a1dc74b8fb572ad299610cb51c7b4742b2c0e85d76"
+    }
+  },
+  "wasm_sha256": "61701b754c1d9166e366bf83308dfa033460d27444c414533258491224814866"
+}

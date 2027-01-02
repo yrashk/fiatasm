@@ -1,0 +1,58 @@
+; One page, maximal byte index and two-byte displacement. The second
+; source read must trap if its final byte crosses the page boundary.
+include "../../lib/wasm-mod.fi"
+wasm.module
+    wasm.types
+        wasm.sig11 i32, i32
+    wasm.types_end
+    wasm.funcs
+        wasm.func 0
+        wasm.func 0
+    wasm.funcs_end
+    wasm.memories
+        wasm.memory_bounded 1, 1
+    wasm.memories_end
+    wasm.exports
+        wasm.export_func "table", 0
+        wasm.export_func "edge", 1
+    wasm.exports_end
+    wasm.codes
+        wasm.body0
+            local.get 0
+            i32.load8_u 0, 1
+            i32.const 3
+            i32.shl
+            local.get 0
+            i64.load 0, 2
+            i64.store 3, 16383
+            local.get 0
+            i32.const -1
+            i32.add
+            local.set 0
+            local.get 0
+            i32.load8_u 0, 2
+            i32.const 3
+            i32.shl
+            i64.load 3, 16383
+            i32.wrap_i64
+        wasm.body_end
+        ; A three-byte displacement still needs the full address check.
+        ; Index 255 makes the last byte fall one byte beyond page zero.
+        wasm.body0
+            local.get 0
+            i32.load8_u 0, 0
+            i32.const 3
+            i32.shl
+            i64.load 0, 63489
+            i32.wrap_i64
+        wasm.body_end
+    wasm.codes_end
+    wasm.datas
+        wasm.data_i32 4
+            emit 1, 255, 42
+        wasm.data_end
+        wasm.data_i32 63489
+            emit 1, 42
+        wasm.data_end
+    wasm.datas_end
+wasm.endmodule

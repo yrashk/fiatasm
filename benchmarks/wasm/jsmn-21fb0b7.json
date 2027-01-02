@@ -1,0 +1,1698 @@
+{
+  "methodology": "Warm guest execution of four upstream C libraries on Linux x86-64.\n\nRequires clang with wasm-ld, Node and wasmtime==36.0.0. Example invocation\n  python3 spikes/wasm_projects_bench.py --baseline /tmp/perf278/base.so       --cache /tmp/projects278 --output /tmp/projects278/results.json\n\nUse --prepare-only to populate the cache and --offline to require local\nsources. For profiling, grow memory by four pages and put NAME.bin at the\nold end. Call batch_NAME(old_end) and compare the returned row count and\nNAME.out at old_end + 160000. All inputs are synthetic and deterministic.\n\nEach sample times one checked guest call including the guest loop, per-record\ndecoder/parser initialization and output writes. Source retrieval, compilation,\ninstantiation, input copies and checks are untimed. Node calls each kernel\nindividually. Every warmup and sample checks the entire output against Node.\nThree warmups precede rotated trials. Ratios above one mean the numerator\nengine took longer. Use a baseline and a current library built separately.\n",
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "cpu": 1,
+  "cpuinfo": "processor\t: 1\nvendor_id\t: GenuineIntel\ncpu family\t: 6\nmodel\t\t: 207\nmodel name\t: INTEL(R) XEON(R) PLATINUM 8573C\nstepping\t: 2\nmicrocode\t: 0x1\ncpu MHz\t\t: 2300.000\ncache size\t: 266240 KB\nphysical id\t: 0\nsiblings\t: 5\ncore id\t\t: 1\ncpu cores\t: 5\napicid\t\t: 1\ninitial apicid\t: 1\nfpu\t\t: yes\nfpu_exception\t: yes\ncpuid level\t: 28\nwp\t\t: yes\nflags\t\t: fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ss ht syscall nx pdpe1gb rdtscp lm constant_tsc rep_good nopl xtopology nonstop_tsc cpuid tsc_known_freq pni pclmulqdq ssse3 fma cx16 pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand hypervisor lahf_lm abm 3dnowprefetch cpuid_fault fsgsbase tsc_adjust bmi1 hle avx2 smep bmi2 erms invpcid rtm avx512f avx512dq rdseed adx smap avx512ifma clflushopt clwb avx512cd sha_ni avx512bw avx512vl xsaveopt xsavec xgetbv1 xsaves avx_vnni avx512_bf16 arat avx512vbmi umip waitpkg avx512_vbmi2 gfni vaes vpclmulqdq avx512_vnni avx512_bitalg avx512_vpopcntdq rdpid cldemote movdiri movdir64b fsrm serialize tsxldtrk avx512_fp16 arch_capabilities\nbugs\t\t: spectre_v1 spectre_v2 spec_store_bypass swapgs retbleed bhi spectre_v2_user its\nbogomips\t: 4600.00\nclflush size\t: 64\ncache_alignment\t: 64\naddress sizes\t: 46 bits physical, 57 bits virtual\npower management:",
+  "versions": {
+    "clang": "Debian clang version 18.1.8 (18+b1)",
+    "node": "v24.22.3"
+  },
+  "python": "3.12.14",
+  "wasmtime": "36.0.0",
+  "compiler": "Cranelift speed",
+  "seed": 106,
+  "rows": 512,
+  "input_stride": 304,
+  "output_width": 192,
+  "output_offset": 160000,
+  "fixture_sha256": {
+    "batch.c": "63f016ba43de772bac1f908b44adb986bb429c1fb3628a4904469f484b0a38a9",
+    "kernel.c": "f75c1510b2db42822a695983bedc01340d4af656066740cc6db76b77b316ed01",
+    "oracle.js": "49190adb1c653f4d951d747894ddfc6c3e9c524188955f99d54776cfa8e1cf41",
+    "stdlib.h": "8a9761e5497cc145eb3a8bb4d3a00719d449d200f63f6ba4bdaeffb7f96e8c05",
+    "string.h": "3a50f88b1dd8aef27eabbd0247746a08517e0fea907e34b6e7f1724f69ba1dc6"
+  },
+  "modules": {
+    "jsmn": {
+      "urls": {
+        "jsmn.h": "https://raw.githubusercontent.com/zserge/jsmn/v1.1.0/jsmn.h"
+      },
+      "source_sha256": {
+        "jsmn.h": "1ed6154dedf009212a08a397e9c4ed50a0ce31d5a8301bb294e137ae3188c13b"
+      },
+      "flags": [
+        "clang",
+        "--target=wasm32",
+        "-O2",
+        "-nostdlib",
+        "-Wl,--no-entry",
+        "-mbulk-memory",
+        "-DPROJECT_jsmn",
+        "-DKERNEL=kernel_jsmn",
+        "-DBATCH=batch_jsmn",
+        "-DROWS=512",
+        "-DSTRIDE=304",
+        "-DOUT=160000",
+        "-DWIDTH=192",
+        "-Wl,--export=kernel_jsmn",
+        "-Wl,--export=batch_jsmn"
+      ],
+      "wasm_sha256": "c9aaf6d4e99cc3192453a082057108b24e7d2b0aed4cdffc5d526dbc98ec20a7",
+      "wasm_bytes": 2443,
+      "input_sha256": "da373b035fb2eabc7e59642c3a184ba5490c5fea1ce8bc7b7abe1e3b16a5d585",
+      "result_sha256": "ca29deb4bef5af58e12340c210b84656bbd7473f1d4565cd9ebf4ec0b73e3419"
+    }
+  },
+  "samples": 90,
+  "warmups": 3,
+  "results": {
+    "jsmn": {
+      "calls_per_sample": 512,
+      "node_rows": 512,
+      "raw": [
+        {
+          "order": [
+            "baseline",
+            "current",
+            "wasmtime"
+          ],
+          "wall_ns": {
+            "baseline": 182980,
+            "current": 184991,
+            "wasmtime": 161476
+          },
+          "cpu_ns": {
+            "baseline": 183390,
+            "current": 186860,
+            "wasmtime": 161959
+          }
+        },
+        {
+          "order": [
+            "current",
+            "wasmtime",
+            "baseline"
+          ],
+          "wall_ns": {
+            "current": 155832,
+            "wasmtime": 156124,
+            "baseline": 195777
+          },
+          "cpu_ns": {
+            "current": 156332,
+            "wasmtime": 156630,
+            "baseline": 196207
+          }
+        },
+        {
+          "order": [
+            "wasmtime",
+            "baseline",
+            "current"
+          ],
+          "wall_ns": {
+            "wasmtime": 188947,
+            "baseline": 184924,
+            "current": 154658
+          },
+          "cpu_ns": {
+            "wasmtime": 189539,
+            "baseline": 185451,
+            "current": 155060
+          }
+        },
+        {
+          "order": [
+            "baseline",
+            "current",
+            "wasmtime"
+          ],
+          "wall_ns": {
+            "baseline": 183288,
+            "current": 155852,
+            "wasmtime": 151307
+          },
+          "cpu_ns": {
+            "baseline": 183780,
+            "current": 156404,
+            "wasmtime": 151713
+          }
+        },
+        {
+          "order": [
+            "current",
+            "wasmtime",
+            "baseline"
+          ],
+          "wall_ns": {
+            "current": 172801,
+            "wasmtime": 148719,
+            "baseline": 180708
+          },
+          "cpu_ns": {
+            "current": 173337,
+            "wasmtime": 149163,
+            "baseline": 181123
+          }
+        },
+        {
+          "order": [
+            "wasmtime",
+            "baseline",
+            "current"
+          ],
+          "wall_ns": {
+            "wasmtime": 178623,
+            "baseline": 179859,
+            "current": 174895
+          },
+          "cpu_ns": {
+            "wasmtime": 181645,
+            "baseline": 180304,
+            "current": 175477
+          }
+        },
+        {
+          "order": [
+            "baseline",
+            "current",
+            "wasmtime"
+          ],
+          "wall_ns": {
+            "baseline": 189564,
+            "current": 151770,
+            "wasmtime": 152480
+          },
+          "cpu_ns": {
+            "baseline": 189947,
+            "current": 152158,
+            "wasmtime": 152900
+          }
+        },
+        {
+          "order": [
+            "current",
+            "wasmtime",
+            "baseline"
+          ],
+          "wall_ns": {
+            "current": 234863,
+            "wasmtime": 198647,
+            "baseline": 200191
+          },
+          "cpu_ns": {
+            "current": 235774,
+            "wasmtime": 199320,
+            "baseline": 200646
+          }
+        },
+        {
+          "order": [
+            "wasmtime",
+            "baseline",
+            "current"
+          ],
+          "wall_ns": {
+            "wasmtime": 150464,
+            "baseline": 188352,
+            "current": 157267
+          },
+          "cpu_ns": {
+            "wasmtime": 150914,
+            "baseline": 188754,
+            "current": 157740
+          }
+        },
+        {
+          "order": [
+            "baseline",
+            "current",
+            "wasmtime"
+          ],
+          "wall_ns": {
+            "baseline": 210965,
+            "current": 156440,
+            "wasmtime": 152789
+          },
+          "cpu_ns": {
+            "baseline": 211558,
+            "current": 156898,
+            "wasmtime": 153197
+          }
+        },
+        {
+          "order": [
+            "current",
+            "wasmtime",
+            "baseline"
+          ],
+          "wall_ns": {
+            "current": 152421,
+            "wasmtime": 156559,
+            "baseline": 189153
+          },
+          "cpu_ns": {
+            "current": 152893,
+            "wasmtime": 156995,
+            "baseline": 189571
+          }
+        },
+        {
+          "order": [
+            "wasmtime",
+            "baseline",
+            "current"
+          ],
+          "wall_ns": {
+            "wasmtime": 172637,
+            "baseline": 187413,
+            "current": 153124
+          },
+          "cpu_ns": {
+            "wasmtime": 173191,
+            "baseline": 187808,
+            "current": 153546
+          }
+        },
+        {
+          "order": [
+            "baseline",
+            "current",
+            "wasmtime"
+          ],
+          "wall_ns": {
+            "baseline": 184878,
+            "current": 152606,
+            "wasmtime": 174855
+          },
+          "cpu_ns": {
+            "baseline": 185392,
+            "current": 153254,
+            "wasmtime": 175422
+          }
+        },
+        {
+          "order": [
+            "current",
+            "wasmtime",
+            "baseline"
+          ],
+          "wall_ns": {
+            "current": 145760,
+            "wasmtime": 152081,
+            "baseline": 196310
+          },
+          "cpu_ns": {
+            "current": 146538,
+            "wasmtime": 153139,
+            "baseline": 196705
+          }
+        },
+        {
+          "order": [
+            "wasmtime",
+            "baseline",
+            "current"
+          ],
+          "wall_ns": {
+            "wasmtime": 147474,
+            "baseline": 225268,
+            "current": 141175
+          },
+          "cpu_ns": {
+            "wasmtime": 147922,
+            "baseline": 226009,
+            "current": 141627
+          }
+        },
+        {
+          "order": [
+            "baseline",
+            "current",
+            "wasmtime"
+          ],
+          "wall_ns": {
+            "baseline": 387362,
+            "current": 187907,
+            "wasmtime": 231674
+          },
+          "cpu_ns": {
+            "baseline": 389372,
+            "current": 188576,
+            "wasmtime": 232668
+          }
+        },
+        {
+          "order": [
+            "current",
+            "wasmtime",
+            "baseline"
+          ],
+          "wall_ns": {
+            "current": 156358,
+            "wasmtime": 234242,
+            "baseline": 184241
+          },
+          "cpu_ns": {
+            "current": 156907,
+            "wasmtime": 235238,
+            "baseline": 184667
+          }
+        },
+        {
+          "order": [
+            "wasmtime",
+            "baseline",
+            "current"
+          ],
+          "wall_ns": {
+            "wasmtime": 166952,
+            "baseline": 389930,
+            "current": 302228
+          },
+          "cpu_ns": {
+            "wasmtime": 167453,
+            "baseline": 390971,
+            "current": 303930
+          }
+        },
+        {
+          "order": [
+            "baseline",
+            "current",
+            "wasmtime"
+          ],
+          "wall_ns": {
+            "baseline": 185640,
+            "current": 178560,
+            "wasmtime": 167787
+          },
+          "cpu_ns": {
+            "baseline": 186117,
+            "current": 179306,
+            "wasmtime": 168195
+          }
+        },
+        {
+          "order": [
+            "current",
+            "wasmtime",
+            "baseline"
+          ],
+          "wall_ns": {
+            "current": 151134,
+            "wasmtime": 147096,
+            "baseline": 189856
+          },
+          "cpu_ns": {
+            "current": 151530,
+            "wasmtime": 147525,
+            "baseline": 190281
+          }
+        },
+        {
+          "order": [
+            "wasmtime",
+            "baseline",
+            "current"
+          ],
+          "wall_ns": {
+            "wasmtime": 392278,
+            "baseline": 179848,
+            "current": 143571
+          },
+          "cpu_ns": {
+            "wasmtime": 394068,
+            "baseline": 180377,
+            "current": 143998
+          }
+        },
+        {
+          "order": [
+            "baseline",
+            "current",
+            "wasmtime"
+          ],
+          "wall_ns": {
+            "baseline": 250256,
+            "current": 191334,
+            "wasmtime": 155914
+          },
+          "cpu_ns": {
+            "baseline": 251019,
+            "current": 192016,
+            "wasmtime": 156468
+          }
+        },
+        {
+          "order": [
+            "current",
+            "wasmtime",
+            "baseline"
+          ],
+          "wall_ns": {
+            "current": 156352,
+            "wasmtime": 159670,
+            "baseline": 187011
+          },
+          "cpu_ns": {
+            "current": 156786,
+            "wasmtime": 160208,
+            "baseline": 187436
+          }
+        },
+        {
+          "order": [
+            "wasmtime",
+            "baseline",
+            "current"
+          ],
+          "wall_ns": {
+            "wasmtime": 180239,
+            "baseline": 352539,
+            "current": 303098
+          },
+          "cpu_ns": {
+            "wasmtime": 181032,
+            "baseline": 354600,
+            "current": 304462
+          }
+        },
+        {
+          "order": [
+            "baseline",
+            "current",
+            "wasmtime"
+          ],
+          "wall_ns": {
+            "baseline": 182410,
+            "current": 180535,
+            "wasmtime": 156892
+          },
+          "cpu_ns": {
+            "baseline": 182984,
+            "current": 181296,
+            "wasmtime": 157315
+          }
+        },
+        {
+          "order": [
+            "current",
+            "wasmtime",
+            "baseline"
+          ],
+          "wall_ns": {
+            "current": 153914,
+            "wasmtime": 148117,
+            "baseline": 507518
+          },
+          "cpu_ns": {
+            "current": 154357,
+            "wasmtime": 148623,
+            "baseline": 509416
+          }
+        },
+        {
+          "order": [
+            "wasmtime",
+            "baseline",
+            "current"
+          ],
+          "wall_ns": {
+            "wasmtime": 155549,
+            "baseline": 189037,
+            "current": 144734
+          },
+          "cpu_ns": {
+            "wasmtime": 156009,
+            "baseline": 194952,
+            "current": 145118
+          }
+        },
+        {
+          "order": [
+            "baseline",
+            "current",
+            "wasmtime"
+          ],
+          "wall_ns": {
+            "baseline": 217153,
+            "current": 277126,
+            "wasmtime": 161358
+          },
+          "cpu_ns": {
+            "baseline": 217668,
+            "current": 277931,
+            "wasmtime": 161812
+          }
+        },
+        {
+          "order": [
+            "current",
+            "wasmtime",
+            "baseline"
+          ],
+          "wall_ns": {
+            "current": 158499,
+            "wasmtime": 155240,
+            "baseline": 176205
+          },
+          "cpu_ns": {
+            "current": 158907,
+            "wasmtime": 155633,
+            "baseline": 176598
+          }
+        },
+        {
+          "order": [
+            "wasmtime",
+            "baseline",
+            "current"
+          ],
+          "wall_ns": {
+            "wasmtime": 192023,
+            "baseline": 197383,
+            "current": 235661
+          },
+          "cpu_ns": {
+            "wasmtime": 192913,
+            "baseline": 197867,
+            "current": 237462
+          }
+        },
+        {
+          "order": [
+            "baseline",
+            "current",
+            "wasmtime"
+          ],
+          "wall_ns": {
+            "baseline": 210265,
+            "current": 171354,
+            "wasmtime": 163739
+          },
+          "cpu_ns": {
+            "baseline": 210792,
+            "current": 171859,
+            "wasmtime": 164350
+          }
+        },
+        {
+          "order": [
+            "current",
+            "wasmtime",
+            "baseline"
+          ],
+          "wall_ns": {
+            "current": 258565,
+            "wasmtime": 154941,
+            "baseline": 199951
+          },
+          "cpu_ns": {
+            "current": 259472,
+            "wasmtime": 155425,
+            "baseline": 200350
+          }
+        },
+        {
+          "order": [
+            "wasmtime",
+            "baseline",
+            "current"
+          ],
+          "wall_ns": {
+            "wasmtime": 183295,
+            "baseline": 196275,
+            "current": 213871
+          },
+          "cpu_ns": {
+            "wasmtime": 184075,
+            "baseline": 196769,
+            "current": 214713
+          }
+        },
+        {
+          "order": [
+            "baseline",
+            "current",
+            "wasmtime"
+          ],
+          "wall_ns": {
+            "baseline": 197154,
+            "current": 169410,
+            "wasmtime": 194220
+          },
+          "cpu_ns": {
+            "baseline": 197615,
+            "current": 169921,
+            "wasmtime": 195022
+          }
+        },
+        {
+          "order": [
+            "current",
+            "wasmtime",
+            "baseline"
+          ],
+          "wall_ns": {
+            "current": 147534,
+            "wasmtime": 156919,
+            "baseline": 245030
+          },
+          "cpu_ns": {
+            "current": 148110,
+            "wasmtime": 157469,
+            "baseline": 246009
+          }
+        },
+        {
+          "order": [
+            "wasmtime",
+            "baseline",
+            "current"
+          ],
+          "wall_ns": {
+            "wasmtime": 155999,
+            "baseline": 276124,
+            "current": 154386
+          },
+          "cpu_ns": {
+            "wasmtime": 156453,
+            "baseline": 277202,
+            "current": 154823
+          }
+        },
+        {
+          "order": [
+            "baseline",
+            "current",
+            "wasmtime"
+          ],
+          "wall_ns": {
+            "baseline": 181964,
+            "current": 142287,
+            "wasmtime": 191223
+          },
+          "cpu_ns": {
+            "baseline": 182475,
+            "current": 142820,
+            "wasmtime": 191978
+          }
+        },
+        {
+          "order": [
+            "current",
+            "wasmtime",
+            "baseline"
+          ],
+          "wall_ns": {
+            "current": 159125,
+            "wasmtime": 164364,
+            "baseline": 363896
+          },
+          "cpu_ns": {
+            "current": 159690,
+            "wasmtime": 164880,
+            "baseline": 365970
+          }
+        },
+        {
+          "order": [
+            "wasmtime",
+            "baseline",
+            "current"
+          ],
+          "wall_ns": {
+            "wasmtime": 157576,
+            "baseline": 275949,
+            "current": 163341
+          },
+          "cpu_ns": {
+            "wasmtime": 158018,
+            "baseline": 277449,
+            "current": 163937
+          }
+        },
+        {
+          "order": [
+            "baseline",
+            "current",
+            "wasmtime"
+          ],
+          "wall_ns": {
+            "baseline": 193439,
+            "current": 180027,
+            "wasmtime": 180020
+          },
+          "cpu_ns": {
+            "baseline": 193847,
+            "current": 180530,
+            "wasmtime": 180584
+          }
+        },
+        {
+          "order": [
+            "current",
+            "wasmtime",
+            "baseline"
+          ],
+          "wall_ns": {
+            "current": 139708,
+            "wasmtime": 160715,
+            "baseline": 196109
+          },
+          "cpu_ns": {
+            "current": 140155,
+            "wasmtime": 161156,
+            "baseline": 196536
+          }
+        },
+        {
+          "order": [
+            "wasmtime",
+            "baseline",
+            "current"
+          ],
+          "wall_ns": {
+            "wasmtime": 147247,
+            "baseline": 213623,
+            "current": 239248
+          },
+          "cpu_ns": {
+            "wasmtime": 147664,
+            "baseline": 214186,
+            "current": 240697
+          }
+        },
+        {
+          "order": [
+            "baseline",
+            "current",
+            "wasmtime"
+          ],
+          "wall_ns": {
+            "baseline": 207313,
+            "current": 157690,
+            "wasmtime": 153466
+          },
+          "cpu_ns": {
+            "baseline": 207863,
+            "current": 158127,
+            "wasmtime": 153886
+          }
+        },
+        {
+          "order": [
+            "current",
+            "wasmtime",
+            "baseline"
+          ],
+          "wall_ns": {
+            "current": 182001,
+            "wasmtime": 156242,
+            "baseline": 201799
+          },
+          "cpu_ns": {
+            "current": 182653,
+            "wasmtime": 156720,
+            "baseline": 202232
+          }
+        },
+        {
+          "order": [
+            "wasmtime",
+            "baseline",
+            "current"
+          ],
+          "wall_ns": {
+            "wasmtime": 149065,
+            "baseline": 185263,
+            "current": 152851
+          },
+          "cpu_ns": {
+            "wasmtime": 149471,
+            "baseline": 185695,
+            "current": 153246
+          }
+        },
+        {
+          "order": [
+            "baseline",
+            "current",
+            "wasmtime"
+          ],
+          "wall_ns": {
+            "baseline": 210952,
+            "current": 151351,
+            "wasmtime": 160559
+          },
+          "cpu_ns": {
+            "baseline": 211475,
+            "current": 151758,
+            "wasmtime": 161146
+          }
+        },
+        {
+          "order": [
+            "current",
+            "wasmtime",
+            "baseline"
+          ],
+          "wall_ns": {
+            "current": 151457,
+            "wasmtime": 183000,
+            "baseline": 224526
+          },
+          "cpu_ns": {
+            "current": 151888,
+            "wasmtime": 183550,
+            "baseline": 225085
+          }
+        },
+        {
+          "order": [
+            "wasmtime",
+            "baseline",
+            "current"
+          ],
+          "wall_ns": {
+            "wasmtime": 157806,
+            "baseline": 182994,
+            "current": 150980
+          },
+          "cpu_ns": {
+            "wasmtime": 158246,
+            "baseline": 183382,
+            "current": 155598
+          }
+        },
+        {
+          "order": [
+            "baseline",
+            "current",
+            "wasmtime"
+          ],
+          "wall_ns": {
+            "baseline": 190052,
+            "current": 172036,
+            "wasmtime": 157619
+          },
+          "cpu_ns": {
+            "baseline": 190506,
+            "current": 172681,
+            "wasmtime": 158217
+          }
+        },
+        {
+          "order": [
+            "current",
+            "wasmtime",
+            "baseline"
+          ],
+          "wall_ns": {
+            "current": 150445,
+            "wasmtime": 241678,
+            "baseline": 187748
+          },
+          "cpu_ns": {
+            "current": 150894,
+            "wasmtime": 243279,
+            "baseline": 188172
+          }
+        },
+        {
+          "order": [
+            "wasmtime",
+            "baseline",
+            "current"
+          ],
+          "wall_ns": {
+            "wasmtime": 183069,
+            "baseline": 190103,
+            "current": 153988
+          },
+          "cpu_ns": {
+            "wasmtime": 183609,
+            "baseline": 190482,
+            "current": 154402
+          }
+        },
+        {
+          "order": [
+            "baseline",
+            "current",
+            "wasmtime"
+          ],
+          "wall_ns": {
+            "baseline": 254409,
+            "current": 161097,
+            "wasmtime": 173240
+          },
+          "cpu_ns": {
+            "baseline": 255343,
+            "current": 645684,
+            "wasmtime": 174184
+          }
+        },
+        {
+          "order": [
+            "current",
+            "wasmtime",
+            "baseline"
+          ],
+          "wall_ns": {
+            "current": 162316,
+            "wasmtime": 600223,
+            "baseline": 252173
+          },
+          "cpu_ns": {
+            "current": 255699,
+            "wasmtime": 604236,
+            "baseline": 253545
+          }
+        },
+        {
+          "order": [
+            "wasmtime",
+            "baseline",
+            "current"
+          ],
+          "wall_ns": {
+            "wasmtime": 188415,
+            "baseline": 310579,
+            "current": 152915
+          },
+          "cpu_ns": {
+            "wasmtime": 189155,
+            "baseline": 312111,
+            "current": 153379
+          }
+        },
+        {
+          "order": [
+            "baseline",
+            "current",
+            "wasmtime"
+          ],
+          "wall_ns": {
+            "baseline": 194755,
+            "current": 152360,
+            "wasmtime": 187417
+          },
+          "cpu_ns": {
+            "baseline": 195294,
+            "current": 152810,
+            "wasmtime": 188055
+          }
+        },
+        {
+          "order": [
+            "current",
+            "wasmtime",
+            "baseline"
+          ],
+          "wall_ns": {
+            "current": 139617,
+            "wasmtime": 155890,
+            "baseline": 309685
+          },
+          "cpu_ns": {
+            "current": 140020,
+            "wasmtime": 156280,
+            "baseline": 311519
+          }
+        },
+        {
+          "order": [
+            "wasmtime",
+            "baseline",
+            "current"
+          ],
+          "wall_ns": {
+            "wasmtime": 180266,
+            "baseline": 178584,
+            "current": 154791
+          },
+          "cpu_ns": {
+            "wasmtime": 181053,
+            "baseline": 179009,
+            "current": 155267
+          }
+        },
+        {
+          "order": [
+            "baseline",
+            "current",
+            "wasmtime"
+          ],
+          "wall_ns": {
+            "baseline": 192096,
+            "current": 150566,
+            "wasmtime": 187305
+          },
+          "cpu_ns": {
+            "baseline": 192515,
+            "current": 150979,
+            "wasmtime": 187821
+          }
+        },
+        {
+          "order": [
+            "current",
+            "wasmtime",
+            "baseline"
+          ],
+          "wall_ns": {
+            "current": 158057,
+            "wasmtime": 668229,
+            "baseline": 211821
+          },
+          "cpu_ns": {
+            "current": 158572,
+            "wasmtime": 670214,
+            "baseline": 212503
+          }
+        },
+        {
+          "order": [
+            "wasmtime",
+            "baseline",
+            "current"
+          ],
+          "wall_ns": {
+            "wasmtime": 215193,
+            "baseline": 208463,
+            "current": 257772
+          },
+          "cpu_ns": {
+            "wasmtime": 216531,
+            "baseline": 208834,
+            "current": 258824
+          }
+        },
+        {
+          "order": [
+            "baseline",
+            "current",
+            "wasmtime"
+          ],
+          "wall_ns": {
+            "baseline": 222426,
+            "current": 215198,
+            "wasmtime": 232381
+          },
+          "cpu_ns": {
+            "baseline": 223125,
+            "current": 216658,
+            "wasmtime": 233572
+          }
+        },
+        {
+          "order": [
+            "current",
+            "wasmtime",
+            "baseline"
+          ],
+          "wall_ns": {
+            "current": 144108,
+            "wasmtime": 299481,
+            "baseline": 190884
+          },
+          "cpu_ns": {
+            "current": 144530,
+            "wasmtime": 300664,
+            "baseline": 191383
+          }
+        },
+        {
+          "order": [
+            "wasmtime",
+            "baseline",
+            "current"
+          ],
+          "wall_ns": {
+            "wasmtime": 150145,
+            "baseline": 290550,
+            "current": 179213
+          },
+          "cpu_ns": {
+            "wasmtime": 150533,
+            "baseline": 291936,
+            "current": 179702
+          }
+        },
+        {
+          "order": [
+            "baseline",
+            "current",
+            "wasmtime"
+          ],
+          "wall_ns": {
+            "baseline": 218463,
+            "current": 150723,
+            "wasmtime": 154373
+          },
+          "cpu_ns": {
+            "baseline": 219164,
+            "current": 151242,
+            "wasmtime": 154814
+          }
+        },
+        {
+          "order": [
+            "current",
+            "wasmtime",
+            "baseline"
+          ],
+          "wall_ns": {
+            "current": 287559,
+            "wasmtime": 157017,
+            "baseline": 317233
+          },
+          "cpu_ns": {
+            "current": 289120,
+            "wasmtime": 157517,
+            "baseline": 318881
+          }
+        },
+        {
+          "order": [
+            "wasmtime",
+            "baseline",
+            "current"
+          ],
+          "wall_ns": {
+            "wasmtime": 156481,
+            "baseline": 193061,
+            "current": 214804
+          },
+          "cpu_ns": {
+            "wasmtime": 156921,
+            "baseline": 193472,
+            "current": 216288
+          }
+        },
+        {
+          "order": [
+            "baseline",
+            "current",
+            "wasmtime"
+          ],
+          "wall_ns": {
+            "baseline": 227776,
+            "current": 156516,
+            "wasmtime": 159170
+          },
+          "cpu_ns": {
+            "baseline": 228511,
+            "current": 157011,
+            "wasmtime": 159591
+          }
+        },
+        {
+          "order": [
+            "current",
+            "wasmtime",
+            "baseline"
+          ],
+          "wall_ns": {
+            "current": 156342,
+            "wasmtime": 246329,
+            "baseline": 192880
+          },
+          "cpu_ns": {
+            "current": 156744,
+            "wasmtime": 248016,
+            "baseline": 193287
+          }
+        },
+        {
+          "order": [
+            "wasmtime",
+            "baseline",
+            "current"
+          ],
+          "wall_ns": {
+            "wasmtime": 155587,
+            "baseline": 183599,
+            "current": 158034
+          },
+          "cpu_ns": {
+            "wasmtime": 156063,
+            "baseline": 184020,
+            "current": 163282
+          }
+        },
+        {
+          "order": [
+            "baseline",
+            "current",
+            "wasmtime"
+          ],
+          "wall_ns": {
+            "baseline": 308340,
+            "current": 155470,
+            "wasmtime": 154010
+          },
+          "cpu_ns": {
+            "baseline": 309499,
+            "current": 155918,
+            "wasmtime": 154523
+          }
+        },
+        {
+          "order": [
+            "current",
+            "wasmtime",
+            "baseline"
+          ],
+          "wall_ns": {
+            "current": 157783,
+            "wasmtime": 145264,
+            "baseline": 184208
+          },
+          "cpu_ns": {
+            "current": 158303,
+            "wasmtime": 145651,
+            "baseline": 184623
+          }
+        },
+        {
+          "order": [
+            "wasmtime",
+            "baseline",
+            "current"
+          ],
+          "wall_ns": {
+            "wasmtime": 231473,
+            "baseline": 193130,
+            "current": 155019
+          },
+          "cpu_ns": {
+            "wasmtime": 232777,
+            "baseline": 193511,
+            "current": 155434
+          }
+        },
+        {
+          "order": [
+            "baseline",
+            "current",
+            "wasmtime"
+          ],
+          "wall_ns": {
+            "baseline": 194007,
+            "current": 257705,
+            "wasmtime": 226091
+          },
+          "cpu_ns": {
+            "baseline": 194585,
+            "current": 258640,
+            "wasmtime": 227510
+          }
+        },
+        {
+          "order": [
+            "current",
+            "wasmtime",
+            "baseline"
+          ],
+          "wall_ns": {
+            "current": 152470,
+            "wasmtime": 145550,
+            "baseline": 343941
+          },
+          "cpu_ns": {
+            "current": 152894,
+            "wasmtime": 146026,
+            "baseline": 345531
+          }
+        },
+        {
+          "order": [
+            "wasmtime",
+            "baseline",
+            "current"
+          ],
+          "wall_ns": {
+            "wasmtime": 376771,
+            "baseline": 196911,
+            "current": 191473
+          },
+          "cpu_ns": {
+            "wasmtime": 378274,
+            "baseline": 197404,
+            "current": 192174
+          }
+        },
+        {
+          "order": [
+            "baseline",
+            "current",
+            "wasmtime"
+          ],
+          "wall_ns": {
+            "baseline": 221864,
+            "current": 155619,
+            "wasmtime": 163889
+          },
+          "cpu_ns": {
+            "baseline": 222615,
+            "current": 156103,
+            "wasmtime": 164277
+          }
+        },
+        {
+          "order": [
+            "current",
+            "wasmtime",
+            "baseline"
+          ],
+          "wall_ns": {
+            "current": 230466,
+            "wasmtime": 160867,
+            "baseline": 214180
+          },
+          "cpu_ns": {
+            "current": 232134,
+            "wasmtime": 161361,
+            "baseline": 214730
+          }
+        },
+        {
+          "order": [
+            "wasmtime",
+            "baseline",
+            "current"
+          ],
+          "wall_ns": {
+            "wasmtime": 171617,
+            "baseline": 187110,
+            "current": 141091
+          },
+          "cpu_ns": {
+            "wasmtime": 173083,
+            "baseline": 187553,
+            "current": 141572
+          }
+        },
+        {
+          "order": [
+            "baseline",
+            "current",
+            "wasmtime"
+          ],
+          "wall_ns": {
+            "baseline": 179564,
+            "current": 177856,
+            "wasmtime": 152525
+          },
+          "cpu_ns": {
+            "baseline": 179983,
+            "current": 178399,
+            "wasmtime": 153006
+          }
+        },
+        {
+          "order": [
+            "current",
+            "wasmtime",
+            "baseline"
+          ],
+          "wall_ns": {
+            "current": 157394,
+            "wasmtime": 153523,
+            "baseline": 243991
+          },
+          "cpu_ns": {
+            "current": 157914,
+            "wasmtime": 154086,
+            "baseline": 245485
+          }
+        },
+        {
+          "order": [
+            "wasmtime",
+            "baseline",
+            "current"
+          ],
+          "wall_ns": {
+            "wasmtime": 182888,
+            "baseline": 183240,
+            "current": 157019
+          },
+          "cpu_ns": {
+            "wasmtime": 183456,
+            "baseline": 183648,
+            "current": 157472
+          }
+        },
+        {
+          "order": [
+            "baseline",
+            "current",
+            "wasmtime"
+          ],
+          "wall_ns": {
+            "baseline": 186265,
+            "current": 177739,
+            "wasmtime": 171337
+          },
+          "cpu_ns": {
+            "baseline": 186720,
+            "current": 178243,
+            "wasmtime": 171866
+          }
+        },
+        {
+          "order": [
+            "current",
+            "wasmtime",
+            "baseline"
+          ],
+          "wall_ns": {
+            "current": 160466,
+            "wasmtime": 163503,
+            "baseline": 200765
+          },
+          "cpu_ns": {
+            "current": 160951,
+            "wasmtime": 164018,
+            "baseline": 201170
+          }
+        },
+        {
+          "order": [
+            "wasmtime",
+            "baseline",
+            "current"
+          ],
+          "wall_ns": {
+            "wasmtime": 150557,
+            "baseline": 191246,
+            "current": 143054
+          },
+          "cpu_ns": {
+            "wasmtime": 150998,
+            "baseline": 191651,
+            "current": 143578
+          }
+        },
+        {
+          "order": [
+            "baseline",
+            "current",
+            "wasmtime"
+          ],
+          "wall_ns": {
+            "baseline": 195140,
+            "current": 158194,
+            "wasmtime": 152132
+          },
+          "cpu_ns": {
+            "baseline": 195562,
+            "current": 158719,
+            "wasmtime": 152602
+          }
+        },
+        {
+          "order": [
+            "current",
+            "wasmtime",
+            "baseline"
+          ],
+          "wall_ns": {
+            "current": 156035,
+            "wasmtime": 171066,
+            "baseline": 196651
+          },
+          "cpu_ns": {
+            "current": 156440,
+            "wasmtime": 171602,
+            "baseline": 197094
+          }
+        },
+        {
+          "order": [
+            "wasmtime",
+            "baseline",
+            "current"
+          ],
+          "wall_ns": {
+            "wasmtime": 156923,
+            "baseline": 189725,
+            "current": 305622
+          },
+          "cpu_ns": {
+            "wasmtime": 157586,
+            "baseline": 190125,
+            "current": 307410
+          }
+        },
+        {
+          "order": [
+            "baseline",
+            "current",
+            "wasmtime"
+          ],
+          "wall_ns": {
+            "baseline": 190591,
+            "current": 151363,
+            "wasmtime": 161352
+          },
+          "cpu_ns": {
+            "baseline": 191115,
+            "current": 151789,
+            "wasmtime": 161788
+          }
+        },
+        {
+          "order": [
+            "current",
+            "wasmtime",
+            "baseline"
+          ],
+          "wall_ns": {
+            "current": 155538,
+            "wasmtime": 181081,
+            "baseline": 217704
+          },
+          "cpu_ns": {
+            "current": 155922,
+            "wasmtime": 181599,
+            "baseline": 218208
+          }
+        },
+        {
+          "order": [
+            "wasmtime",
+            "baseline",
+            "current"
+          ],
+          "wall_ns": {
+            "wasmtime": 151688,
+            "baseline": 185821,
+            "current": 140164
+          },
+          "cpu_ns": {
+            "wasmtime": 152131,
+            "baseline": 186288,
+            "current": 140578
+          }
+        }
+      ],
+      "summary": {
+        "wall_ns": {
+          "per_call": {
+            "baseline": {
+              "median": 382.701171875,
+              "mad": 24.28125,
+              "min": 344.150390625,
+              "max": 991.24609375
+            },
+            "current": {
+              "median": 306.1865234375,
+              "mad": 12.23046875,
+              "min": 272.689453125,
+              "max": 596.91796875
+            },
+            "wasmtime": {
+              "median": 314.6669921875,
+              "mad": 20.2490234375,
+              "min": 283.71875,
+              "max": 1305.134765625
+            }
+          },
+          "paired_ratios": {
+            "baseline_over_current": {
+              "median": 1.2434188489714417,
+              "mad": 0.13666790421024855,
+              "min": 0.6207831896918415,
+              "max": 3.2974128409371466
+            },
+            "current_over_wasmtime": {
+              "median": 0.982375710457267,
+              "mad": 0.10935498582600472,
+              "min": 0.23653118915820773,
+              "max": 1.9475921311726134
+            },
+            "baseline_over_wasmtime": {
+              "median": 1.21519300032987,
+              "mad": 0.1617193070752201,
+              "min": 0.3169886371288885,
+              "max": 3.426466914668809
+            }
+          }
+        },
+        "cpu_ns": {
+          "per_call": {
+            "baseline": {
+              "median": 383.5380859375,
+              "mad": 24.232421875,
+              "min": 344.91796875,
+              "max": 994.953125
+            },
+            "current": {
+              "median": 307.1123046875,
+              "mad": 15.4560546875,
+              "min": 273.4765625,
+              "max": 1261.1015625
+            },
+            "wasmtime": {
+              "median": 315.5751953125,
+              "mad": 20.37890625,
+              "min": 284.474609375,
+              "max": 1309.01171875
+            }
+          },
+          "paired_ratios": {
+            "baseline_over_current": {
+              "median": 1.2334069200693405,
+              "mad": 0.12819824592218965,
+              "min": 0.3954612472974396,
+              "max": 3.300245534702022
+            },
+            "current_over_wasmtime": {
+              "median": 0.9867076052500732,
+              "mad": 0.11424666050889853,
+              "min": 0.236599056420785,
+              "max": 3.7069076379001515
+            },
+            "baseline_over_wasmtime": {
+              "median": 1.2169005409805136,
+              "mad": 0.16205977929862903,
+              "min": 0.3170673844473556,
+              "max": 3.4275717755663657
+            }
+          }
+        }
+      },
+      "fiat_entry_bytes": {
+        "baseline": 8768,
+        "current": 7815
+      },
+      "input_sha256": "da373b035fb2eabc7e59642c3a184ba5490c5fea1ce8bc7b7abe1e3b16a5d585",
+      "result_sha256": "ca29deb4bef5af58e12340c210b84656bbd7473f1d4565cd9ebf4ec0b73e3419"
+    }
+  },
+  "libraries": {
+    "baseline": {
+      "path": "/tmp/wide/old.so",
+      "sha256": "641dd48c3e99c3ff9dd07b07c8c1e94501d7ff540e331d487a3aec5ba8bea9df"
+    },
+    "current": {
+      "path": "/tmp/cut/current.so",
+      "sha256": "511741a435e07ff6c4ac845e241f2f589f3c4ad0e035f9c281c3ef5239345bb5"
+    }
+  }
+}

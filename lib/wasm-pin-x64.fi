@@ -1,0 +1,224 @@
+; x64 Wasm local allocation. All references to selected i32 locals
+; use wc.get/set. Only integer loops with free scratch registers can pin
+; extra locals in t0, r5 and r4. Spill volatile pins at calls.
+; The host entry preserves r15 even if only nested functions pin locals.
+; No Wasm rule uses the Lira device table. Host calls preserve r15.
+
+@says "save r15 and one padding word to maintain SysV stack alignment"
+rule wl.save_extra
+    assert w_stateful[0], "pinned local requires stateful entry"
+    push ctx
+    push ctx
+end
+
+@says "select a fresh pin after establishing and zeroing this function's frame"
+rule wc.pin slot, x, y, z, a, b, c, e
+    ghost w_pin[0] = slot
+    ghost wc_head[0] = -1
+    ghost w_extra[0] = x
+    ghost w_extra[1] = y
+    ghost w_extra[2] = z
+    ghost w_vec[0] = a
+    ghost w_vec[1] = b
+    ghost w_vec[2] = c
+    ghost w_vec[3] = e
+    wl.restore_volatile
+    if slot != 255
+        ld4 ctx, [s1 + slot * 8]
+    end
+end
+
+; XMM0..8 are scratch for packed loop rules. Use the low word of
+; XMM9..12 for i32 locals. MOVD transfers only the low 32 bits of
+; each private slot. No stack rule ever reads a pinned local.
+@from "Intel SDM vol 2B, MOVD xmm,r/m32 and MOVD r/m32,xmm (66 0F 6E /r and 66 0F 7E /r)"
+@says "the caller owns its frame slots even during a recursive call"
+rule wc.transfer i, save
+    if i < 4
+        let .slot = w_vec[i]
+        if .slot != 255
+            let .v : xmm = 9 + i
+            emit 1, 0x66, 0x44, 0x0f, 0x6e + 16 * save
+            x.mem .v, s1, .slot * 8
+        end
+        wc.transfer i + 1, save
+    end
+end
+rule wl.save_volatile
+    if w_extra[0] != 255
+        st [s1 + w_extra[0] * 8], t0
+    end
+    if w_extra[1] != 255
+        st [s1 + w_extra[1] * 8], r5
+    end
+    if w_extra[2] != 255
+        st [s1 + w_extra[2] * 8], r4
+    end
+    wc.transfer 0, 1
+end
+rule wl.restore_volatile
+    if w_extra[0] != 255
+        ld4 t0, [s1 + w_extra[0] * 8]
+    end
+    if w_extra[1] != 255
+        ld4 r5, [s1 + w_extra[1] * 8]
+    end
+    if w_extra[2] != 255
+        ld4 r4, [s1 + w_extra[2] * 8]
+    end
+    wc.transfer 0, 0
+end
+
+@says "resolve the local at assembly time and zero extend i32 reads"
+rule wc.vec i, slot, d:reg, ty, write
+| (i == 4) | (slot >= 32)
+    if write
+        st [s1 + slot * 8], d
+    else
+        wc.frame_get d, slot, ty
+    end
+| w_vec[i] == slot
+    let .v : xmm = 9 + i
+    let .d : reg32 = d
+    if write
+        movd .v, .d
+    else
+        movd .d, .v
+    end
+|
+    wc.vec i + 1, slot, d, ty, write
+end
+
+@says "keep the caller's local and SysV alignment across a nested call"
+rule wl.save_caller
+    wl.save_volatile
+    if w_pin[0] != 255
+        push ctx
+        push ctx
+    end
+end
+
+@says "restore the caller before testing trap status, so both edges unwind identically"
+rule wl.restore_caller
+    wl.restore_volatile
+    if w_pin[0] != 255
+        pop ctx
+        pop ctx
+    end
+end
+
+@says "both return and trap unwind through the host epilogue"
+rule wl.restore_extra
+    pop ctx
+    pop ctx
+end
+
+@says "the selected slot is constant throughout the current function"
+rule wc.get d:reg, slot, ty
+    if (w_pin[0] != 255) & (slot == w_pin[0])
+        mov d, ctx
+    else
+        if (slot < 32) & (slot == w_extra[0])
+            mov d, t0
+        else
+            if (slot < 32) & (slot == w_extra[1])
+                mov d, r5
+            else
+                if (slot < 32) & (slot == w_extra[2])
+                    mov d, r4
+                else
+                    wc.vec 0, slot, d, ty, 0
+                end
+            end
+        end
+    end
+end
+rule wc.set slot, src:reg
+    if (w_pin[0] != 255) & (slot == w_pin[0])
+        mov ctx, src
+    else
+        if (slot < 32) & (slot == w_extra[0])
+            mov t0, src
+        else
+            if (slot < 32) & (slot == w_extra[1])
+                mov r5, src
+            else
+                if (slot < 32) & (slot == w_extra[2])
+                    mov r4, src
+                else
+                    wc.vec 0, slot, src, i32, 1
+                end
+            end
+        end
+    end
+end
+
+@says "the branch sees a committed stack, so the updated local needs no temporary copy"
+rule
+    wc.get d:reg, slot, i32
+    wc.const t:reg, v
+    wc.i32.add d, t
+    wc.set slot, d
+    br depth
+=> if (w_pin[0] != 255) & (slot == w_pin[0]) & (d != t)
+    wc.imm32 0, ctx, v
+    wc.tail depth
+end
+
+@from "Intel SDM vol 2B, MOVZX r32,r/m8 (0F B6 /r), REX.XB for r15 and r13"
+@says "use the pinned unsigned index directly after checking the exclusive end"
+rule wc.pinned_byte d:reg, o
+    wc.check ctx, o, 1
+    wc.fetch_byte d, o
+end
+
+rule
+    wc.get d:reg, slot, i32
+    wc.load1 d, o
+=> if (w_pin[0] != 255) & (slot == w_pin[0]) & fits(32, o)
+    wc.pinned_byte d, o
+end
+
+@says "a checked byte from the pinned address also proves a first page exists"
+rule
+    wc.get d:reg, slot, i32
+    wc.load1 d, o
+    wc.i32.shl_imm d, shift
+    wc.load8 d, offset
+=> if (w_pin[0] != 255) & (slot == w_pin[0]) & fits(32, o) & ((shift & 31) <= 3) & (offset + (255 << (shift & 31)) + 8 <= 65536)
+    wc.pinned_byte d, o
+    x.sib_rm 0x48, 0x8b, d, s3, d, 1 << (shift & 31), offset
+end
+
+@from "Intel SDM vol 2B, MOV r32,r/m32 (8B /r)"
+@says "combine the base and pinned index in the checked load"
+rule
+    wc.get d:reg, slot, i32
+    wc.load4 d, o
+=> if (w_pin[0] != 255) & (slot == w_pin[0]) & fits(32, o)
+    wc.check ctx, o, 4
+    x.sib_rm 0x40, 0x8b, d, s3, ctx, 1, o
+end
+
+@from "Intel SDM vol 2B, MOV r64,r/m64 (REX.W 8B /r)"
+@says "the address is still an i32 when the loaded value is an i64"
+rule
+    wc.get d:reg, slot, i32
+    wc.load8 d, o
+=> if (w_pin[0] != 255) & (slot == w_pin[0]) & fits(32, o)
+    wc.check ctx, o, 8
+    x.sib_rm 0x48, 0x8b, d, s3, ctx, 1, o
+end
+
+include "wasm-dispatch-x64.fi"
+include "wasm-affine-x64.fi"
+include "wasm-loop-x64.fi"
+include "wasm-switch-x64.fi"
+include "wasm-scan-x64.fi"
+include "wasm-insert-x64.fi"
+include "wasm-copy-x64.fi"
+include "wasm-transfer-x64.fi"
+include "wasm-bits-x64.fi"
+include "wasm-class-x64.fi"
+include "wasm-pixels-x64.fi"
+include "wasm-stride-x64.fi"

@@ -1,0 +1,201 @@
+; Dispatch a byte from the pinned address. r15 is the zero-extended
+; guest index and r13 is the base. Using r15 as the SIB base avoids a
+; displacement. Any invalid byte address still traps before table lookup.
+
+@from "Intel SDM vol 2B, MOVZX 0F B6 /r, SIB 0x2f with REX.XB selects r15 + r13"
+@says "an unsigned index less than the byte length can be read without computing an end"
+rule wc.opcode d:reg
+    jae ctx, s4, wasm.trap_oob
+    emit 1, 0x43 | ((d >> 3) << 2), 0x0f, 0xb6, ((d & 7) << 3) | 4, 0x2f
+end
+
+
+@says "Record the checked byte dispatch address, table base and original default path."
+rule
+    wc.get d:reg, slot, i32
+    wc.load1 d, 0
+    wc.selector d
+    wc.table count
+=> if (w_pin[0] != 255) & (slot == w_pin[0]) & (d != r6)
+    ghost wc_head[0] = $
+    wc.opcode d
+    wc.dispatch d, count
+    ghost wc_shared[0] = wc_base[0]
+    ghost wc_count[0] = count
+end
+
+@says "Replicate only the exact loop header with an unchanged stack. Reuse the original table and default branch."
+rule wc.tail depth
+    let .d = w_blk_depth[0] - 1 - depth
+    assert .d >= 0, "Wasm br depth out of range"
+    let .id = w_blk_id[.d]
+    if (w_blk_kind[.d] == 2) & (w_sp[0] == w_blk_sp[.d]) & (w_arity[.d] == 0)
+        if w_blk_start[.id] == wc_head[0]
+            wc.opcode r0
+            jae r0, wc_count[0], wc_shared[0] + wc_count[0] * 8
+            lea r6, wc_shared[0]
+            wc.lookup r0
+            wc.jump_rax
+        else
+            br depth
+        end
+    else
+        br depth
+    end
+end
+
+
+; Coalesce operand fetches only across other reads and private
+; temporaries. All failures here have the same memory trap. For a byte
+; index scaled by eight, the largest safe first-page displacement is
+; 65536 - 255 * 8 - 8 = 63488. The byte load proves that page exists.
+
+@from "Intel SDM vol 2B, MOVZX r32,r/m8 (0F B6 /r)"
+@says "caller has checked the entire span from the pinned index"
+rule wc.fetch_byte d:reg, o
+    emit 1, 0x43 | ((d >> 3) << 2), 0x0f, 0xb6
+    x.sib_mod d, s3, ctx, 1, o
+end
+
+@says "a successful byte load proves that a complete first page exists"
+rule wc.fetch_pair a:reg, b:reg, x, y
+    if x > y
+        wc.check ctx, x, 1
+    else
+        wc.check ctx, y, 1
+    end
+    wc.fetch_byte a, x
+    wc.fetch_byte b, y
+end
+
+@from "Intel SDM vol 2B, MOV r64,r/m64 and r/m64,r64 (REX.W 8B and 89 /r)"
+@says "fetch two table values from a common checked span"
+rule
+    wc.get a:reg, slot, i32
+    wc.load1 a, x
+    wc.i32.shl_imm a, shift
+    wc.load8 a, table
+    wc.get b:reg, slot, i32
+    wc.load1 b, y
+    wc.i32.shl_imm b, shift
+    wc.load8 b, table
+=> if (w_pin[0] != 255) & (slot == w_pin[0]) & (a != b) & fits(32, x) & fits(32, y) & ((shift & 31) == 3) & (table <= 63488)
+    wc.fetch_pair a, b, x, y
+    x.sib_rm 0x48, 0x8b, a, s3, a, 8, table
+    x.sib_rm 0x48, 0x8b, b, s3, b, 8, table
+end
+
+@from "Intel SDM vol 2B, MOV r64,r/m64 and r/m64,r64 (REX.W 8B and 89 /r)"
+@says "leave a scaled destination under the fetched value"
+rule
+    wc.get a:reg, slot, i32
+    wc.load1 a, x
+    wc.i32.shl_imm a, shift
+    wc.get b:reg, slot, i32
+    wc.load1 b, y
+    wc.i32.shl_imm b, shift
+    wc.load8 b, table
+=> if (w_pin[0] != 255) & (slot == w_pin[0]) & (a != b) & fits(32, x) & fits(32, y) & ((shift & 31) == 3) & (table <= 63488)
+    wc.fetch_pair a, b, x, y
+    x.sib_rm 0x48, 0x8b, b, s3, b, 8, table
+    shl a, 3
+end
+
+@from "Intel SDM vol 2B, MOV r64,r/m64 and r/m64,r64 (REX.W 8B and 89 /r)"
+@says "forward the scaled byte through its local and load both table values"
+rule
+    wc.get a:reg, slot, i32
+    wc.load1 a, x
+    wc.i32.shl_imm a, shift
+    wc.set tmp, a
+    wc.get b:reg, tmp, i32
+    wc.load8 b, table
+    wc.get c:reg, slot, i32
+    wc.load1 c, y
+    wc.i32.shl_imm c, shift
+    wc.load8 c, table
+=> if (w_pin[0] != 255) & (slot == w_pin[0]) & (a != b) & fits(32, x) & fits(32, y) & ((shift & 31) == 3) & (table <= 63488) & (slot != tmp) & (a != c) & (b != c)
+    wc.fetch_pair a, c, x, y
+    x.sib_rm 0x48, 0x8b, b, s3, a, 8, table
+    x.sib_rm 0x48, 0x8b, c, s3, c, 8, table
+    shl a, 3
+    wc.set tmp, a
+end
+
+@from "Intel SDM vol 2B, MOV r64,r/m64 and r/m64,r64 (REX.W 8B and 89 /r)"
+@says "fetch a byte and an immediate before committing the indexed store"
+rule
+    wc.get a:reg, slot, i32
+    wc.load1 a, x
+    wc.i32.shl_imm a, shift
+    wc.get b:reg, slot, i32
+    wc.load8 b, y
+    wc.byte_store8 a, b, table, bound
+=> if (w_pin[0] != 255) & (slot == w_pin[0]) & (a != b) & fits(32, x) & fits(32, y) & ((shift & 31) == 3) & (table <= 63488) & (x <= y)
+    wc.check ctx, y, 8
+    wc.fetch_byte a, x
+    x.sib_rm 0x48, 0x8b, b, s3, ctx, 1, y
+    x.sib_rm 0x48, 0x89, b, s3, a, 8, table
+end
+
+; The complete void if consumes the condition and leaves no operands.
+; No label inside the arms can be reached from outside this sequence.
+@from "Intel SDM vol 2B, MOV r32,r/m32 (8B /r)"
+@says "guard the absolute load and keep the relative increment on the other arm"
+rule
+    wc.spill cond:reg, 0, i32
+    add s0, 8
+    w.if void
+    wc.get d:reg, slot, i32
+    wc.load4 d, o
+    wc.set slot, d
+    w.else
+    wc.get d, slot, i32
+    wc.const t:reg, delta
+    wc.i32.add d, t
+    wc.set slot, d
+    finish
+    br depth
+=> if (w_pin[0] != 255) & (slot == w_pin[0]) & fits(32, o)
+    test cond, cond
+    jne .take
+    wc.imm32 0, ctx, delta
+    jmp .done
+.take:
+    wc.check ctx, o, 4
+    x.sib_rm 0x40, 0x8b, ctx, s3, ctx, 1, o
+.done:
+    wc.tail depth
+end
+
+; In byte dispatch handlers a compact SIB access moves later branch
+; sites. Keep the previous checked address sequence for plain accesses.
+@says "Use the checked exclusive end as the address in the dispatch region."
+rule wc.load1 d:reg, o
+| (wc_head[0] != -1) & (o == 0)
+    wc.addr d, 0, 1
+    ld1 d, [r3 + -1]
+|
+    wc.access wc.read1, d, d, o, 1
+end
+rule wc.load4 d:reg, o
+| (wc_head[0] != -1) & (o == 0)
+    wc.addr d, 0, 4
+    ld4 d, [r3 + -4]
+|
+    wc.access wc.read4, d, d, o, 4
+end
+rule wc.store1 a:reg, v:reg, o
+| (wc_head[0] != -1) & (o == 0)
+    wc.addr a, 0, 1
+    st1 [r3 + -1], v
+|
+    wc.access wc.write1, v, a, o, 1
+end
+rule wc.store4 a:reg, v:reg, o
+| (wc_head[0] != -1) & (o == 0)
+    wc.addr a, 0, 4
+    st4 [r3 + -4], v
+|
+    wc.access wc.write4, v, a, o, 4
+end

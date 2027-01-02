@@ -1,0 +1,1156 @@
+; wasm-on-lira.fi – Rule-driven WebAssembly-to-Lira compiler with checked runtime code.
+;
+; Layer: source-to-source translation rules over portable Lira (`lira-{x64,a64,rv64}.fi`).
+;
+; Purpose:
+;   Compiles WebAssembly assembly syntax directly into portable Lira (and therefore
+;   native x86-64, AArch64, and RISC-V 64 machine code) using Fiat rules and ghosts.
+;
+; Register & ABI contract (portable Lira only: r0..r6, s0..s4, ctx):
+;   s0  – Wasm operand stack pointer (grows up by 8 bytes per slot; top is [s0 - 8])
+;   s1  – Current function frame locals base pointer (8 bytes per local: [s1 + 8*n])
+;   s2  – Module globals base pointer (8 bytes per global: [s2 + 8*n])
+;   s3  – Linear memory 0 base pointer
+;   s4  – Linear memory 0 byte size (multiple of 65536)
+;   r0..r6 – Volatile scratch registers within each lowered Wasm instruction
+;
+; Compile-time ghost invariants (SPEC §5.2):
+;   - `w_sp[0]` tracks abstract operand stack depth; `w_ty[k]` tracks the value
+;     type (`i32` or `i64`) of each live stack slot. Underflow and type
+;     mismatches fail at assembly time via `assert`.
+;   - `w_loc_ty[n]` and `w_glob_ty[n]` track declared local and global types.
+;   - `w_blk_*` indexed ghost arrays track structured control blocks (`block`,
+;     `loop`, `w.if`, `w.else`, `finish`) and resolve forward branch targets
+;     using `last(w_blk_end[id])` / `last(w_blk_else[id])`.
+;
+; Runtime safety checks emitted:
+;   - Linear memory loads/stores check `ea = zext32(idx) + o` against `memsize`
+;     (`s4`) with overflow-safe bounds checks, trapping to `wasm.trap_oob`.
+;   - `div_s`, `div_u`, `rem_s`, `rem_u` check divide-by-zero (`wasm.trap_div0`)
+;     and signed `INT_MIN / -1` overflow (`wasm.trap_overflow`), while `rem_s`
+;     returns 0 on `INT_MIN % -1` per WebAssembly Core Spec 2.0 §4.3.2.
+;   - `unreachable` jumps to `wasm.trap_unreachable`.
+;   - All `i32` results are masked to 32 bits (`0xFFFFFFFF`).
+;
+; Host contract:
+;   The including program defines trap labels (`wasm.trap_unreachable`,
+;   `wasm.trap_div0`, `wasm.trap_overflow`, `wasm.trap_oob`) and initializes
+;   `s0..s4` before calling any compiled Wasm function.
+
+include "types.fi"
+
+; ---- WebAssembly value and block types (same constants as lib/wasm.fi) ----
+
+let i32     = 0x7F
+let i64     = 0x7E
+let f32     = 0x7D
+let f64     = 0x7C
+let funcref = 0x70
+let externref = 0x6F
+let void    = 0x40
+
+; ---- Internal ghost stack helpers ----
+
+@says "push abstract type ty onto compile-time Wasm validation stack"
+rule wl.push_ty ty
+    let .d = w_sp[0]
+    ghost w_ty[.d] = ty
+    ghost w_sp[0] = .d + 1
+end
+
+@says "pop and check top abstract type equals ty"
+rule wl.pop_ty ty
+    let .d = w_sp[0]
+    assert .d >= 1, "Wasm operand stack underflow"
+    assert w_ty[.d - 1] == ty, "Wasm operand type mismatch"
+    ghost w_sp[0] = .d - 1
+end
+
+@says "pop any value from abstract stack"
+rule wl.pop_any
+    let .d = w_sp[0]
+    assert .d >= 1, "Wasm operand stack underflow"
+    ghost w_sp[0] = .d - 1
+end
+
+@says "pop two values into r0 (lhs) and r1 (rhs), advancing s0 down by 8"
+rule wl.pop2 ty
+    wl.pop_ty ty
+    wl.pop_ty ty
+    ld r1, [s0 + -8]
+    ld r0, [s0 + -16]
+    sub s0, 8
+end
+
+@says "store r0 to top of stack [s0 + -8] and record type ty"
+rule wl.put_top ty
+    st [s0 + -8], r0
+    wl.push_ty ty
+end
+
+@says "zero-extend low 32 bits of r0"
+rule wl.mask32
+    set r6, 0xFFFFFFFF
+    and r0, r6
+end
+
+@says "sign-extend low 32 bits of reg to 64 bits"
+rule wl.sext32 reg:reg
+    shl reg, 32
+    sar reg, 32
+end
+
+; ---- Module / function / global declarations ----
+
+@says "initialize Wasm-on-Lira compile-time state"
+rule wl.init
+    ghost w_sp[0] = 0
+    ghost w_blk_depth[0] = 0
+    ghost w_seq[0] = 1
+    ghost w_nlocals[0] = 0
+    ghost w_nglobals[0] = 0
+end
+
+@says "declare type of global idx for compile-time checking"
+rule wl.global idx, ty
+    ghost w_glob_ty[idx] = ty
+    if idx >= w_nglobals[0]
+        ghost w_nglobals[0] = idx + 1
+    end
+end
+
+@says "declare signature of function idx (nparams, res_ty) for w.call"
+rule wl.fn_sig idx, nparams, res_ty
+    ghost w_fn_nparams[idx] = nparams
+    ghost w_fn_res[idx] = res_ty
+end
+
+@says "declare type of local idx inside current function"
+rule wl.local idx, ty
+    ghost w_loc_ty[idx] = ty
+    if idx >= w_nlocals[0]
+        ghost w_nlocals[0] = idx + 1
+    end
+end
+
+@says "begin a compiled Wasm function: callee frame uses caller's top nparams slots as locals[0..nparams-1]"
+rule wl.fn_begin idx, nparams, nextra, res_ty
+    let .id = w_seq[0]
+    ghost w_seq[0] = .id + 1
+    ghost w_sp[0] = 0
+    ghost w_blk_depth[0] = 1
+    ghost w_blk_id[0] = .id
+    ghost w_blk_kind[0] = 0
+    ghost w_blk_sp[0] = 0
+    ghost w_blk_res[0] = res_ty
+    ghost w_arity[0] = res_ty != void
+    ghost w_fn_addr[idx] = $
+    ghost w_fn_nparams[idx] = nparams
+    ghost w_fn_res[idx] = res_ty
+    ghost w_cur_res[0] = res_ty
+    begin
+    push s1
+    mov s1, s0
+    if nparams > 0
+        sub s1, nparams * 8
+    end
+    ; zero extra locals [nparams .. nparams + nextra - 1] and set s0 past locals
+    if nextra > 0
+        set r0, 0
+        wl.zero_locals nparams, nextra
+        add s0, nextra * 8
+    end
+end
+
+@says "zero count consecutive 8-byte local slots starting at slot base_idx"
+rule wl.zero_locals base_idx, count => wl.zero_range base_idx, count
+rule wl.zero_range base_idx, count
+    if count > 0
+        mov r1, s1
+        add r1, base_idx * 8
+        set r2, count
+.again:
+        st [r1 + 0], r0
+        add r1, 8
+        sub r2, 1
+        jne r2, 0, .again
+    end
+end
+
+@says "end a compiled Wasm function: place return value at [s1] (if any), restore s0 and s1, return"
+rule wl.fn_end
+    let .id = w_blk_id[0]
+    assert w_blk_depth[0] == 1, "unclosed Wasm control block at function end"
+.ret:
+    ghost w_blk_end[.id] = .ret
+    mov r1, s1
+    wl.move_results w_arity[0]
+    mov s0, s1
+    if w_arity[0] > 0
+        add s0, w_arity[0] * 8
+    end
+    set r6, 0
+    pop s1
+    return
+    ghost w_blk_depth[0] = 0
+end
+
+; ---- Control instructions ----
+
+@says "Wasm unreachable: jump to trap handler"
+rule unreachable => jmp wasm.trap_unreachable
+
+@says "Wasm nop: no-op"
+rule nop
+end
+
+@says "Wasm drop: discard top operand stack slot"
+rule drop
+    wl.pop_any
+    sub s0, 8
+end
+
+@says "Wasm select: pop c (i32), v2, v1; push v1 if c != 0 else v2"
+rule select
+    wl.pop_ty i32
+    let .d = w_sp[0]
+    assert .d >= 2, "Wasm select stack underflow"
+    let .t2 = w_ty[.d - 1]
+    let .t1 = w_ty[.d - 2]
+    assert .t1 == .t2, "Wasm select operand type mismatch"
+    ghost w_sp[0] = .d - 1
+    ld r2, [s0 + -8]
+    ld r1, [s0 + -16]
+    ld r0, [s0 + -24]
+    sub s0, 16
+    set r6, 0xFFFFFFFF
+    and r2, r6
+    jne r2, 0, .keep
+    mov r0, r1
+.keep:
+    st [s0 + -8], r0
+end
+
+@says "Wasm block: push structured block frame (br targets its finish)"
+rule block t
+    let .depth = w_blk_depth[0]
+    let .id = w_seq[0]
+    ghost w_seq[0] = .id + 1
+    ghost w_blk_id[.depth] = .id
+    ghost w_blk_kind[.depth] = 1
+    ghost w_blk_sp[.depth] = w_sp[0]
+    ghost w_blk_res[.depth] = t
+    ghost w_arity[.depth] = (t != void) & (w_blk_kind[.depth] != 2)
+    ghost w_blk_depth[0] = .depth + 1
+end
+
+@says "Wasm loop: push structured loop frame (br targets loop entry)"
+rule loop t
+    let .depth = w_blk_depth[0]
+    let .id = w_seq[0]
+    ghost w_seq[0] = .id + 1
+    ghost w_blk_id[.depth] = .id
+    ghost w_blk_kind[.depth] = 2
+    ghost w_blk_sp[.depth] = w_sp[0]
+    ghost w_blk_res[.depth] = t
+    ghost w_arity[.depth] = (t != void) & (w_blk_kind[.depth] != 2)
+    ghost w_blk_depth[0] = .depth + 1
+.loop_head:
+    ghost w_blk_start[.id] = .loop_head
+end
+
+@says "Wasm if: pop i32 condition, branch to else/finish when zero"
+rule w.if t
+    wl.pop_ty i32
+    let .depth = w_blk_depth[0]
+    let .id = w_seq[0]
+    ghost w_seq[0] = .id + 1
+    ghost w_blk_id[.depth] = .id
+    ghost w_blk_kind[.depth] = 3
+    ghost w_blk_sp[.depth] = w_sp[0]
+    ghost w_blk_res[.depth] = t
+    ghost w_arity[.depth] = (t != void) & (w_blk_kind[.depth] != 2)
+    ghost w_blk_has_else[.id] = 0
+    ghost w_blk_depth[0] = .depth + 1
+    ld r0, [s0 + -8]
+    sub s0, 8
+    wl.mask32
+    jeq r0, 0, last(w_blk_else[.id])
+end
+
+@says "Wasm else: jump past else-arm to finish, bind else label, restore entry stack"
+rule w.else
+    let .depth = w_blk_depth[0] - 1
+    assert .depth >= 1, "Wasm else outside if"
+    assert w_blk_kind[.depth] == 3, "Wasm else without matching if"
+    let .id = w_blk_id[.depth]
+    ghost w_blk_kind[.depth] = 4
+    ghost w_blk_has_else[.id] = 1
+    jmp last(w_blk_end[.id])
+.else_lbl:
+    ghost w_blk_else[.id] = .else_lbl
+    ghost w_sp[0] = w_blk_sp[.depth]
+end
+
+@says "Wasm end (finish): close innermost block/loop/if and bind end label"
+rule finish
+    let .depth = w_blk_depth[0] - 1
+    assert .depth >= 1, "Wasm finish without open block"
+    let .id = w_blk_id[.depth]
+    let .kind = w_blk_kind[.depth]
+    let .res = w_blk_res[.depth]
+    let .entry_sp = w_blk_sp[.depth]
+.end_lbl:
+    ghost w_blk_end[.id] = .end_lbl
+    if .kind == 3
+        ghost w_blk_else[.id] = .end_lbl
+    end
+    if .res != void
+        ghost w_ty[.entry_sp] = .res
+        ghost w_sp[0] = .entry_sp + 1
+    else
+        ghost w_sp[0] = .entry_sp
+    end
+    ghost w_blk_depth[0] = .depth
+end
+
+@says "The validator supplies block arities. Loop labels consume parameters, other labels consume results."
+rule wl.shape inputs, outputs
+    let .d = w_blk_depth[0] - 1
+    assert w_blk_sp[.d] >= inputs, "block argument stack underflow"
+    ghost w_blk_sp[.d] = w_blk_sp[.d] - inputs
+    if w_blk_kind[.d] == 2
+        ghost w_arity[.d] = inputs
+    else
+        ghost w_arity[.d] = outputs
+    end
+end
+
+@says "Move the top count slots down to r1. Copy low to high so overlapping sources remain readable."
+rule wl.move_results count
+    if count == 1
+        ld r0, [s0 + -8]
+        st [r1 + 0], r0
+    end
+    if count > 1
+        mov r2, s0
+        sub r2, count * 8
+        set r3, count
+.more:
+        ld r0, [r2 + 0]
+        st [r1 + 0], r0
+        add r1, 8
+        add r2, 8
+        sub r3, 1
+        jne r3, 0, .more
+    end
+end
+
+@says "Discard excess operands below the validated label arguments on the taken edge"
+rule br n
+    let .d = w_blk_depth[0] - 1 - n
+    assert .d >= 0, "Wasm br depth out of range"
+    let .id = w_blk_id[.d]
+    let .count = w_arity[.d]
+    let .extra = w_sp[0] - w_blk_sp[.d]
+    assert .extra >= .count, "Wasm branch argument underflow"
+    if (w_blk_kind[.d] != 2) & (.count == 1)
+        assert w_ty[w_sp[0] - 1] == w_blk_res[.d], "Wasm branch result type mismatch"
+    end
+    if .extra > .count
+        if .count > 0
+            mov r1, s0
+            sub r1, .extra * 8
+            wl.move_results .count
+        end
+        sub s0, (.extra - .count) * 8
+    end
+    if w_blk_kind[.d] == 2
+        jmp last(w_blk_start[.id])
+    else
+        jmp last(w_blk_end[.id])
+    end
+end
+
+@says "Consume the condition on both paths. Only the taken edge unwinds the operand stack."
+rule br_if n
+    wl.pop_ty i32
+    ld r0, [s0 + -8]
+    sub s0, 8
+    wl.mask32
+    jeq r0, 0, .fallthrough
+    br n
+.fallthrough:
+end
+
+@says "Read a br_table selector into r5. Each case keeps the same abstract stack for the next test."
+rule wl.switch
+    wl.pop_ty i32
+    ld r5, [s0 + -8]
+    sub s0, 8
+end
+
+@says "Dispatch one br_table index. The caller emits an unconditional br for the default."
+rule wl.case index, depth
+    set r0, index
+    jne r5, r0, .next
+    br depth
+.next:
+end
+
+@says "Wasm return: jump to current function epilogue"
+rule w.return
+    let .id = w_blk_id[0]
+    jmp last(w_blk_end[.id])
+end
+
+@says "Wasm call n: call compiled Wasm function n, updating abstract stack"
+rule w.call n
+    let .np = last(w_fn_nparams[n])
+    let .res = last(w_fn_res[n])
+    assert w_sp[0] >= .np, "Wasm call argument stack underflow"
+    ghost w_sp[0] = w_sp[0] - .np
+    call last(w_fn_addr[n])
+    if .res != void
+        wl.push_ty .res
+    end
+end
+
+; ---- Variable instructions ----
+
+@says "Wasm local.get n: push local[n] onto operand stack"
+rule local.get n
+    let .ty = w_loc_ty[n]
+    ld r0, [s1 + n * 8]
+    st [s0 + 0], r0
+    add s0, 8
+    wl.push_ty .ty
+end
+
+@says "Wasm local.set n: pop top of operand stack into local[n]"
+rule local.set n
+    let .ty = w_loc_ty[n]
+    wl.pop_ty .ty
+    ld r0, [s0 + -8]
+    sub s0, 8
+    st [s1 + n * 8], r0
+end
+
+@says "Wasm local.tee n: copy top of operand stack into local[n] without popping"
+rule local.tee n
+    let .ty = w_loc_ty[n]
+    assert w_sp[0] >= 1, "Wasm local.tee stack underflow"
+    assert w_ty[w_sp[0] - 1] == .ty, "Wasm local.tee type mismatch"
+    ld r0, [s0 + -8]
+    st [s1 + n * 8], r0
+end
+
+@says "Wasm global.get n: push global[n] onto operand stack"
+rule global.get n
+    let .ty = w_glob_ty[n]
+    ld r0, [s2 + n * 8]
+    st [s0 + 0], r0
+    add s0, 8
+    wl.push_ty .ty
+end
+
+@says "Wasm global.set n: pop top of operand stack into global[n]"
+rule global.set n
+    let .ty = w_glob_ty[n]
+    wl.pop_ty .ty
+    ld r0, [s0 + -8]
+    sub s0, 8
+    st [s2 + n * 8], r0
+end
+
+; ---- Constants ----
+
+@says "Wasm i32.const n: push zero-extended 32-bit constant"
+rule i32.const n
+    set r0, n & 0xFFFFFFFF
+    st [s0 + 0], r0
+    add s0, 8
+    wl.push_ty i32
+end
+
+@says "Wasm i64.const n: push 64-bit constant"
+rule i64.const n
+    set r0, n
+    st [s0 + 0], r0
+    add s0, 8
+    wl.push_ty i64
+end
+
+@says "Floating constants preserve their exact little-endian bits, including signaling NaN payloads"
+rule wl.float_const ty, bits
+    set r0, bits
+    if ty == f32
+        wl.mask32
+    end
+    st [s0 + 0], r0
+    add s0, 8
+    wl.push_ty ty
+end
+
+rule f32.const bits => wl.float_const f32, bits
+rule f64.const bits => wl.float_const f64, bits
+
+@says "Reinterpretation changes only the static type of an equal-width bit pattern"
+rule wl.reinterpret src, dst
+    wl.pop_ty src
+    wl.push_ty dst
+end
+
+rule f32.reinterpret_i32 => wl.reinterpret i32, f32
+rule f64.reinterpret_i64 => wl.reinterpret i64, f64
+rule i32.reinterpret_f32 => wl.reinterpret f32, i32
+rule i64.reinterpret_f64 => wl.reinterpret f64, i64
+
+; ---- Linear memory (bounds-checked!) ----
+
+@says "Wasm memory.size: push linear memory size in 64 KiB pages (memsize >> 16)"
+rule memory.size
+    mov r0, s4
+    shr r0, 16
+    st [s0 + 0], r0
+    add s0, 8
+    wl.push_ty i32
+end
+
+@says "Pop three i32 values into r0 (destination), r1 (source or fill value) and r2 (byte count)"
+rule wl.bulk_args
+    wl.pop_ty i32
+    wl.pop_ty i32
+    wl.pop_ty i32
+    ld4 r0, [s0 + -24]
+    ld4 r1, [s0 + -16]
+    ld4 r2, [s0 + -8]
+    sub s0, 24
+end
+
+@says "The sum of two zero-extended i32 values fits in r3. Empty ranges can start exactly at the end of memory."
+rule wl.bulk_range addr:reg
+    mov r3, addr
+    add r3, r2
+    jb s4, r3, wasm.trap_oob
+end
+
+@says "Validate both ranges before writing or skipping a self-copy. Copy downward when the destination is above the source to preserve overlapping bytes."
+rule memory.copy dst, src
+    assert (dst == 0) & (src == 0), "memory.copy requires memory zero"
+    wl.bulk_args
+    wl.bulk_range r0
+    wl.bulk_range r1
+    jeq r2, 0, .done
+    jeq r0, r1, .done
+    add r0, s3
+    add r1, s3
+    jb r0, r1, .forward
+    add r0, r2
+    add r1, r2
+.backward:
+    sub r0, 1
+    sub r1, 1
+    ld1 r3, [r1 + 0]
+    st1 [r0 + 0], r3
+    sub r2, 1
+    jne r2, 0, .backward
+    jmp .done
+.forward:
+    ld1 r3, [r1 + 0]
+    st1 [r0 + 0], r3
+    add r0, 1
+    add r1, 1
+    sub r2, 1
+    jne r2, 0, .forward
+.done:
+end
+
+@says "Check the entire range before repeating the low byte of the fill value"
+rule memory.fill mem
+    assert mem == 0, "memory.fill requires memory zero"
+    wl.bulk_args
+    wl.bulk_range r0
+    jeq r2, 0, .done
+    add r0, s3
+.again:
+    st1 [r0 + 0], r1
+    add r0, 1
+    sub r2, 1
+    jne r2, 0, .again
+.done:
+end
+
+@says "compute checked linear memory effective address in r0: ea = zext32(idx) + o, check ea + nb <= memsize"
+rule wl.mem_addr o, nb
+    wl.mask32
+    if o != 0
+        set r2, o & 0xFFFFFFFF
+        add r0, r2
+    end
+    jae r0, s4, wasm.trap_oob
+    mov r2, s4
+    sub r2, r0
+    jb r2, nb, wasm.trap_oob
+    add r0, s3
+end
+
+@says "Check the full access before loading. The memory type supplies width and sign extension. Signed i32 results occupy only the low half of a slot."
+rule wl.load ty, memty, offset
+    wl.pop_ty i32
+    ld r0, [s0 + -8]
+    wl.mem_addr offset, ty_size[memty]
+    load.tid r0, r0, 0, memty
+    if (ty == i32) & ty_signed[memty]
+        wl.mask32
+    end
+    wl.put_top ty
+end
+
+@says "Check the full width before any byte is written, including both bytes of a split 16-bit store"
+rule wl.store ty, memty, offset
+    wl.pop_ty ty
+    wl.pop_ty i32
+    ld r1, [s0 + -8]
+    ld r0, [s0 + -16]
+    sub s0, 16
+    wl.mem_addr offset, ty_size[memty]
+    store.tid r0, 0, r1, memty
+end
+
+; Alignment is a validated hint. Unaligned accesses have the same semantics.
+rule f32.load a, o => wl.load f32, t.u32, o
+rule f64.load a, o => wl.load f64, t.u64, o
+rule f32.store a, o => wl.store f32, t.u32, o
+rule f64.store a, o => wl.store f64, t.u64, o
+rule i32.load a, o => wl.load i32, t.u32, o
+rule i32.load8_u a, o => wl.load i32, t.u8, o
+rule i32.load8_s a, o => wl.load i32, t.i8, o
+rule i32.load16_u a, o => wl.load i32, t.u16, o
+rule i32.load16_s a, o => wl.load i32, t.i16, o
+rule i64.load a, o => wl.load i64, t.u64, o
+rule i64.load8_u a, o => wl.load i64, t.u8, o
+rule i64.load8_s a, o => wl.load i64, t.i8, o
+rule i64.load16_u a, o => wl.load i64, t.u16, o
+rule i64.load16_s a, o => wl.load i64, t.i16, o
+rule i64.load32_u a, o => wl.load i64, t.u32, o
+rule i64.load32_s a, o => wl.load i64, t.i32, o
+
+rule i32.store a, o => wl.store i32, t.u32, o
+rule i32.store8 a, o => wl.store i32, t.u8, o
+rule i32.store16 a, o => wl.store i32, t.u16, o
+rule i64.store a, o => wl.store i64, t.u64, o
+rule i64.store8 a, o => wl.store i64, t.u8, o
+rule i64.store16 a, o => wl.store i64, t.u16, o
+rule i64.store32 a, o => wl.store i64, t.u32, o
+
+; ---- i32 comparisons ----
+
+rule i32.eqz
+    wl.pop_ty i32
+    ld r0, [s0 + -8]
+    wl.mask32
+    cset.eq r0, r0, 0
+    wl.put_top i32
+end
+
+rule i32.eq
+    wl.pop2 i32
+    set r6, 0xFFFFFFFF
+    and r0, r6
+    and r1, r6
+    cset.eq r0, r0, r1
+    wl.put_top i32
+end
+
+rule i32.ne
+    wl.pop2 i32
+    set r6, 0xFFFFFFFF
+    and r0, r6
+    and r1, r6
+    cset.ne r0, r0, r1
+    wl.put_top i32
+end
+
+rule i32.lt_s
+    wl.pop2 i32
+    wl.sext32 r0
+    wl.sext32 r1
+    cset.lt r0, r0, r1
+    wl.put_top i32
+end
+
+rule i32.lt_u
+    wl.pop2 i32
+    set r6, 0xFFFFFFFF
+    and r0, r6
+    and r1, r6
+    cset.b r0, r0, r1
+    wl.put_top i32
+end
+
+rule i32.gt_s
+    wl.pop2 i32
+    wl.sext32 r0
+    wl.sext32 r1
+    cset.gt r0, r0, r1
+    wl.put_top i32
+end
+
+rule i32.gt_u
+    wl.pop2 i32
+    set r6, 0xFFFFFFFF
+    and r0, r6
+    and r1, r6
+    cset.b r0, r1, r0
+    wl.put_top i32
+end
+
+rule i32.le_s
+    wl.pop2 i32
+    wl.sext32 r0
+    wl.sext32 r1
+    cset.le r0, r0, r1
+    wl.put_top i32
+end
+
+rule i32.le_u
+    wl.pop2 i32
+    set r6, 0xFFFFFFFF
+    and r0, r6
+    and r1, r6
+    cset.ae r0, r1, r0
+    wl.put_top i32
+end
+
+rule i32.ge_s
+    wl.pop2 i32
+    wl.sext32 r0
+    wl.sext32 r1
+    cset.ge r0, r0, r1
+    wl.put_top i32
+end
+
+rule i32.ge_u
+    wl.pop2 i32
+    set r6, 0xFFFFFFFF
+    and r0, r6
+    and r1, r6
+    cset.ae r0, r0, r1
+    wl.put_top i32
+end
+
+; ---- i32 arithmetic & bitwise ----
+
+rule i32.add
+    wl.pop2 i32
+    add r0, r1
+    wl.mask32
+    wl.put_top i32
+end
+
+rule i32.sub
+    wl.pop2 i32
+    sub r0, r1
+    wl.mask32
+    wl.put_top i32
+end
+
+rule i32.mul
+    wl.pop2 i32
+    mul r0, r1
+    wl.mask32
+    wl.put_top i32
+end
+
+rule i32.and
+    wl.pop2 i32
+    and r0, r1
+    wl.mask32
+    wl.put_top i32
+end
+
+rule i32.or
+    wl.pop2 i32
+    or r0, r1
+    wl.mask32
+    wl.put_top i32
+end
+
+rule i32.xor
+    wl.pop2 i32
+    xor r0, r1
+    wl.mask32
+    wl.put_top i32
+end
+
+@says "Count set bits in r0 in parallel by pairs, nibbles and bytes. The high byte of the product sums all eight byte counts."
+rule wl.popcount64
+    mov r1, r0
+    shr r1, 1
+    set r2, 0x5555555555555555
+    and r1, r2
+    sub r0, r1
+    mov r1, r0
+    shr r1, 2
+    set r2, 0x3333333333333333
+    and r0, r2
+    and r1, r2
+    add r0, r1
+    mov r1, r0
+    shr r1, 4
+    add r0, r1
+    set r2, 0x0F0F0F0F0F0F0F0F
+    and r0, r2
+    set r2, 0x0101010101010101
+    mul r0, r2
+    shr r0, 56
+end
+
+@says "Propagate each one bit to all lower positions by doubling its span"
+rule wl.spread span, width
+    mov r1, r0
+    shr r1, span
+    or r0, r1
+    if span * 2 < width
+        wl.spread span * 2, width
+    end
+end
+
+@says "Count the complement of the propagated bits for clz, or the low ones of (x - 1) & ~x for ctz. Both give the full width on zero."
+rule wl.count ty, width, leading, trailing
+    wl.pop_ty ty
+    ld r0, [s0 + -8]
+    if width == 32
+        wl.mask32
+    end
+    if leading
+        wl.spread 1, width
+    end
+    if trailing
+        mov r1, r0
+        sub r1, 1
+        xor r0, -1
+        and r0, r1
+        if width == 32
+            wl.mask32
+        end
+    end
+    wl.popcount64
+    if leading
+        set r1, width
+        sub r1, r0
+        mov r0, r1
+    end
+    wl.put_top ty
+end
+
+rule i32.clz => wl.count i32, 32, 1, 0
+rule i32.ctz => wl.count i32, 32, 0, 1
+rule i32.popcnt => wl.count i32, 32, 0, 0
+rule i64.clz => wl.count i64, 64, 1, 0
+rule i64.ctz => wl.count i64, 64, 0, 1
+rule i64.popcnt => wl.count i64, 64, 0, 0
+
+@says "OR opposite shifts by n and -n modulo the operand width. Multiples of the width shift both copies by zero."
+rule wl.rotate ty, width, leftward
+    wl.pop2 ty
+    if width == 32
+        wl.mask32
+        and r1, 31
+    end
+    mov r2, r0
+    set r3, 0
+    sub r3, r1
+    if width == 32
+        and r3, 31
+    end
+    if leftward
+        shlv r0, r1
+        shrv r2, r3
+    else
+        shrv r0, r1
+        shlv r2, r3
+    end
+    or r0, r2
+    if width == 32
+        wl.mask32
+    end
+    wl.put_top ty
+end
+
+rule i32.rotl => wl.rotate i32, 32, 1
+rule i32.rotr => wl.rotate i32, 32, 0
+rule i64.rotl => wl.rotate i64, 64, 1
+rule i64.rotr => wl.rotate i64, 64, 0
+
+rule i32.shl
+    wl.pop2 i32
+    and r1, 31
+    shlv r0, r1
+    wl.mask32
+    wl.put_top i32
+end
+
+rule i32.shr_u
+    wl.pop2 i32
+    wl.mask32
+    and r1, 31
+    shrv r0, r1
+    wl.put_top i32
+end
+
+rule i32.shr_s
+    wl.pop2 i32
+    wl.sext32 r0
+    and r1, 31
+    sarv r0, r1
+    wl.mask32
+    wl.put_top i32
+end
+
+rule i32.div_u
+    wl.pop2 i32
+    set r6, 0xFFFFFFFF
+    and r0, r6
+    and r1, r6
+    jeq r1, 0, wasm.trap_div0
+    div r0, r1
+    wl.mask32
+    wl.put_top i32
+end
+
+rule i32.rem_u
+    wl.pop2 i32
+    set r6, 0xFFFFFFFF
+    and r0, r6
+    and r1, r6
+    jeq r1, 0, wasm.trap_div0
+    rem r0, r1
+    wl.mask32
+    wl.put_top i32
+end
+
+@says "For a sign mask of 0 or -1, (x xor mask) - mask conditionally negates x modulo 2^64. The unsigned magnitude of INT_MIN fits."
+rule wl.apply_sign value:reg, mask:reg
+    xor value, mask
+    sub value, mask
+end
+
+@says "Divide unsigned magnitudes and restore the quotient sign or the dividend sign for remainder. Only the quotient traps on INT_MIN / -1."
+rule wl.signed_div ty, quotient
+    wl.pop2 ty
+    if ty == i32
+        wl.sext32 r0
+        wl.sext32 r1
+    end
+    jeq r1, 0, wasm.trap_div0
+    if quotient
+        if ty == i32
+            set r2, -2147483648
+        else
+            set r2, 0x8000000000000000
+        end
+        jne r0, r2, .no_ovf
+        jeq r1, -1, wasm.trap_overflow
+.no_ovf:
+    end
+    mov r3, r0
+    sar r3, 63
+    mov r4, r1
+    sar r4, 63
+    wl.apply_sign r0, r3
+    wl.apply_sign r1, r4
+    if quotient
+        div r0, r1
+        xor r3, r4
+    else
+        rem r0, r1
+    end
+    wl.apply_sign r0, r3
+    if ty == i32
+        wl.mask32
+    end
+    wl.put_top ty
+end
+
+rule i32.div_s => wl.signed_div i32, 1
+rule i32.rem_s => wl.signed_div i32, 0
+rule i64.div_s => wl.signed_div i64, 1
+rule i64.rem_s => wl.signed_div i64, 0
+
+@says "Shift the selected sign bit to bit 63, replicate it, then zero the high half of an i32 slot"
+rule wl.extend_signed ty, bits
+    wl.pop_ty ty
+    ld r0, [s0 + -8]
+    shl r0, 64 - bits
+    sar r0, 64 - bits
+    if ty == i32
+        wl.mask32
+    end
+    wl.put_top ty
+end
+
+rule i32.extend8_s => wl.extend_signed i32, 8
+rule i32.extend16_s => wl.extend_signed i32, 16
+rule i64.extend8_s => wl.extend_signed i64, 8
+rule i64.extend16_s => wl.extend_signed i64, 16
+rule i64.extend32_s => wl.extend_signed i64, 32
+
+; ---- i64 comparisons, arithmetic & conversions ----
+
+rule i64.eqz
+    wl.pop_ty i64
+    ld r0, [s0 + -8]
+    cset.eq r0, r0, 0
+    wl.put_top i32
+end
+
+rule i64.eq
+    wl.pop2 i64
+    cset.eq r0, r0, r1
+    wl.put_top i32
+end
+
+rule i64.ne
+    wl.pop2 i64
+    cset.ne r0, r0, r1
+    wl.put_top i32
+end
+
+rule i64.lt_s
+    wl.pop2 i64
+    cset.lt r0, r0, r1
+    wl.put_top i32
+end
+
+rule i64.lt_u
+    wl.pop2 i64
+    cset.b r0, r0, r1
+    wl.put_top i32
+end
+
+rule i64.gt_s
+    wl.pop2 i64
+    cset.gt r0, r0, r1
+    wl.put_top i32
+end
+
+rule i64.gt_u
+    wl.pop2 i64
+    cset.b r0, r1, r0
+    wl.put_top i32
+end
+
+rule i64.le_s
+    wl.pop2 i64
+    cset.le r0, r0, r1
+    wl.put_top i32
+end
+
+rule i64.le_u
+    wl.pop2 i64
+    cset.ae r0, r1, r0
+    wl.put_top i32
+end
+
+rule i64.ge_s
+    wl.pop2 i64
+    cset.ge r0, r0, r1
+    wl.put_top i32
+end
+
+rule i64.ge_u
+    wl.pop2 i64
+    cset.ae r0, r0, r1
+    wl.put_top i32
+end
+
+rule i64.add
+    wl.pop2 i64
+    add r0, r1
+    wl.put_top i64
+end
+
+rule i64.sub
+    wl.pop2 i64
+    sub r0, r1
+    wl.put_top i64
+end
+
+rule i64.mul
+    wl.pop2 i64
+    mul r0, r1
+    wl.put_top i64
+end
+
+rule i64.and
+    wl.pop2 i64
+    and r0, r1
+    wl.put_top i64
+end
+
+rule i64.or
+    wl.pop2 i64
+    or r0, r1
+    wl.put_top i64
+end
+
+rule i64.xor
+    wl.pop2 i64
+    xor r0, r1
+    wl.put_top i64
+end
+
+rule i64.shl
+    wl.pop2 i64
+    shlv r0, r1
+    wl.put_top i64
+end
+
+rule i64.shr_u
+    wl.pop2 i64
+    shrv r0, r1
+    wl.put_top i64
+end
+
+rule i64.shr_s
+    wl.pop2 i64
+    sarv r0, r1
+    wl.put_top i64
+end
+
+rule i64.div_u
+    wl.pop2 i64
+    jeq r1, 0, wasm.trap_div0
+    div r0, r1
+    wl.put_top i64
+end
+
+rule i64.rem_u
+    wl.pop2 i64
+    jeq r1, 0, wasm.trap_div0
+    rem r0, r1
+    wl.put_top i64
+end
+
+rule i32.wrap_i64
+    wl.pop_ty i64
+    ld r0, [s0 + -8]
+    wl.mask32
+    wl.put_top i32
+end
+
+rule i64.extend_i32_u
+    wl.pop_ty i32
+    ld r0, [s0 + -8]
+    wl.mask32
+    wl.put_top i64
+end
+
+rule i64.extend_i32_s
+    wl.pop_ty i32
+    ld r0, [s0 + -8]
+    wl.sext32 r0
+    wl.put_top i64
+end

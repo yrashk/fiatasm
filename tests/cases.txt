@@ -1030,3 +1030,48 @@ emit 1, 42
 === a failed file read is not a zero-length string
 emit 1, len(file("."))
 --- ! cannot read
+=== byteat-string
+ghost word[0] = "ELF"
+emit 1, byteat(word[0], 0), byteat("ABC", 1 + 1), byteat(word[0], len(word[0])-1)
+---
+454346
+=== byteat-before
+emit 1, byteat("A", -1)
+--- ! unknown
+=== byteat-after
+emit 1, byteat("A", 1)
+--- ! unknown
+=== byteat-empty
+emit 1, byteat("", 0)
+--- ! unknown
+=== byteat-invalid-type
+emit 1, byteat(42, 0)
+--- ! unknown
+=== byteat-invalid-index
+emit 1, byteat("A", "0")
+--- ! unknown
+=== byteat-unit-image
+use "binary.fi" as B
+emit 1, byteat(bytes(B), 0), byteat(bytes(B), 1), byteat(bytes(B), 2)
+<<< binary.fi
+emit 1, 0, 255, byteat("AZ", 1)
+---
+00ff5a
+=== ghost-class-across-scratch-arena-refill
+let r : reg = 17
+rule copies n
+    if n == 0
+        ghost saved[0] = r
+        ghost saved[0] = r
+        ghost saved[0] = r
+    else
+        let .i = n - 1
+        copies .i
+        copies .i
+    end
+end
+copies 12
+let x : reg = saved[0]
+emit 1, x
+---
+11

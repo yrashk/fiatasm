@@ -1,0 +1,3 @@
+; Linux a64 test entry. See sum.fi for the slot ABI.
+include "../../lib/lira-a64.fi"
+include "sum.fi"

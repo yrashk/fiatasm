@@ -1,0 +1,47 @@
+; Keep the provider last so its full memory32 reservation is contiguous.
+include "../../lib/elf-seg.fi"
+let stride = 2097152
+rule check instance, target, status, value
+    lea r0, bss_start
+    set r1, instance * stride
+    add r0, r1
+    mov r1, r0
+    set r2, stride
+    add r1, r2
+    call target
+    jne r0, status, failed
+    if status == 0
+        lea r0, bss_start
+        set r1, instance * stride
+        add r0, r1
+        ld r1, [r0 + 0]
+        jne r1, value, failed
+    end
+end
+elf.text
+start:
+    check 2, provide, 0, 2
+    check 1, extend, 21, 0
+    check 2, grow, 0, 1
+    check 2, provide, 0, 2
+    check 1, extend, 0, 2
+    check 1, publish, 0, 2
+    check 0, size, 0, 3
+    set r0, 0
+    sys.exit
+failed:
+    set r0, 1
+    sys.exit
+grow:
+    emit 1, file(arg(0))
+provide:
+    emit 1, file(arg(1))
+extend:
+    emit 1, file(arg(2))
+publish:
+    emit 1, file(arg(3))
+size:
+    emit 1, file(arg(4))
+elf.data
+    emit 8, 0
+elf.end 3 * stride + 0x100000000

@@ -227,7 +227,7 @@ mutual
       match nm.bind fun u => w.syms[u.idx]!.unitBytes with
       | some b => return (.bytes b, p)
       | none   => return (.unknown, p)
-    if call && (s == kw.fits || s == kw.len || s == kw.file || s == kw.arg) then
+    if call && (s == kw.fits || s == kw.len || s == kw.file || s == kw.arg || s == kw.byteat) then
       let p := p + 1
       let (a, p1) ← evalExpr t p 1
       let mut p := p1
@@ -242,6 +242,14 @@ mutual
         match a.asInt64?, b.asInt64? with
         | some n, some v => return (Val.flag (fitsSigned n v), p)
         | _, _           => return (.unknown, p)
+      else if s == kw.byteat then
+        match a, b.asInt64? with
+        | .bytes bs, some idx =>
+          if idx < 0 then return (.unknown, p)
+          match bs[idx.toUInt64.toNat]? with
+          | some byte => return (Val.num (Int64.ofNat byte.toNat), p)
+          | none      => return (.unknown, p)
+        | _, _ => return (.unknown, p)
       else if s == kw.len then
         match a with
         | .bytes bs => return (Val.num (Int64.ofNat bs.size), p)

@@ -1,0 +1,59 @@
+; Each comparison leaves its bit clear on a taken branch. The two
+; offset expressions must use the original base even across i32 wrap.
+include "../lib/wasm-mod.fi"
+
+rule compare_bit op, bit
+    block void
+        local.get 0
+        local.get 1
+        op
+        br_if 0
+        local.get 2
+        i32.const bit
+        i32.or
+        local.set 2
+    finish
+end
+
+wasm.module
+    wasm.types
+        emit 1, 0x60, 2, i32, i32, 3, i32, i32, i32
+        ghost wasm_cnt[WASM_SEC_TYPE] = 1
+    wasm.types_end
+    wasm.funcs
+        wasm.func 0
+    wasm.funcs_end
+    wasm.exports
+        wasm.export_func "flags", 0
+    wasm.exports_end
+    wasm.codes
+        wasm.body
+            wasm.locals
+                wasm.local 5, i32
+            wasm.locals_end
+            loop void
+                compare_bit i32.lt_s, 1
+                compare_bit i32.le_s, 2
+                compare_bit i32.gt_s, 4
+                compare_bit i32.ge_s, 8
+                compare_bit i32.lt_u, 16
+                compare_bit i32.le_u, 32
+                compare_bit i32.gt_u, 64
+                compare_bit i32.ge_u, 128
+                compare_bit i32.eq, 256
+                compare_bit i32.ne, 512
+                local.get 0
+                i32.const -7
+                i32.add
+                local.set 3
+                local.get 0
+                i32.const 0x7fffffff
+                i32.add
+                local.set 4
+            finish
+            local.get 2
+            local.get 3
+            local.get 4
+        wasm.body_end
+    wasm.codes_end
+wasm.endmodule

@@ -1,0 +1,1349 @@
+{
+  "wasmtime": "36.0.0",
+  "wasmtime_compiler": "Cranelift speed, serial, default cache off",
+  "python": "3.12.14",
+  "host": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+  "affinity": [
+    2
+  ],
+  "fiat_revision": "e2fc8400521c3166b47965fd5482a2f0a532a193",
+  "fiat_library_sha256": "2c43825a0277aff4eceb3dd49c6dffa789a02ccda4c1de459a3ca47aa7af127f",
+  "iterations": 1000000,
+  "samples": 16,
+  "workloads": {
+    "sum": {
+      "wasm_bytes": 66,
+      "wasm_sha256": "a3860279a5aab9b578b730e00a028a6c2fbc3dba5b712b342f633054409c21f5",
+      "runtimes": {
+        "fiat": {
+          "samples": [
+            {
+              "compile_ns": 876983157,
+              "instantiate_ns": 32873,
+              "first_call_ns": 20594091,
+              "cold_total_ns": 897610121,
+              "warm_call_ns": 23254103,
+              "warm_ns_per_iteration": 23.254103,
+              "cpu_compile_ns": 349267141,
+              "cpu_instantiate_ns": 29049,
+              "cpu_first_call_ns": 11147744,
+              "cpu_cold_total_ns": 360443934,
+              "cpu_warm_call_ns": 10611742,
+              "cpu_warm_ns_per_iteration": 10.611742,
+              "warm_iterations_per_second": 43003163.78576288
+            },
+            {
+              "compile_ns": 446531351,
+              "instantiate_ns": 32413,
+              "first_call_ns": 30079053,
+              "cold_total_ns": 476642817,
+              "warm_call_ns": 25266854,
+              "warm_ns_per_iteration": 25.266854,
+              "cpu_compile_ns": 182098688,
+              "cpu_instantiate_ns": 29493,
+              "cpu_first_call_ns": 6094521,
+              "cpu_cold_total_ns": 188222702,
+              "cpu_warm_call_ns": 13168604,
+              "cpu_warm_ns_per_iteration": 13.168604,
+              "warm_iterations_per_second": 39577542.97388983
+            },
+            {
+              "compile_ns": 402113273,
+              "instantiate_ns": 34083,
+              "first_call_ns": 22460106,
+              "cold_total_ns": 424607462,
+              "warm_call_ns": 34818165,
+              "warm_ns_per_iteration": 34.818165,
+              "cpu_compile_ns": 160299938,
+              "cpu_instantiate_ns": 31374,
+              "cpu_first_call_ns": 9845558,
+              "cpu_cold_total_ns": 170176870,
+              "cpu_warm_call_ns": 17062104,
+              "cpu_warm_ns_per_iteration": 17.062104,
+              "warm_iterations_per_second": 28720640.504748024
+            },
+            {
+              "compile_ns": 388276331,
+              "instantiate_ns": 31105,
+              "first_call_ns": 24273802,
+              "cold_total_ns": 412581238,
+              "warm_call_ns": 20496802,
+              "warm_ns_per_iteration": 20.496802,
+              "cpu_compile_ns": 158484251,
+              "cpu_instantiate_ns": 28477,
+              "cpu_first_call_ns": 12868613,
+              "cpu_cold_total_ns": 171381341,
+              "cpu_warm_call_ns": 11410772,
+              "cpu_warm_ns_per_iteration": 11.410772,
+              "warm_iterations_per_second": 48788098.74828278
+            },
+            {
+              "compile_ns": 410516598,
+              "instantiate_ns": 37249,
+              "first_call_ns": 28822529,
+              "cold_total_ns": 439376376,
+              "warm_call_ns": 38996274,
+              "warm_ns_per_iteration": 38.996274,
+              "cpu_compile_ns": 168486048,
+              "cpu_instantiate_ns": 34455,
+              "cpu_first_call_ns": 12891631,
+              "cpu_cold_total_ns": 181412134,
+              "cpu_warm_call_ns": 9987248,
+              "cpu_warm_ns_per_iteration": 9.987248,
+              "warm_iterations_per_second": 25643475.57923098
+            },
+            {
+              "compile_ns": 466862872,
+              "instantiate_ns": 33783,
+              "first_call_ns": 27148956,
+              "cold_total_ns": 494045611,
+              "warm_call_ns": 47454580,
+              "warm_ns_per_iteration": 47.45458,
+              "cpu_compile_ns": 182157633,
+              "cpu_instantiate_ns": 30388,
+              "cpu_first_call_ns": 12264835,
+              "cpu_cold_total_ns": 194452856,
+              "cpu_warm_call_ns": 17691146,
+              "cpu_warm_ns_per_iteration": 17.691146,
+              "warm_iterations_per_second": 21072781.59452681
+            },
+            {
+              "compile_ns": 360156612,
+              "instantiate_ns": 73852,
+              "first_call_ns": 40272079,
+              "cold_total_ns": 400502543,
+              "warm_call_ns": 23499055,
+              "warm_ns_per_iteration": 23.499055,
+              "cpu_compile_ns": 150828253,
+              "cpu_instantiate_ns": 70095,
+              "cpu_first_call_ns": 10497970,
+              "cpu_cold_total_ns": 161396318,
+              "cpu_warm_call_ns": 12010076,
+              "cpu_warm_ns_per_iteration": 12.010076,
+              "warm_iterations_per_second": 42554902.73970591
+            },
+            {
+              "compile_ns": 323706080,
+              "instantiate_ns": 69650,
+              "first_call_ns": 22726552,
+              "cold_total_ns": 346502282,
+              "warm_call_ns": 25378450,
+              "warm_ns_per_iteration": 25.37845,
+              "cpu_compile_ns": 134573144,
+              "cpu_instantiate_ns": 67107,
+              "cpu_first_call_ns": 12722642,
+              "cpu_cold_total_ns": 147362893,
+              "cpu_warm_call_ns": 11373069,
+              "cpu_warm_ns_per_iteration": 11.373069,
+              "warm_iterations_per_second": 39403509.67060636
+            },
+            {
+              "compile_ns": 355471013,
+              "instantiate_ns": 47180,
+              "first_call_ns": 36845976,
+              "cold_total_ns": 392364169,
+              "warm_call_ns": 20147009,
+              "warm_ns_per_iteration": 20.147009,
+              "cpu_compile_ns": 137882079,
+              "cpu_instantiate_ns": 41727,
+              "cpu_first_call_ns": 16911643,
+              "cpu_cold_total_ns": 154835449,
+              "cpu_warm_call_ns": 12012896,
+              "cpu_warm_ns_per_iteration": 12.012896,
+              "warm_iterations_per_second": 49635159.24373687
+            },
+            {
+              "compile_ns": 310513575,
+              "instantiate_ns": 26510543,
+              "first_call_ns": 20251065,
+              "cold_total_ns": 357275183,
+              "warm_call_ns": 24718880,
+              "warm_ns_per_iteration": 24.71888,
+              "cpu_compile_ns": 124048115,
+              "cpu_instantiate_ns": 76271,
+              "cpu_first_call_ns": 10183793,
+              "cpu_cold_total_ns": 134308179,
+              "cpu_warm_call_ns": 15416547,
+              "cpu_warm_ns_per_iteration": 15.416547,
+              "warm_iterations_per_second": 40454907.34208022
+            },
+            {
+              "compile_ns": 342709424,
+              "instantiate_ns": 34120,
+              "first_call_ns": 53518422,
+              "cold_total_ns": 396261966,
+              "warm_call_ns": 25726812,
+              "warm_ns_per_iteration": 25.726812,
+              "cpu_compile_ns": 139372011,
+              "cpu_instantiate_ns": 31336,
+              "cpu_first_call_ns": 15351232,
+              "cpu_cold_total_ns": 154754579,
+              "cpu_warm_call_ns": 14603798,
+              "cpu_warm_ns_per_iteration": 14.603798,
+              "warm_iterations_per_second": 38869954.038611546
+            },
+            {
+              "compile_ns": 408034430,
+              "instantiate_ns": 5045020,
+              "first_call_ns": 20343680,
+              "cold_total_ns": 433423130,
+              "warm_call_ns": 21460847,
+              "warm_ns_per_iteration": 21.460847,
+              "cpu_compile_ns": 168098387,
+              "cpu_instantiate_ns": 66730,
+              "cpu_first_call_ns": 12066525,
+              "cpu_cold_total_ns": 180231642,
+              "cpu_warm_call_ns": 12432903,
+              "cpu_warm_ns_per_iteration": 12.432903,
+              "warm_iterations_per_second": 46596483.35408197
+            },
+            {
+              "compile_ns": 351517385,
+              "instantiate_ns": 6923059,
+              "first_call_ns": 17551789,
+              "cold_total_ns": 375992233,
+              "warm_call_ns": 21440335,
+              "warm_ns_per_iteration": 21.440335,
+              "cpu_compile_ns": 147758732,
+              "cpu_instantiate_ns": 1947012,
+              "cpu_first_call_ns": 10505438,
+              "cpu_cold_total_ns": 160211182,
+              "cpu_warm_call_ns": 12647516,
+              "cpu_warm_ns_per_iteration": 12.647516,
+              "warm_iterations_per_second": 46641062.27817802
+            },
+            {
+              "compile_ns": 314656432,
+              "instantiate_ns": 31104,
+              "first_call_ns": 27858247,
+              "cold_total_ns": 342545783,
+              "warm_call_ns": 23147533,
+              "warm_ns_per_iteration": 23.147533,
+              "cpu_compile_ns": 128764797,
+              "cpu_instantiate_ns": 28427,
+              "cpu_first_call_ns": 14970919,
+              "cpu_cold_total_ns": 143764143,
+              "cpu_warm_call_ns": 10727762,
+              "cpu_warm_ns_per_iteration": 10.727762,
+              "warm_iterations_per_second": 43201148.044588596
+            },
+            {
+              "compile_ns": 401347210,
+              "instantiate_ns": 36816,
+              "first_call_ns": 24759347,
+              "cold_total_ns": 426143373,
+              "warm_call_ns": 25693796,
+              "warm_ns_per_iteration": 25.693796,
+              "cpu_compile_ns": 158808599,
+              "cpu_instantiate_ns": 33815,
+              "cpu_first_call_ns": 12849829,
+              "cpu_cold_total_ns": 171692243,
+              "cpu_warm_call_ns": 12615324,
+              "cpu_warm_ns_per_iteration": 12.615324,
+              "warm_iterations_per_second": 38919901.130996756
+            },
+            {
+              "compile_ns": 471685804,
+              "instantiate_ns": 63556,
+              "first_call_ns": 27203668,
+              "cold_total_ns": 498953028,
+              "warm_call_ns": 44585088,
+              "warm_ns_per_iteration": 44.585088,
+              "cpu_compile_ns": 194595900,
+              "cpu_instantiate_ns": 35175,
+              "cpu_first_call_ns": 14207772,
+              "cpu_cold_total_ns": 208838847,
+              "cpu_warm_call_ns": 13009354,
+              "cpu_warm_ns_per_iteration": 13.009354,
+              "warm_iterations_per_second": 22429023.802756652
+            }
+          ],
+          "size": {
+            "entry_bytes": 416
+          },
+          "summary": {
+            "compile_ns": {
+              "median": 394811770.5,
+              "mean": 414442596.6875,
+              "sample_stdev": 133312730.78849125,
+              "sample_variance": 1.7772284190284742e+16
+            },
+            "instantiate_ns": {
+              "median": 37032.5,
+              "mean": 2439775.375,
+              "sample_stdev": 6737836.683397927,
+              "sample_variance": 45398443172142.78
+            },
+            "first_call_ns": {
+              "median": 25954151.5,
+              "mean": 27794335.125,
+              "sample_stdev": 9133490.49895223,
+              "sample_variance": 83420648694450.66
+            },
+            "cold_total_ns": {
+              "median": 418594350.0,
+              "mean": 444676707.1875,
+              "sample_stdev": 129856922.38731952,
+              "sample_variance": 1.6862820291906324e+16
+            },
+            "warm_call_ns": {
+              "median": 24992867.0,
+              "mean": 27880286.4375,
+              "sample_stdev": 8665648.338297294,
+              "sample_variance": 75093461123034.66
+            },
+            "warm_ns_per_iteration": {
+              "median": 24.992866999999997,
+              "mean": 27.8802864375,
+              "sample_stdev": 8.665648338297295,
+              "sample_variance": 75.09346112303466
+            },
+            "cpu_compile_ns": {
+              "median": 158646425.0,
+              "mean": 167845232.25,
+              "sample_stdev": 52420268.1125777,
+              "sample_variance": 2747884508994530.5
+            },
+            "cpu_instantiate_ns": {
+              "median": 34135.0,
+              "mean": 161308.1875,
+              "sample_stdev": 476497.5471300587,
+              "sample_variance": 227049912420.9625
+            },
+            "cpu_first_call_ns": {
+              "median": 12493738.5,
+              "mean": 12211291.5625,
+              "sample_stdev": 2572169.544979464,
+              "sample_variance": 6616056168119.862
+            },
+            "cpu_cold_total_ns": {
+              "median": 170779105.5,
+              "mean": 180217832,
+              "sample_stdev": 51886744.39016777,
+              "sample_variance": 2692234243410606.5
+            },
+            "cpu_warm_call_ns": {
+              "median": 12524113.5,
+              "mean": 12923803.8125,
+              "sample_stdev": 2228889.681091379,
+              "sample_variance": 4967949210475.629
+            },
+            "cpu_warm_ns_per_iteration": {
+              "median": 12.524113499999999,
+              "mean": 12.9238038125,
+              "sample_stdev": 2.2288896810913794,
+              "sample_variance": 4.967949210475631
+            },
+            "warm_iterations_per_second": {
+              "median": 40016225.157985024,
+              "mean": 38469484.676986516,
+              "sample_stdev": 9126868.331476407,
+              "sample_variance": 83299725540106.95
+            }
+          }
+        },
+        "wasmtime": {
+          "samples": [
+            {
+              "compile_ns": 8723890,
+              "instantiate_ns": 374029,
+              "first_call_ns": 27438840,
+              "cold_total_ns": 36536759,
+              "warm_call_ns": 656458,
+              "warm_ns_per_iteration": 0.656458,
+              "cpu_compile_ns": 5672063,
+              "cpu_instantiate_ns": 371830,
+              "cpu_first_call_ns": 2094876,
+              "cpu_cold_total_ns": 8138769,
+              "cpu_warm_call_ns": 655926,
+              "cpu_warm_ns_per_iteration": 0.655926,
+              "warm_iterations_per_second": 1523326701.7844248
+            },
+            {
+              "compile_ns": 1028621,
+              "instantiate_ns": 214863,
+              "first_call_ns": 4443642,
+              "cold_total_ns": 5687126,
+              "warm_call_ns": 6765441,
+              "warm_ns_per_iteration": 6.765441,
+              "cpu_compile_ns": 1029914,
+              "cpu_instantiate_ns": 213193,
+              "cpu_first_call_ns": 4445626,
+              "cpu_cold_total_ns": 5688733,
+              "cpu_warm_call_ns": 3376942,
+              "cpu_warm_ns_per_iteration": 3.376942,
+              "warm_iterations_per_second": 147810024.50542396
+            },
+            {
+              "compile_ns": 14618186,
+              "instantiate_ns": 25099406,
+              "first_call_ns": 536018,
+              "cold_total_ns": 40253610,
+              "warm_call_ns": 597900,
+              "warm_ns_per_iteration": 0.5979,
+              "cpu_compile_ns": 6450691,
+              "cpu_instantiate_ns": 3472629,
+              "cpu_first_call_ns": 536588,
+              "cpu_cold_total_ns": 10459908,
+              "cpu_warm_call_ns": 598545,
+              "cpu_warm_ns_per_iteration": 0.598545,
+              "warm_iterations_per_second": 1672520488.3759825
+            },
+            {
+              "compile_ns": 6910511,
+              "instantiate_ns": 158814,
+              "first_call_ns": 5707181,
+              "cold_total_ns": 12776506,
+              "warm_call_ns": 5164885,
+              "warm_ns_per_iteration": 5.164885,
+              "cpu_compile_ns": 2639213,
+              "cpu_instantiate_ns": 156901,
+              "cpu_first_call_ns": 1886451,
+              "cpu_cold_total_ns": 4682565,
+              "cpu_warm_call_ns": 1092622,
+              "cpu_warm_ns_per_iteration": 1.092622,
+              "warm_iterations_per_second": 193615153.09634194
+            },
+            {
+              "compile_ns": 2502247,
+              "instantiate_ns": 163822,
+              "first_call_ns": 665152,
+              "cold_total_ns": 3331221,
+              "warm_call_ns": 2460572,
+              "warm_ns_per_iteration": 2.460572,
+              "cpu_compile_ns": 2503202,
+              "cpu_instantiate_ns": 161963,
+              "cpu_first_call_ns": 665500,
+              "cpu_cold_total_ns": 3330665,
+              "cpu_warm_call_ns": 2463105,
+              "cpu_warm_ns_per_iteration": 2.463105,
+              "warm_iterations_per_second": 406409566.5560691
+            },
+            {
+              "compile_ns": 6048548,
+              "instantiate_ns": 146918,
+              "first_call_ns": 1058470,
+              "cold_total_ns": 7253936,
+              "warm_call_ns": 2492641,
+              "warm_ns_per_iteration": 2.492641,
+              "cpu_compile_ns": 1208240,
+              "cpu_instantiate_ns": 145595,
+              "cpu_first_call_ns": 1060006,
+              "cpu_cold_total_ns": 2413841,
+              "cpu_warm_call_ns": 2494075,
+              "cpu_warm_ns_per_iteration": 2.494075,
+              "warm_iterations_per_second": 401180916.1447637
+            },
+            {
+              "compile_ns": 33396446,
+              "instantiate_ns": 212913,
+              "first_call_ns": 628138,
+              "cold_total_ns": 34237497,
+              "warm_call_ns": 5055772,
+              "warm_ns_per_iteration": 5.055772,
+              "cpu_compile_ns": 8130458,
+              "cpu_instantiate_ns": 210475,
+              "cpu_first_call_ns": 628397,
+              "cpu_cold_total_ns": 8969330,
+              "cpu_warm_call_ns": 1471230,
+              "cpu_warm_ns_per_iteration": 1.47123,
+              "warm_iterations_per_second": 197793729.622301
+            },
+            {
+              "compile_ns": 9955985,
+              "instantiate_ns": 167745,
+              "first_call_ns": 665316,
+              "cold_total_ns": 10789046,
+              "warm_call_ns": 2483869,
+              "warm_ns_per_iteration": 2.483869,
+              "cpu_compile_ns": 3376651,
+              "cpu_instantiate_ns": 165852,
+              "cpu_first_call_ns": 665727,
+              "cpu_cold_total_ns": 4208230,
+              "cpu_warm_call_ns": 2485830,
+              "cpu_warm_ns_per_iteration": 2.48583,
+              "warm_iterations_per_second": 402597721.5384547
+            },
+            {
+              "compile_ns": 7881583,
+              "instantiate_ns": 7159463,
+              "first_call_ns": 605361,
+              "cold_total_ns": 15646407,
+              "warm_call_ns": 689346,
+              "warm_ns_per_iteration": 0.689346,
+              "cpu_compile_ns": 4498500,
+              "cpu_instantiate_ns": 225022,
+              "cpu_first_call_ns": 606374,
+              "cpu_cold_total_ns": 5329896,
+              "cpu_warm_call_ns": 689541,
+              "cpu_warm_ns_per_iteration": 0.689541,
+              "warm_iterations_per_second": 1450650326.5413885
+            },
+            {
+              "compile_ns": 6164238,
+              "instantiate_ns": 160545,
+              "first_call_ns": 646474,
+              "cold_total_ns": 6971257,
+              "warm_call_ns": 614241,
+              "warm_ns_per_iteration": 0.614241,
+              "cpu_compile_ns": 3145770,
+              "cpu_instantiate_ns": 159742,
+              "cpu_first_call_ns": 646862,
+              "cpu_cold_total_ns": 3952374,
+              "cpu_warm_call_ns": 614011,
+              "cpu_warm_ns_per_iteration": 0.614011,
+              "warm_iterations_per_second": 1628025481.854842
+            },
+            {
+              "compile_ns": 2275364,
+              "instantiate_ns": 5452404,
+              "first_call_ns": 2077842,
+              "cold_total_ns": 9805610,
+              "warm_call_ns": 2828811,
+              "warm_ns_per_iteration": 2.828811,
+              "cpu_compile_ns": 2276930,
+              "cpu_instantiate_ns": 240294,
+              "cpu_first_call_ns": 2080165,
+              "cpu_cold_total_ns": 4597389,
+              "cpu_warm_call_ns": 2830646,
+              "cpu_warm_ns_per_iteration": 2.830646,
+              "warm_iterations_per_second": 353505412.69812655
+            },
+            {
+              "compile_ns": 1020878,
+              "instantiate_ns": 1391692,
+              "first_call_ns": 609027,
+              "cold_total_ns": 3021597,
+              "warm_call_ns": 615772,
+              "warm_ns_per_iteration": 0.615772,
+              "cpu_compile_ns": 1021080,
+              "cpu_instantiate_ns": 1390808,
+              "cpu_first_call_ns": 609477,
+              "cpu_cold_total_ns": 3021365,
+              "cpu_warm_call_ns": 616537,
+              "cpu_warm_ns_per_iteration": 0.616537,
+              "warm_iterations_per_second": 1623977706.0340517
+            },
+            {
+              "compile_ns": 11546989,
+              "instantiate_ns": 204695,
+              "first_call_ns": 1058777,
+              "cold_total_ns": 12810461,
+              "warm_call_ns": 671673,
+              "warm_ns_per_iteration": 0.671673,
+              "cpu_compile_ns": 7047328,
+              "cpu_instantiate_ns": 203355,
+              "cpu_first_call_ns": 1059014,
+              "cpu_cold_total_ns": 8309697,
+              "cpu_warm_call_ns": 672067,
+              "cpu_warm_ns_per_iteration": 0.672067,
+              "warm_iterations_per_second": 1488819708.399772
+            },
+            {
+              "compile_ns": 7584839,
+              "instantiate_ns": 620289,
+              "first_call_ns": 2911635,
+              "cold_total_ns": 11116763,
+              "warm_call_ns": 1429102,
+              "warm_ns_per_iteration": 1.429102,
+              "cpu_compile_ns": 4621465,
+              "cpu_instantiate_ns": 620568,
+              "cpu_first_call_ns": 2913760,
+              "cpu_cold_total_ns": 8155793,
+              "cpu_warm_call_ns": 1430842,
+              "cpu_warm_ns_per_iteration": 1.430842,
+              "warm_iterations_per_second": 699740116.5207242
+            },
+            {
+              "compile_ns": 10580335,
+              "instantiate_ns": 3118186,
+              "first_call_ns": 3036580,
+              "cold_total_ns": 16735101,
+              "warm_call_ns": 3148711,
+              "warm_ns_per_iteration": 3.148711,
+              "cpu_compile_ns": 4097256,
+              "cpu_instantiate_ns": 3108314,
+              "cpu_first_call_ns": 3038025,
+              "cpu_cold_total_ns": 10243595,
+              "cpu_warm_call_ns": 3151369,
+              "cpu_warm_ns_per_iteration": 3.151369,
+              "warm_iterations_per_second": 317590277.4182832
+            },
+            {
+              "compile_ns": 1070603,
+              "instantiate_ns": 143477,
+              "first_call_ns": 698024,
+              "cold_total_ns": 1912104,
+              "warm_call_ns": 10499358,
+              "warm_ns_per_iteration": 10.499358,
+              "cpu_compile_ns": 1070884,
+              "cpu_instantiate_ns": 142316,
+              "cpu_first_call_ns": 698715,
+              "cpu_cold_total_ns": 1911915,
+              "cpu_warm_call_ns": 5752914,
+              "cpu_warm_ns_per_iteration": 5.752914,
+              "warm_iterations_per_second": 95243918.72341147
+            }
+          ],
+          "size": {
+            "function_bytes": 35,
+            "trampoline_bytes": 177,
+            "serialized_module_bytes": 13472
+          },
+          "summary": {
+            "compile_ns": {
+              "median": 7247675.0,
+              "mean": 8206828.9375,
+              "sample_stdev": 7867899.632945263,
+              "sample_variance": 61903844634100.195
+            },
+            "instantiate_ns": {
+              "median": 213888.0,
+              "mean": 2799328.8125,
+              "sample_stdev": 6314285.499428031,
+              "sample_variance": 39870201368287.09
+            },
+            "first_call_ns": {
+              "median": 878247.0,
+              "mean": 3299154.8125,
+              "sample_stdev": 6625827.085986586,
+              "sample_variance": 43901584573393.49
+            },
+            "cold_total_ns": {
+              "median": 10952904.5,
+              "mean": 14305312.5625,
+              "sample_stdev": 12107914.295861596,
+              "sample_variance": 146601588595929.6
+            },
+            "warm_call_ns": {
+              "median": 2472220.5,
+              "mean": 2885909.5,
+              "sample_stdev": 2779165.2816167185,
+              "sample_variance": 7723759662543.733
+            },
+            "warm_ns_per_iteration": {
+              "median": 2.4722204999999997,
+              "mean": 2.8859095,
+              "sample_stdev": 2.7791652816167187,
+              "sample_variance": 7.723759662543734
+            },
+            "cpu_compile_ns": {
+              "median": 3261210.5,
+              "mean": 3674352.8125,
+              "sample_stdev": 2256020.4315794427,
+              "sample_variance": 5089628187703.8955
+            },
+            "cpu_instantiate_ns": {
+              "median": 211834.0,
+              "mean": 686803.5625,
+              "sample_stdev": 1065085.2067498304,
+              "sample_variance": 1134406497637.329
+            },
+            "cpu_first_call_ns": {
+              "median": 878864.5,
+              "mean": 1477222.6875,
+              "sample_stdev": 1163393.9832649252,
+              "sample_variance": 1353485560297.029
+            },
+            "cpu_cold_total_ns": {
+              "median": 5006230.5,
+              "mean": 5838379.0625,
+              "sample_stdev": 2805673.0155855883,
+              "sample_variance": 7871801070385.129
+            },
+            "cpu_warm_call_ns": {
+              "median": 1451036.0,
+              "mean": 1899762.625,
+              "sample_stdev": 1438585.6800609352,
+              "sample_variance": 2069528758876.3833
+            },
+            "cpu_warm_ns_per_iteration": {
+              "median": 1.451036,
+              "mean": 1.899762625,
+              "sample_stdev": 1.4385856800609351,
+              "sample_variance": 2.069528758876383
+            },
+            "warm_iterations_per_second": {
+              "median": 404503644.0472619,
+              "mean": 787675453.1133976,
+              "sample_stdev": 638271741.5809913,
+              "sample_variance": 4.0739081610083174e+17
+            }
+          }
+        }
+      }
+    },
+    "memory": {
+      "wasm_bytes": 127,
+      "wasm_sha256": "79d8e3eaa9467aa6c69935cd5fdc01913278728f8e55985461781c578892cd0a",
+      "runtimes": {
+        "fiat": {
+          "samples": [
+            {
+              "compile_ns": 410564877,
+              "instantiate_ns": 40982,
+              "first_call_ns": 98752239,
+              "cold_total_ns": 509358098,
+              "warm_call_ns": 73597237,
+              "warm_ns_per_iteration": 73.597237,
+              "cpu_compile_ns": 161820778,
+              "cpu_instantiate_ns": 37688,
+              "cpu_first_call_ns": 37097238,
+              "cpu_cold_total_ns": 198955704,
+              "cpu_warm_call_ns": 30222279,
+              "cpu_warm_ns_per_iteration": 30.222279,
+              "warm_iterations_per_second": 13587466.605573794
+            },
+            {
+              "compile_ns": 402688847,
+              "instantiate_ns": 77454,
+              "first_call_ns": 79648085,
+              "cold_total_ns": 482414386,
+              "warm_call_ns": 80045504,
+              "warm_ns_per_iteration": 80.045504,
+              "cpu_compile_ns": 163138567,
+              "cpu_instantiate_ns": 65995,
+              "cpu_first_call_ns": 29150144,
+              "cpu_cold_total_ns": 192354706,
+              "cpu_warm_call_ns": 28947497,
+              "cpu_warm_ns_per_iteration": 28.947497,
+              "warm_iterations_per_second": 12492894.041868985
+            },
+            {
+              "compile_ns": 459895799,
+              "instantiate_ns": 66027,
+              "first_call_ns": 64202834,
+              "cold_total_ns": 524164660,
+              "warm_call_ns": 76688864,
+              "warm_ns_per_iteration": 76.688864,
+              "cpu_compile_ns": 218116488,
+              "cpu_instantiate_ns": 63549,
+              "cpu_first_call_ns": 30750763,
+              "cpu_cold_total_ns": 248930800,
+              "cpu_warm_call_ns": 33296847,
+              "cpu_warm_ns_per_iteration": 33.296847,
+              "warm_iterations_per_second": 13039702.87002817
+            },
+            {
+              "compile_ns": 224458194,
+              "instantiate_ns": 42594,
+              "first_call_ns": 26990677,
+              "cold_total_ns": 251491465,
+              "warm_call_ns": 52784053,
+              "warm_ns_per_iteration": 52.784053,
+              "cpu_compile_ns": 166819154,
+              "cpu_instantiate_ns": 39756,
+              "cpu_first_call_ns": 26994259,
+              "cpu_cold_total_ns": 193853169,
+              "cpu_warm_call_ns": 30998257,
+              "cpu_warm_ns_per_iteration": 30.998257,
+              "warm_iterations_per_second": 18945115.866718307
+            },
+            {
+              "compile_ns": 195414836,
+              "instantiate_ns": 40574,
+              "first_call_ns": 28361311,
+              "cold_total_ns": 223816721,
+              "warm_call_ns": 54698478,
+              "warm_ns_per_iteration": 54.698478,
+              "cpu_compile_ns": 157837406,
+              "cpu_instantiate_ns": 37437,
+              "cpu_first_call_ns": 28365939,
+              "cpu_cold_total_ns": 186240782,
+              "cpu_warm_call_ns": 34114782,
+              "cpu_warm_ns_per_iteration": 34.114782,
+              "warm_iterations_per_second": 18282044.337687057
+            },
+            {
+              "compile_ns": 199922997,
+              "instantiate_ns": 1517133,
+              "first_call_ns": 33163218,
+              "cold_total_ns": 234603348,
+              "warm_call_ns": 29625299,
+              "warm_ns_per_iteration": 29.625299,
+              "cpu_compile_ns": 160725863,
+              "cpu_instantiate_ns": 1515283,
+              "cpu_first_call_ns": 33096786,
+              "cpu_cold_total_ns": 195337932,
+              "cpu_warm_call_ns": 29627169,
+              "cpu_warm_ns_per_iteration": 29.627169,
+              "warm_iterations_per_second": 33754933.57889822
+            },
+            {
+              "compile_ns": 313607027,
+              "instantiate_ns": 69545,
+              "first_call_ns": 56536789,
+              "cold_total_ns": 370213361,
+              "warm_call_ns": 35993700,
+              "warm_ns_per_iteration": 35.9937,
+              "cpu_compile_ns": 160680261,
+              "cpu_instantiate_ns": 67210,
+              "cpu_first_call_ns": 35697083,
+              "cpu_cold_total_ns": 196444554,
+              "cpu_warm_call_ns": 35819681,
+              "cpu_warm_ns_per_iteration": 35.819681,
+              "warm_iterations_per_second": 27782639.739732232
+            },
+            {
+              "compile_ns": 375392332,
+              "instantiate_ns": 151765,
+              "first_call_ns": 73385173,
+              "cold_total_ns": 448929270,
+              "warm_call_ns": 32233631,
+              "warm_ns_per_iteration": 32.233631,
+              "cpu_compile_ns": 217796475,
+              "cpu_instantiate_ns": 49636,
+              "cpu_first_call_ns": 36805625,
+              "cpu_cold_total_ns": 254651736,
+              "cpu_warm_call_ns": 32025653,
+              "cpu_warm_ns_per_iteration": 32.025653,
+              "warm_iterations_per_second": 31023498.40761036
+            },
+            {
+              "compile_ns": 213658834,
+              "instantiate_ns": 19872236,
+              "first_call_ns": 24203906,
+              "cold_total_ns": 257734976,
+              "warm_call_ns": 48056333,
+              "warm_ns_per_iteration": 48.056333,
+              "cpu_compile_ns": 165366301,
+              "cpu_instantiate_ns": 113255,
+              "cpu_first_call_ns": 24136558,
+              "cpu_cold_total_ns": 189616114,
+              "cpu_warm_call_ns": 30976349,
+              "cpu_warm_ns_per_iteration": 30.976349,
+              "warm_iterations_per_second": 20808911.907614756
+            },
+            {
+              "compile_ns": 196903238,
+              "instantiate_ns": 42171,
+              "first_call_ns": 51475876,
+              "cold_total_ns": 248421285,
+              "warm_call_ns": 33672781,
+              "warm_ns_per_iteration": 33.672781,
+              "cpu_compile_ns": 152721030,
+              "cpu_instantiate_ns": 39205,
+              "cpu_first_call_ns": 33678682,
+              "cpu_cold_total_ns": 186438917,
+              "cpu_warm_call_ns": 33676996,
+              "cpu_warm_ns_per_iteration": 33.676996,
+              "warm_iterations_per_second": 29697576.805432256
+            },
+            {
+              "compile_ns": 197907475,
+              "instantiate_ns": 37065,
+              "first_call_ns": 47832346,
+              "cold_total_ns": 245776886,
+              "warm_call_ns": 56615741,
+              "warm_ns_per_iteration": 56.615741,
+              "cpu_compile_ns": 155338745,
+              "cpu_instantiate_ns": 33937,
+              "cpu_first_call_ns": 27830955,
+              "cpu_cold_total_ns": 183203637,
+              "cpu_warm_call_ns": 35417704,
+              "cpu_warm_ns_per_iteration": 35.417704,
+              "warm_iterations_per_second": 17662932.29298191
+            },
+            {
+              "compile_ns": 189224218,
+              "instantiate_ns": 529862,
+              "first_call_ns": 27722135,
+              "cold_total_ns": 217476215,
+              "warm_call_ns": 29531499,
+              "warm_ns_per_iteration": 29.531499,
+              "cpu_compile_ns": 146976695,
+              "cpu_instantiate_ns": 528927,
+              "cpu_first_call_ns": 27725753,
+              "cpu_cold_total_ns": 175231375,
+              "cpu_warm_call_ns": 29535528,
+              "cpu_warm_ns_per_iteration": 29.535528,
+              "warm_iterations_per_second": 33862148.345398925
+            },
+            {
+              "compile_ns": 201217459,
+              "instantiate_ns": 41076,
+              "first_call_ns": 33728599,
+              "cold_total_ns": 234987134,
+              "warm_call_ns": 34806798,
+              "warm_ns_per_iteration": 34.806798,
+              "cpu_compile_ns": 159750552,
+              "cpu_instantiate_ns": 38475,
+              "cpu_first_call_ns": 33623592,
+              "cpu_cold_total_ns": 193412619,
+              "cpu_warm_call_ns": 33643351,
+              "cpu_warm_ns_per_iteration": 33.643351,
+              "warm_iterations_per_second": 28730019.923119616
+            },
+            {
+              "compile_ns": 472642441,
+              "instantiate_ns": 68701,
+              "first_call_ns": 65833812,
+              "cold_total_ns": 538544954,
+              "warm_call_ns": 53781365,
+              "warm_ns_per_iteration": 53.781365,
+              "cpu_compile_ns": 253441955,
+              "cpu_instantiate_ns": 65604,
+              "cpu_first_call_ns": 37286886,
+              "cpu_cold_total_ns": 290794445,
+              "cpu_warm_call_ns": 36216675,
+              "cpu_warm_ns_per_iteration": 36.216675,
+              "warm_iterations_per_second": 18593801.031267986
+            },
+            {
+              "compile_ns": 396767767,
+              "instantiate_ns": 41750,
+              "first_call_ns": 54503987,
+              "cold_total_ns": 451313504,
+              "warm_call_ns": 66940543,
+              "warm_ns_per_iteration": 66.940543,
+              "cpu_compile_ns": 186543552,
+              "cpu_instantiate_ns": 38408,
+              "cpu_first_call_ns": 31206398,
+              "cpu_cold_total_ns": 217788358,
+              "cpu_warm_call_ns": 32210611,
+              "cpu_warm_ns_per_iteration": 32.210611,
+              "warm_iterations_per_second": 14938629.942096526
+            },
+            {
+              "compile_ns": 188964324,
+              "instantiate_ns": 44096,
+              "first_call_ns": 31784183,
+              "cold_total_ns": 220792603,
+              "warm_call_ns": 54389197,
+              "warm_ns_per_iteration": 54.389197,
+              "cpu_compile_ns": 157087065,
+              "cpu_instantiate_ns": 40419,
+              "cpu_first_call_ns": 31788895,
+              "cpu_cold_total_ns": 188916379,
+              "cpu_warm_call_ns": 30590777,
+              "cpu_warm_ns_per_iteration": 30.590777,
+              "warm_iterations_per_second": 18386004.11769271
+            }
+          ],
+          "size": {
+            "entry_bytes": 856
+          },
+          "summary": {
+            "compile_ns": {
+              "median": 219058514.0,
+              "mean": 289951916.5625,
+              "sample_stdev": 109934598.23173316,
+              "sample_variance": 1.2085615888372588e+16
+            },
+            "instantiate_ns": {
+              "median": 55061.5,
+              "mean": 1417689.4375,
+              "sample_stdev": 4935499.509224532,
+              "sample_variance": 24359155405555.598
+            },
+            "first_call_ns": {
+              "median": 49654111.0,
+              "mean": 49882823.125,
+              "sample_stdev": 22157337.639720052,
+              "sample_variance": 490947611280555.06
+            },
+            "cold_total_ns": {
+              "median": 254613220.5,
+              "mean": 341252429.125,
+              "sample_stdev": 127584721.81024417,
+              "sample_variance": 1.6277861239397396e+16
+            },
+            "warm_call_ns": {
+              "median": 53282709.0,
+              "mean": 50841313.9375,
+              "sample_stdev": 17130422.166728694,
+              "sample_variance": 293451363610349.8
+            },
+            "warm_ns_per_iteration": {
+              "median": 53.282709,
+              "mean": 50.8413139375,
+              "sample_stdev": 17.130422166728692,
+              "sample_variance": 293.4513636103498
+            },
+            "cpu_compile_ns": {
+              "median": 161273320.5,
+              "mean": 174010055.4375,
+              "sample_stdev": 29844492.81552184,
+              "sample_variance": 890693751415734.6
+            },
+            "cpu_instantiate_ns": {
+              "median": 45027.5,
+              "mean": 173424,
+              "sample_stdev": 377608.07851157,
+              "sample_variance": 142587860957.2
+            },
+            "cpu_first_call_ns": {
+              "median": 31497646.5,
+              "mean": 31577222.25,
+              "sample_stdev": 4004970.9803006146,
+              "sample_variance": 16039792553050.066
+            },
+            "cpu_cold_total_ns": {
+              "median": 193632894.0,
+              "mean": 205760701.6875,
+              "sample_stdev": 31711942.098358676,
+              "sample_variance": 1005647271649653.1
+            },
+            "cpu_warm_call_ns": {
+              "median": 32118132.0,
+              "mean": 32332509.75,
+              "sample_stdev": 2341129.8082070686,
+              "sample_variance": 5480888778875.667
+            },
+            "cpu_warm_ns_per_iteration": {
+              "median": 32.118132,
+              "mean": 32.33250975,
+              "sample_stdev": 2.3411298082070697,
+              "sample_variance": 5.480888778875672
+            },
+            "warm_iterations_per_second": {
+              "median": 18769458.448993146,
+              "mean": 21974269.988357615,
+              "sample_stdev": 7561480.925138837,
+              "sample_variance": 57175993781238.47
+            }
+          }
+        },
+        "wasmtime": {
+          "samples": [
+            {
+              "compile_ns": 11105133,
+              "instantiate_ns": 293861,
+              "first_call_ns": 7003376,
+              "cold_total_ns": 18402370,
+              "warm_call_ns": 9483281,
+              "warm_ns_per_iteration": 9.483281,
+              "cpu_compile_ns": 4771237,
+              "cpu_instantiate_ns": 291634,
+              "cpu_first_call_ns": 7006467,
+              "cpu_cold_total_ns": 12069338,
+              "cpu_warm_call_ns": 5987979,
+              "cpu_warm_ns_per_iteration": 5.987979,
+              "warm_iterations_per_second": 105448736.57123521
+            },
+            {
+              "compile_ns": 8792572,
+              "instantiate_ns": 175893,
+              "first_call_ns": 12364533,
+              "cold_total_ns": 21332998,
+              "warm_call_ns": 9364406,
+              "warm_ns_per_iteration": 9.364406,
+              "cpu_compile_ns": 3529906,
+              "cpu_instantiate_ns": 174734,
+              "cpu_first_call_ns": 7467157,
+              "cpu_cold_total_ns": 11171797,
+              "cpu_warm_call_ns": 4262008,
+              "cpu_warm_ns_per_iteration": 4.262008,
+              "warm_iterations_per_second": 106787339.20763367
+            },
+            {
+              "compile_ns": 7030810,
+              "instantiate_ns": 1355793,
+              "first_call_ns": 16065652,
+              "cold_total_ns": 24452255,
+              "warm_call_ns": 16225952,
+              "warm_ns_per_iteration": 16.225952,
+              "cpu_compile_ns": 2158616,
+              "cpu_instantiate_ns": 1354600,
+              "cpu_first_call_ns": 9587396,
+              "cpu_cold_total_ns": 13100612,
+              "cpu_warm_call_ns": 8153356,
+              "cpu_warm_ns_per_iteration": 8.153356,
+              "warm_iterations_per_second": 61629665.85874283
+            },
+            {
+              "compile_ns": 3172441,
+              "instantiate_ns": 5694999,
+              "first_call_ns": 16799528,
+              "cold_total_ns": 25666968,
+              "warm_call_ns": 13662809,
+              "warm_ns_per_iteration": 13.662809,
+              "cpu_compile_ns": 3172546,
+              "cpu_instantiate_ns": 409429,
+              "cpu_first_call_ns": 8227928,
+              "cpu_cold_total_ns": 11809903,
+              "cpu_warm_call_ns": 7387144,
+              "cpu_warm_ns_per_iteration": 7.387144,
+              "warm_iterations_per_second": 73191391.31638303
+            },
+            {
+              "compile_ns": 4400575,
+              "instantiate_ns": 2531865,
+              "first_call_ns": 8065833,
+              "cold_total_ns": 14998273,
+              "warm_call_ns": 9855727,
+              "warm_ns_per_iteration": 9.855727,
+              "cpu_compile_ns": 4397995,
+              "cpu_instantiate_ns": 2530897,
+              "cpu_first_call_ns": 8067636,
+              "cpu_cold_total_ns": 14996528,
+              "cpu_warm_call_ns": 9857621,
+              "cpu_warm_ns_per_iteration": 9.857621,
+              "warm_iterations_per_second": 101463849.39436735
+            },
+            {
+              "compile_ns": 5884267,
+              "instantiate_ns": 286441,
+              "first_call_ns": 10259580,
+              "cold_total_ns": 16430288,
+              "warm_call_ns": 6761944,
+              "warm_ns_per_iteration": 6.761944,
+              "cpu_compile_ns": 5885561,
+              "cpu_instantiate_ns": 285349,
+              "cpu_first_call_ns": 10261844,
+              "cpu_cold_total_ns": 16432754,
+              "cpu_warm_call_ns": 6765224,
+              "cpu_warm_ns_per_iteration": 6.765224,
+              "warm_iterations_per_second": 147886465.78557882
+            },
+            {
+              "compile_ns": 1624103,
+              "instantiate_ns": 940803,
+              "first_call_ns": 6990224,
+              "cold_total_ns": 9555130,
+              "warm_call_ns": 4653887,
+              "warm_ns_per_iteration": 4.653887,
+              "cpu_compile_ns": 1591229,
+              "cpu_instantiate_ns": 940337,
+              "cpu_first_call_ns": 6974219,
+              "cpu_cold_total_ns": 9505785,
+              "cpu_warm_call_ns": 4641118,
+              "cpu_warm_ns_per_iteration": 4.641118,
+              "warm_iterations_per_second": 214874147.13765073
+            },
+            {
+              "compile_ns": 3828987,
+              "instantiate_ns": 214638,
+              "first_call_ns": 6404535,
+              "cold_total_ns": 10448160,
+              "warm_call_ns": 8177321,
+              "warm_ns_per_iteration": 8.177321,
+              "cpu_compile_ns": 3813208,
+              "cpu_instantiate_ns": 212867,
+              "cpu_first_call_ns": 6291425,
+              "cpu_cold_total_ns": 10317500,
+              "cpu_warm_call_ns": 5323437,
+              "cpu_warm_ns_per_iteration": 5.323437,
+              "warm_iterations_per_second": 122289439.29191479
+            },
+            {
+              "compile_ns": 3175984,
+              "instantiate_ns": 210592,
+              "first_call_ns": 6966719,
+              "cold_total_ns": 10353295,
+              "warm_call_ns": 5813412,
+              "warm_ns_per_iteration": 5.813412,
+              "cpu_compile_ns": 3176471,
+              "cpu_instantiate_ns": 208674,
+              "cpu_first_call_ns": 6937715,
+              "cpu_cold_total_ns": 10322860,
+              "cpu_warm_call_ns": 5795868,
+              "cpu_warm_ns_per_iteration": 5.795868,
+              "warm_iterations_per_second": 172016020.88412106
+            },
+            {
+              "compile_ns": 3540469,
+              "instantiate_ns": 187237,
+              "first_call_ns": 9233134,
+              "cold_total_ns": 12960840,
+              "warm_call_ns": 7261724,
+              "warm_ns_per_iteration": 7.261724,
+              "cpu_compile_ns": 3527906,
+              "cpu_instantiate_ns": 185676,
+              "cpu_first_call_ns": 9105106,
+              "cpu_cold_total_ns": 12818688,
+              "cpu_warm_call_ns": 7152476,
+              "cpu_warm_ns_per_iteration": 7.152476,
+              "warm_iterations_per_second": 137708345.8418414
+            },
+            {
+              "compile_ns": 3660360,
+              "instantiate_ns": 384913,
+              "first_call_ns": 5909967,
+              "cold_total_ns": 9955240,
+              "warm_call_ns": 6173560,
+              "warm_ns_per_iteration": 6.17356,
+              "cpu_compile_ns": 3661909,
+              "cpu_instantiate_ns": 383574,
+              "cpu_first_call_ns": 5912137,
+              "cpu_cold_total_ns": 9957620,
+              "cpu_warm_call_ns": 6176315,
+              "cpu_warm_ns_per_iteration": 6.176315,
+              "warm_iterations_per_second": 161981093.5667589
+            },
+            {
+              "compile_ns": 2353932,
+              "instantiate_ns": 2479414,
+              "first_call_ns": 6357705,
+              "cold_total_ns": 11191051,
+              "warm_call_ns": 5519456,
+              "warm_ns_per_iteration": 5.519456,
+              "cpu_compile_ns": 2355277,
+              "cpu_instantiate_ns": 2479302,
+              "cpu_first_call_ns": 7314156,
+              "cpu_cold_total_ns": 12148735,
+              "cpu_warm_call_ns": 5521325,
+              "cpu_warm_ns_per_iteration": 5.521325,
+              "warm_iterations_per_second": 181177275.44163772
+            },
+            {
+              "compile_ns": 4067585,
+              "instantiate_ns": 235599,
+              "first_call_ns": 29204026,
+              "cold_total_ns": 33507210,
+              "warm_call_ns": 8134564,
+              "warm_ns_per_iteration": 8.134564,
+              "cpu_compile_ns": 4068421,
+              "cpu_instantiate_ns": 234109,
+              "cpu_first_call_ns": 4935856,
+              "cpu_cold_total_ns": 9238386,
+              "cpu_warm_call_ns": 4149972,
+              "cpu_warm_ns_per_iteration": 4.149972,
+              "warm_iterations_per_second": 122932218.61675684
+            },
+            {
+              "compile_ns": 6550625,
+              "instantiate_ns": 1508102,
+              "first_call_ns": 11780791,
+              "cold_total_ns": 19839518,
+              "warm_call_ns": 34915726,
+              "warm_ns_per_iteration": 34.915726,
+              "cpu_compile_ns": 2552420,
+              "cpu_instantiate_ns": 1508201,
+              "cpu_first_call_ns": 4975100,
+              "cpu_cold_total_ns": 9035721,
+              "cpu_warm_call_ns": 6242584,
+              "cpu_warm_ns_per_iteration": 6.242584,
+              "warm_iterations_per_second": 28640389.720093463
+            },
+            {
+              "compile_ns": 3182471,
+              "instantiate_ns": 1496139,
+              "first_call_ns": 10111411,
+              "cold_total_ns": 14790021,
+              "warm_call_ns": 5741523,
+              "warm_ns_per_iteration": 5.741523,
+              "cpu_compile_ns": 3184376,
+              "cpu_instantiate_ns": 1495599,
+              "cpu_first_call_ns": 10113764,
+              "cpu_cold_total_ns": 14793739,
+              "cpu_warm_call_ns": 5743560,
+              "cpu_warm_ns_per_iteration": 5.74356,
+              "warm_iterations_per_second": 174169815.22150132
+            },
+            {
+              "compile_ns": 6399812,
+              "instantiate_ns": 410459,
+              "first_call_ns": 5131328,
+              "cold_total_ns": 11941599,
+              "warm_call_ns": 7495796,
+              "warm_ns_per_iteration": 7.495796,
+              "cpu_compile_ns": 6401419,
+              "cpu_instantiate_ns": 410301,
+              "cpu_first_call_ns": 5155628,
+              "cpu_cold_total_ns": 11967348,
+              "cpu_warm_call_ns": 7497861,
+              "cpu_warm_ns_per_iteration": 7.497861,
+              "warm_iterations_per_second": 133408113.02762242
+            }
+          ],
+          "size": {
+            "function_bytes": 85,
+            "trampoline_bytes": 177,
+            "serialized_module_bytes": 13480
+          },
+          "summary": {
+            "compile_ns": {
+              "median": 3948286.0,
+              "mean": 4923132.875,
+              "sample_stdev": 2526200.879847441,
+              "sample_variance": 6381690885341.983
+            },
+            "instantiate_ns": {
+              "median": 397686.0,
+              "mean": 1150421.75,
+              "sample_stdev": 1454839.5502142725,
+              "sample_variance": 2116558116867.6667
+            },
+            "first_call_ns": {
+              "median": 8649483.5,
+              "mean": 10540521.375,
+              "sample_stdev": 6078279.074675801,
+              "sample_variance": 36945476509641.72
+            },
+            "cold_total_ns": {
+              "median": 14894147.0,
+              "mean": 16614076,
+              "sample_stdev": 6863349.228129572,
+              "sample_variance": 47105562627266.8
+            },
+            "warm_call_ns": {
+              "median": 7815180.0,
+              "mean": 9952568,
+              "sample_stdev": 7319581.243385653,
+              "sample_variance": 53576269578523.07
+            },
+            "warm_ns_per_iteration": {
+              "median": 7.81518,
+              "mean": 9.952568,
+              "sample_stdev": 7.319581243385653,
+              "sample_variance": 53.57626957852307
+            },
+            "cpu_compile_ns": {
+              "median": 3528906.0,
+              "mean": 3640531.0625,
+              "sample_stdev": 1281332.891766875,
+              "sample_variance": 1641813979523.6626
+            },
+            "cpu_instantiate_ns": {
+              "median": 396501.5,
+              "mean": 819080.1875,
+              "sample_stdev": 812691.6625287615,
+              "sample_variance": 660467738343.7625
+            },
+            "cpu_first_call_ns": {
+              "median": 7160311.5,
+              "mean": 7395845.875,
+              "sample_stdev": 1739184.6918688796,
+              "sample_variance": 3024763392431.05
+            },
+            "cpu_cold_total_ns": {
+              "median": 11888625.5,
+              "mean": 11855457.125,
+              "sample_stdev": 2178383.5679565975,
+              "sample_variance": 4745354969143.316
+            },
+            "cpu_warm_call_ns": {
+              "median": 6082147.0,
+              "mean": 6291115.5,
+              "sample_stdev": 1492601.576774682,
+              "sample_variance": 2227859466990.2666
+            },
+            "cpu_warm_ns_per_iteration": {
+              "median": 6.082147,
+              "mean": 6.2911155,
+              "sample_stdev": 1.492601576774682,
+              "sample_variance": 2.227859466990267
+            },
+            "warm_iterations_per_second": {
+              "median": 128170165.82218963,
+              "mean": 127850269.18023998,
+              "sample_stdev": 48387093.905891374,
+              "sample_variance": 2341310856657550.0
+            }
+          }
+        }
+      }
+    }
+  },
+  "method": [
+    "Wall time plus calling thread CPU time (cpu_ prefix).",
+    "Alternating runtime order, Fiat first on even zero-based samples.",
+    "Compile includes validation and code generation for the sole export.",
+    "Instantiation includes Wasmtime Store creation and export lookup.",
+    "Cold total sums compilation, instantiation and first call on a fresh module.",
+    "Engine and libraries reused. One extra call before each warm sample.",
+    "Each checked call includes ctypes and runs the loop in native guest code."
+  ]
+}

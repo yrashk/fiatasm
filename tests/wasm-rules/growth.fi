@@ -1,0 +1,18 @@
+; memory_grow.wast registers a provider, a re-exporter and a consumer.
+; r0 is this instance's frame, r1 the previous instance's memory export.
+if len(arg(2))
+    wb.provide_state 0, arg(2), "memory", 2
+    jmp bind
+end
+guest:
+; An empty selector requests the memory descriptor.
+if len(arg(1)) == 0
+    wb.export_state file(arg(0)), "memory"
+else
+    wb.compile file(arg(0)), arg(1)
+end
+if len(arg(2))
+bind:
+    wb.bind_state 0
+    jmp guest
+end

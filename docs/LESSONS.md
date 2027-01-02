@@ -4,6 +4,14 @@ Recurring pitfalls and their recoveries. Read before starting work; add an entry
 
 ## Entries
 
+- **Keep forward-dependent expansions after the stable path** (#106). A caller can read a later callee summary with `last`. In the first map prototype, inserting the selected instructions before an existing fallback shifted arm choices between assembly rounds. Put the original loop first and jump to a selector after it. Use separate facts for the enabled and disabled cases so the unknown round emits neither choice. Exercise both a recognized body and a different callee with the same signature.
+
+- **Count transfers alongside frame traffic** (#106). Pinning more locals cut frame accesses in the jsmn batch from 547,878 to 246,620 but introduced 158,807 XMM transfers and 147,059 extra general-register copies. Time the generated code separately. The [instruction counter](../spikes/wasm_transfers.py) can show which moves ran, while native trials measure their combined cost with dispatch, branch prediction and memory accesses.
+
+- **Preserve the Wasm shift count when freeing a scratch register** (#106). A 64-bit x64 shift masks its count to six bits. Reuse the i32 cache rule to mask it to five when the operand comes from the stack. The [eight-local test](../tests/wasm_many.fi) crosses a block boundary with a live value and checks counts 31, 32 and 33.
+
+- **Keep register ownership changes visible to rewrite rules** (#106). An elided Wasm local write let two apparent operands reuse one register. The prefix-sum rewrite returned 781 instead of 712. Emit a zero-byte marker when a transfer changes ownership and guard the registers that must remain distinct. The [window fixture](../tests/wasm_window.fi) exercises this case.
+
 - **Bind ghost operands before a private label.** Labels clear ghost registers, including operands captured by a rule. Save the operand in a local `let` before the label. Preserve `:reg` for register operands so the lowering reads the register instead of using its number as a constant. See `flow.bind` in `lib/flow.fi`.
 
 - **Mutate the operand token as well as its value** (#144). An immediate property can pass for every number while the assembler silently turns a register into its index. Check the class before arithmetic loses it. Pair each invalid spelling with a legal control so a broken fixture cannot pass.

@@ -1,0 +1,225 @@
+; x64 Wasm insertion sweeps. All guest memory is private. Only
+; optimize complete loops with distinct locals and a checked, contiguous
+; range. Use volatile XMM registers and 64 temporary bytes on the host
+; stack. No calls or trapping operations occur while rsp is adjusted.
+include "gen/x64-sse.fi"
+
+; For a sorted vector V, inserting k gives
+; V'[i] = min(V[i], max(V[i-1], k)). Traverse chunks high to low so
+; the predecessor lane still holds its old value. XOR the sign bit to
+; use signed SSE2 comparisons on unsigned words. Pad with UINT16_MAX.
+@says "insert a broadcast key using the preceding chunk's last lane"
+rule wc.insert_chunk v:xmm, prev:xmm
+    movdqa xmm5, v
+    pslldq xmm5, 2
+    movdqa xmm8, prev
+    psrldq xmm8, 14
+    por xmm5, xmm8
+    pmaxsw xmm5, xmm4
+    pminsw v, xmm5
+end
+
+@from "Intel SDM vol 2B, MOVDQU m128,xmm (F3 0F 7F /r)"
+@says "spill one unbiased chunk to private scratch at rsp + offset"
+rule wc.unbias v:xmm, offset
+    pxor v, xmm6
+    emit 1, 0xf3, 0x0f, 0x7f, 0x44 | (v << 3), 0x24, offset
+end
+
+; r0 is the base, r1 the initial index, r2 the inclusive last index.
+; Only an initial index of one proves a sorted prefix. Four registers
+; hold up to 32 words. Copy back exactly min(limit,32) words, excluding
+; the final insertion so its comparison, index and key stay observable.
+; For later starts or longer inputs the scalar loop handles the rest.
+@from "Intel SDM vol 2B, MOVZX r32,r/m16 (0F B7 /r), MOV r/m16,r16 (66 89 /r), REP MOVSW (66 F3 A5)"
+@says "SysV has DF clear, so REP MOVSW copies rcx words forward to the checked range"
+rule wc.insert_range
+    add r0, s3
+    jne r1, 1, .next
+    mov t1, r2
+    set r6, 32
+    cmp t1, r6
+    x.cmov 7, t1, r6
+    pcmpeqw xmm6, xmm6
+    psllw xmm6, 15
+    movdqa xmm7, xmm6
+    psrldq xmm7, 14
+    pcmpeqw xmm0, xmm0
+    psrlw xmm0, 1
+    movdqa xmm1, xmm0
+    movdqa xmm2, xmm0
+    movdqa xmm3, xmm0
+    xor r1, r1
+.insert:
+    emit 1, 0x0f, 0xb7, 0x04, 0x77
+    movd xmm4, eax
+    pshuflw xmm4, xmm4, 0
+    pshufd xmm4, xmm4, 0
+    pxor xmm4, xmm6
+    wc.insert_chunk xmm3, xmm2
+    wc.insert_chunk xmm2, xmm1
+    wc.insert_chunk xmm1, xmm0
+    movdqa xmm5, xmm0
+    pslldq xmm5, 2
+    por xmm5, xmm7
+    pmaxsw xmm5, xmm4
+    pminsw xmm0, xmm5
+    add r1, 1
+    jb r1, t1, .insert
+    sub rsp, 64
+    wc.unbias xmm0, 0
+    wc.unbias xmm1, 16
+    wc.unbias xmm2, 32
+    wc.unbias xmm3, 48
+    mov r3, t1
+    mov r6, r0
+    mov r1, rsp
+    emit 1, 0x66, 0xf3, 0xa5
+    mov r0, r6
+    mov r1, t1
+    add rsp, 64
+.next:
+    emit 1, 0x44, 0x0f, 0xb7, 0x1c, 0x77
+    mov r3, r1
+.move:
+    emit 1, 0x0f, 0xb7, 0x44, 0x4f, 0xfe
+    cmp r6, t1
+    jbe .found
+    emit 1, 0x66, 0x89, 0x04, 0x4f
+    sub r3, 1
+    jne .move
+.found:
+    emit 1, 0x66, 0x44, 0x89, 0x1c, 0x4f
+    add r1, 1
+    jae r2, r1, .next
+end
+
+; Hoist all checks for an insertion sweep over a contiguous range of
+; unsigned 16-bit elements. Only the base, initial index, predecessor
+; pointer and final index are live on entry. No host calls or aliases.
+@says "the checked loop preserves every local on exit and falls back before any writes on guard failure"
+rule
+    loop void
+    wc.get a:reg, base, i32
+    wc.get b:reg, index, i32
+    wc.set outer, b
+    wc.i32.shl_imm b, 0x1
+    wc.i32.add a, b
+    wc.load2 a, 0
+    wc.set original, a
+    wc.const b, 0xffff
+    wc.i32.and a, b
+    wc.set key, a
+    wc.get a, prev, i32
+    wc.set index, a
+    wc.get a, outer, i32
+    wc.set count, a
+    block void
+    loop void
+    wc.get a, index, i32
+    wc.load2 a, 0
+    wc.set word, a
+    wc.get b, key, i32
+    wc.i32.le_u a, b
+    wc.br_if a, 1
+    wc.get a, index, i32
+    wc.const b, 0x2
+    wc.i32.add a, b
+    wc.get b, word, i32
+    wc.store2 a, b, 0
+    wc.get a, index, i32
+    wc.const b, 0xfffffffe
+    wc.i32.add a, b
+    wc.set index, a
+    wc.get a, count, i32
+    wc.const b, 0xffffffff
+    wc.i32.add a, b
+    wc.set count, a
+    wc.br_if a, 0
+    finish
+    wc.const a, 0x0
+    wc.set count, a
+    finish
+    wc.get a, base, i32
+    wc.get b, count, i32
+    wc.i32.shl_imm b, 0x1
+    wc.i32.add a, b
+    wc.get b, original, i32
+    wc.store2 a, b, 0
+    wc.get a, prev, i32
+    wc.const b, 0x2
+    wc.i32.add a, b
+    wc.set prev, a
+    wc.get a, outer, i32
+    wc.const b, 0x1
+    wc.i32.add a, b
+    wc.set index, a
+    wc.get a, outer, i32
+    wc.get b, limit, i32
+    wc.i32.ne a, b
+    wc.br_if a, 0
+    finish
+=> if (a != b) & (base != index) & (base != outer) & (base != original) & (base != key) & (base != prev) & (base != count) & (base != word) & (base != limit) & (index != outer) & (index != original) & (index != key) & (index != prev) & (index != count) & (index != word) & (index != limit) & (outer != original) & (outer != key) & (outer != prev) & (outer != count) & (outer != word) & (outer != limit) & (original != key) & (original != prev) & (original != count) & (original != word) & (original != limit) & (key != prev) & (key != count) & (key != word) & (key != limit) & (prev != count) & (prev != word) & (prev != limit) & (count != word) & (count != limit) & (word != limit)
+    wc.get r0, base, i32
+    wc.get r1, index, i32
+    wc.get r2, limit, i32
+    wc.get r3, prev, i32
+    jeq r1, 0, .ordinary
+    jb r2, r1, .ordinary
+    lea r6, [r0 + r1 * 2 + -2]
+    jne r3, r6, .ordinary
+    lea r6, [r0 + r2 * 2 + 2]
+    jb s4, r6, .ordinary
+    wc.insert_range
+    wc.set word, r6
+    wc.set key, t1
+    wc.set original, t1
+    wc.set count, r3
+    wc.set outer, r2
+    wc.set index, r1
+    sub r0, s3
+    lea r0, [r0 + r2 * 2 + 0]
+    wc.set prev, r0
+    jmp .done
+.ordinary:
+    wc.scalar_insert base, index, outer, original, key, prev, count, word, limit
+.done:
+end
+
+rule wc.scalar_insert base, index, outer, original, key, prev, count, word, limit
+    loop void
+    wc.get r0, base, i32
+    wc.get r1, index, i32
+    wc.set outer, r1
+    wc.i32.shl_imm r1, 0x1
+    wc.i32.add r0, r1
+    wc.load2 r0, 0
+    wc.set original, r0
+    wc.const r1, 0xffff
+    wc.i32.and r0, r1
+    wc.set key, r0
+    wc.get r0, prev, i32
+    wc.set index, r0
+    wc.get r0, outer, i32
+    wc.set count, r0
+    wc.scan 2, wc.read2, wc.write2, index, word, key, count
+    wc.get r0, base, i32
+    wc.get r1, count, i32
+    wc.i32.shl_imm r1, 0x1
+    wc.i32.add r0, r1
+    wc.get r1, original, i32
+    wc.store2 r0, r1, 0
+    wc.get r0, prev, i32
+    wc.const r1, 0x2
+    wc.i32.add r0, r1
+    wc.set prev, r0
+    wc.get r0, outer, i32
+    wc.const r1, 0x1
+    wc.i32.add r0, r1
+    wc.set index, r0
+    wc.get r0, outer, i32
+    wc.get r1, limit, i32
+    wc.i32.ne r0, r1
+    wc.br_if r0, 0
+    finish
+end

@@ -1,0 +1,508 @@
+; wasm-simd-int.fi – Core 2.0 integer SIMD for x64 through SSE4.2.
+; Include after wasm-on-lira.fi and gen/x64-sse.fi. Each vector occupies
+; two i64 slots, low half first, below s0. All public operations consume
+; their operands and leave s0 just past the result. Preserve s1..s4.
+; Clobber r0..r6, xmm0..xmm4 and flags. No aligned stack requirement.
+
+@says "MOVDQU reads a 16-byte vector at either 8-byte slot alignment"
+@from "Intel SDM Vol 2, MOVDQU, F3 0F 6F /r"
+rule wl.vload dst:xmm, offset
+    emit 1, 0xF3, 0x40 | ((dst >> 3) << 2) | (s0 >> 3), 0x0F, 0x6F
+    x.mem dst, s0, offset
+end
+
+@from "Intel SDM Vol 2, MOVDQU, F3 0F 7F /r"
+rule wl.vstore offset, src:xmm
+    emit 1, 0xF3, 0x40 | ((src >> 3) << 2) | (s0 >> 3), 0x0F, 0x7F
+    x.mem src, s0, offset
+end
+
+rule wl.vpop
+    wl.pop_ty i64
+    wl.pop_ty i64
+end
+
+rule wl.vunary
+    wl.vpop
+    sub s0, 16
+    wl.vload xmm0, 0
+end
+
+rule wl.vbinary
+    wl.vpop
+    wl.vpop
+    sub s0, 32
+    wl.vload xmm0, 0
+    wl.vload xmm1, 16
+end
+
+rule wl.vresult
+    wl.vstore 0, xmm0
+    add s0, 16
+    wl.push_ty i64
+    wl.push_ty i64
+end
+
+rule wl.viscalar
+    st [s0 + 0], r0
+    add s0, 8
+    wl.push_ty i32
+end
+
+@says "Apply a two-operand SSE instruction to the low and high stack operands in order"
+rule wl.vop op
+    wl.vbinary
+    op xmm0, xmm1
+    wl.vresult
+end
+
+rule wl.vinvert
+    pcmpeqd xmm2, xmm2
+    pxor xmm0, xmm2
+end
+
+rule v128.not
+    wl.vunary
+    wl.vinvert
+    wl.vresult
+end
+
+rule v128.and => wl.vop pand
+rule v128.or  => wl.vop por
+rule v128.xor => wl.vop pxor
+
+@says "PANDN complements its first operand, Wasm complements the second"
+rule v128.andnot
+    wl.vbinary
+    pandn xmm1, xmm0
+    movdqa xmm0, xmm1
+    wl.vresult
+end
+
+@says "Mask bits select bits from the first input when set, the second when clear"
+rule v128.bitselect
+    wl.vpop
+    sub s0, 16
+    wl.vload xmm2, 0
+    wl.vbinary
+    pand xmm0, xmm2
+    pandn xmm2, xmm1
+    por xmm0, xmm2
+    wl.vresult
+end
+
+rule v128.any_true
+    wl.vunary
+    ptest xmm0, xmm0
+    setne dil
+    movzx r0, dil
+    wl.viscalar
+end
+
+@says "Compare each lane to zero. All lanes are true if no comparison bit is set."
+rule wl.vall eqop
+    wl.vunary
+    pxor xmm1, xmm1
+    eqop xmm0, xmm1
+    ptest xmm0, xmm0
+    sete dil
+    movzx r0, dil
+    wl.viscalar
+end
+
+rule i8x16.all_true => wl.vall pcmpeqb
+rule i16x8.all_true => wl.vall pcmpeqw
+rule i32x4.all_true => wl.vall pcmpeqd
+rule i64x2.all_true => wl.vall pcmpeqq
+
+rule i8x16.bitmask
+    wl.vunary
+    pmovmskb edi, xmm0
+    wl.viscalar
+end
+
+@says "Signed saturation preserves each word's sign. Keep the first eight packed bytes."
+rule i16x8.bitmask
+    wl.vunary
+    packsswb xmm0, xmm0
+    pmovmskb edi, xmm0
+    and r0, 255
+    wl.viscalar
+end
+
+rule i32x4.bitmask
+    wl.vunary
+    movmskps edi, xmm0
+    wl.viscalar
+end
+
+rule i64x2.bitmask
+    wl.vunary
+    movmskpd edi, xmm0
+    wl.viscalar
+end
+
+@says "Add 112 with saturation. Indices 0..15 retain their low nibble. Every other index sets PSHUFB's zero bit."
+rule i8x16.swizzle
+    wl.vbinary
+    set r0, 0x7070707070707070
+    movq xmm2, r0
+    punpcklqdq xmm2, xmm2
+    paddusb xmm1, xmm2
+    pshufb xmm0, xmm1
+    wl.vresult
+end
+
+@says "Count each nibble by table lookup, then add the two byte counts"
+rule i8x16.popcnt
+    wl.vunary
+    set r0, 0x0302020102010100
+    movq xmm1, r0
+    set r0, 0x0403030203020201
+    pinsrq xmm1, r0, 1
+    movdqa xmm2, xmm1
+    set r0, 0x0F0F0F0F0F0F0F0F
+    movq xmm3, r0
+    punpcklqdq xmm3, xmm3
+    movdqa xmm4, xmm0
+    psrlw xmm4, 4
+    pand xmm0, xmm3
+    pand xmm4, xmm3
+    pshufb xmm1, xmm0
+    pshufb xmm2, xmm4
+    paddb xmm1, xmm2
+    movdqa xmm0, xmm1
+    wl.vresult
+end
+
+; Comparisons. The SSE mask already has all bits set in true lanes.
+rule wl.vne eqop
+    wl.vbinary
+    eqop xmm0, xmm1
+    wl.vinvert
+    wl.vresult
+end
+
+@says "Implement less-than by reversing signed greater-than, then invert for greater-or-equal"
+rule wl.vsigned gtop, reverse, invert
+    wl.vbinary
+    if reverse
+        gtop xmm1, xmm0
+        movdqa xmm0, xmm1
+    else
+        gtop xmm0, xmm1
+    end
+    if invert
+        wl.vinvert
+    end
+    wl.vresult
+end
+
+@says "An unsigned x is <= y when it equals min(x,y), and >= y when it equals max(x,y)"
+rule wl.vunsigned choose, eqop, invert
+    wl.vbinary
+    choose xmm1, xmm0
+    eqop xmm0, xmm1
+    if invert
+        wl.vinvert
+    end
+    wl.vresult
+end
+
+rule i8x16.eq   => wl.vop pcmpeqb
+rule i8x16.ne   => wl.vne pcmpeqb
+rule i8x16.gt_s => wl.vop pcmpgtb
+rule i8x16.lt_s => wl.vsigned pcmpgtb, 1, 0
+rule i8x16.ge_s => wl.vsigned pcmpgtb, 1, 1
+rule i8x16.le_s => wl.vsigned pcmpgtb, 0, 1
+rule i8x16.gt_u => wl.vunsigned pminub, pcmpeqb, 1
+rule i8x16.lt_u => wl.vunsigned pmaxub, pcmpeqb, 1
+rule i8x16.ge_u => wl.vunsigned pmaxub, pcmpeqb, 0
+rule i8x16.le_u => wl.vunsigned pminub, pcmpeqb, 0
+
+rule i16x8.eq   => wl.vop pcmpeqw
+rule i16x8.ne   => wl.vne pcmpeqw
+rule i16x8.gt_s => wl.vop pcmpgtw
+rule i16x8.lt_s => wl.vsigned pcmpgtw, 1, 0
+rule i16x8.ge_s => wl.vsigned pcmpgtw, 1, 1
+rule i16x8.le_s => wl.vsigned pcmpgtw, 0, 1
+rule i16x8.gt_u => wl.vunsigned pminuw, pcmpeqw, 1
+rule i16x8.lt_u => wl.vunsigned pmaxuw, pcmpeqw, 1
+rule i16x8.ge_u => wl.vunsigned pmaxuw, pcmpeqw, 0
+rule i16x8.le_u => wl.vunsigned pminuw, pcmpeqw, 0
+
+rule i32x4.eq   => wl.vop pcmpeqd
+rule i32x4.ne   => wl.vne pcmpeqd
+rule i32x4.gt_s => wl.vop pcmpgtd
+rule i32x4.lt_s => wl.vsigned pcmpgtd, 1, 0
+rule i32x4.ge_s => wl.vsigned pcmpgtd, 1, 1
+rule i32x4.le_s => wl.vsigned pcmpgtd, 0, 1
+rule i32x4.gt_u => wl.vunsigned pminud, pcmpeqd, 1
+rule i32x4.lt_u => wl.vunsigned pmaxud, pcmpeqd, 1
+rule i32x4.ge_u => wl.vunsigned pmaxud, pcmpeqd, 0
+rule i32x4.le_u => wl.vunsigned pminud, pcmpeqd, 0
+
+rule i64x2.eq   => wl.vop pcmpeqq
+rule i64x2.ne   => wl.vne pcmpeqq
+rule i64x2.gt_s => wl.vop pcmpgtq
+rule i64x2.lt_s => wl.vsigned pcmpgtq, 1, 0
+rule i64x2.ge_s => wl.vsigned pcmpgtq, 1, 1
+rule i64x2.le_s => wl.vsigned pcmpgtq, 0, 1
+
+; Arithmetic, saturation, widening and narrowing.
+rule wl.vabs absop
+    wl.vunary
+    absop xmm0, xmm0
+    wl.vresult
+end
+
+rule i8x16.abs => wl.vabs pabsb
+rule i16x8.abs => wl.vabs pabsw
+rule i32x4.abs => wl.vabs pabsd
+
+@says "Exclusive-or with the sign mask and subtract that mask. INT64_MIN wraps to itself."
+rule i64x2.abs
+    wl.vunary
+    pxor xmm1, xmm1
+    pcmpgtq xmm1, xmm0
+    pxor xmm0, xmm1
+    psubq xmm0, xmm1
+    wl.vresult
+end
+
+rule wl.vneg subop
+    wl.vunary
+    pxor xmm1, xmm1
+    subop xmm1, xmm0
+    movdqa xmm0, xmm1
+    wl.vresult
+end
+
+rule i8x16.neg => wl.vneg psubb
+rule i16x8.neg => wl.vneg psubw
+rule i32x4.neg => wl.vneg psubd
+rule i64x2.neg => wl.vneg psubq
+
+rule i8x16.add       => wl.vop paddb
+rule i8x16.add_sat_s => wl.vop paddsb
+rule i8x16.add_sat_u => wl.vop paddusb
+rule i8x16.sub       => wl.vop psubb
+rule i8x16.sub_sat_s => wl.vop psubsb
+rule i8x16.sub_sat_u => wl.vop psubusb
+rule i8x16.min_s     => wl.vop pminsb
+rule i8x16.min_u     => wl.vop pminub
+rule i8x16.max_s     => wl.vop pmaxsb
+rule i8x16.max_u     => wl.vop pmaxub
+rule i8x16.avgr_u    => wl.vop pavgb
+
+rule i16x8.add       => wl.vop paddw
+rule i16x8.add_sat_s => wl.vop paddsw
+rule i16x8.add_sat_u => wl.vop paddusw
+rule i16x8.sub       => wl.vop psubw
+rule i16x8.sub_sat_s => wl.vop psubsw
+rule i16x8.sub_sat_u => wl.vop psubusw
+rule i16x8.min_s     => wl.vop pminsw
+rule i16x8.min_u     => wl.vop pminuw
+rule i16x8.max_s     => wl.vop pmaxsw
+rule i16x8.max_u     => wl.vop pmaxuw
+rule i16x8.avgr_u    => wl.vop pavgw
+rule i16x8.mul       => wl.vop pmullw
+
+rule i32x4.add       => wl.vop paddd
+rule i32x4.sub       => wl.vop psubd
+rule i32x4.mul       => wl.vop pmulld
+rule i32x4.min_s     => wl.vop pminsd
+rule i32x4.min_u     => wl.vop pminud
+rule i32x4.max_s     => wl.vop pmaxsd
+rule i32x4.max_u     => wl.vop pmaxud
+rule i32x4.dot_i16x8_s => wl.vop pmaddwd
+
+rule i64x2.add => wl.vop paddq
+rule i64x2.sub => wl.vop psubq
+
+@says "Signed and unsigned products have the same low 64 bits. Multiply the two scalar halves independently."
+rule i64x2.mul
+    wl.vpop
+    wl.vpop
+    sub s0, 32
+    ld r0, [s0 + 0]
+    ld r1, [s0 + 16]
+    mul r0, r1
+    st [s0 + 0], r0
+    ld r0, [s0 + 8]
+    ld r1, [s0 + 24]
+    mul r0, r1
+    st [s0 + 8], r0
+    add s0, 16
+    wl.push_ty i64
+    wl.push_ty i64
+end
+
+@says "Only -32768 times -32768 rounds to 32768. Flip PMULHRSW's wrapped 0x8000 to 0x7fff."
+rule i16x8.q15mulr_sat_s
+    wl.vbinary
+    pmulhrsw xmm0, xmm1
+    pcmpeqw xmm1, xmm1
+    psllw xmm1, 15
+    pcmpeqw xmm1, xmm0
+    pxor xmm0, xmm1
+    wl.vresult
+end
+
+rule i8x16.narrow_i16x8_s => wl.vop packsswb
+rule i8x16.narrow_i16x8_u => wl.vop packuswb
+rule i16x8.narrow_i32x4_s => wl.vop packssdw
+rule i16x8.narrow_i32x4_u => wl.vop packusdw
+
+@says "The extending move reads the low half. For a high-half operation shift that half down first."
+rule wl.vextend ext, high
+    wl.vunary
+    if high
+        psrldq xmm0, 8
+    end
+    ext xmm0, xmm0
+    wl.vresult
+end
+
+rule i16x8.extend_low_i8x16_s   => wl.vextend pmovsxbw, 0
+rule i16x8.extend_high_i8x16_s  => wl.vextend pmovsxbw, 1
+rule i16x8.extend_low_i8x16_u   => wl.vextend pmovzxbw, 0
+rule i16x8.extend_high_i8x16_u  => wl.vextend pmovzxbw, 1
+rule i32x4.extend_low_i16x8_s   => wl.vextend pmovsxwd, 0
+rule i32x4.extend_high_i16x8_s  => wl.vextend pmovsxwd, 1
+rule i32x4.extend_low_i16x8_u   => wl.vextend pmovzxwd, 0
+rule i32x4.extend_high_i16x8_u  => wl.vextend pmovzxwd, 1
+rule i64x2.extend_low_i32x4_s   => wl.vextend pmovsxdq, 0
+rule i64x2.extend_high_i32x4_s  => wl.vextend pmovsxdq, 1
+rule i64x2.extend_low_i32x4_u   => wl.vextend pmovzxdq, 0
+rule i64x2.extend_high_i32x4_u  => wl.vextend pmovzxdq, 1
+
+@says "Extend both halves before multiplying. PMULDQ and PMULUDQ take the low dword of each widened lane."
+rule wl.vextmul ext, product, high
+    wl.vbinary
+    if high
+        psrldq xmm0, 8
+        psrldq xmm1, 8
+    end
+    ext xmm0, xmm0
+    ext xmm1, xmm1
+    product xmm0, xmm1
+    wl.vresult
+end
+
+rule i16x8.extmul_low_i8x16_s   => wl.vextmul pmovsxbw, pmullw, 0
+rule i16x8.extmul_high_i8x16_s  => wl.vextmul pmovsxbw, pmullw, 1
+rule i16x8.extmul_low_i8x16_u   => wl.vextmul pmovzxbw, pmullw, 0
+rule i16x8.extmul_high_i8x16_u  => wl.vextmul pmovzxbw, pmullw, 1
+rule i32x4.extmul_low_i16x8_s   => wl.vextmul pmovsxwd, pmulld, 0
+rule i32x4.extmul_high_i16x8_s  => wl.vextmul pmovsxwd, pmulld, 1
+rule i32x4.extmul_low_i16x8_u   => wl.vextmul pmovzxwd, pmulld, 0
+rule i32x4.extmul_high_i16x8_u  => wl.vextmul pmovzxwd, pmulld, 1
+rule i64x2.extmul_low_i32x4_s   => wl.vextmul pmovsxdq, pmuldq, 0
+rule i64x2.extmul_high_i32x4_s  => wl.vextmul pmovsxdq, pmuldq, 1
+rule i64x2.extmul_low_i32x4_u   => wl.vextmul pmovzxdq, pmuludq, 0
+rule i64x2.extmul_high_i32x4_u  => wl.vextmul pmovzxdq, pmuludq, 1
+
+@says "PMADDUBSW multiplies unsigned bytes by signed bytes. Choose which side holds ones according to the input sign."
+rule i16x8.extadd_pairwise_i8x16_s
+    wl.vunary
+    set r0, 0x0101010101010101
+    movq xmm1, r0
+    punpcklqdq xmm1, xmm1
+    pmaddubsw xmm1, xmm0
+    movdqa xmm0, xmm1
+    wl.vresult
+end
+
+rule i16x8.extadd_pairwise_i8x16_u
+    wl.vunary
+    set r0, 0x0101010101010101
+    movq xmm1, r0
+    punpcklqdq xmm1, xmm1
+    pmaddubsw xmm0, xmm1
+    wl.vresult
+end
+
+rule i32x4.extadd_pairwise_i16x8_s
+    wl.vunary
+    pcmpeqw xmm1, xmm1
+    psrlw xmm1, 15
+    pmaddwd xmm0, xmm1
+    wl.vresult
+end
+
+@says "Split each dword into two zero-extended words before adding"
+rule i32x4.extadd_pairwise_i16x8_u
+    wl.vunary
+    movdqa xmm1, xmm0
+    pslld xmm0, 16
+    psrld xmm0, 16
+    psrld xmm1, 16
+    paddd xmm0, xmm1
+    wl.vresult
+end
+
+; Shift operands are an i32 count on top of a v128.
+@says "Wasm masks the count by lane width. SSE uses the full low qword."
+rule wl.vshift_count mask
+    wl.pop_ty i32
+    sub s0, 8
+    ld4 r0, [s0 + 0]
+    and r0, mask
+    movq xmm2, r0
+    wl.vunary
+end
+
+rule wl.vshift shift, mask
+    wl.vshift_count mask
+    shift xmm0, xmm2
+    wl.vresult
+end
+
+rule i16x8.shl   => wl.vshift psllw, 15
+rule i16x8.shr_s => wl.vshift psraw, 15
+rule i16x8.shr_u => wl.vshift psrlw, 15
+rule i32x4.shl   => wl.vshift pslld, 31
+rule i32x4.shr_s => wl.vshift psrad, 31
+rule i32x4.shr_u => wl.vshift psrld, 31
+rule i64x2.shl   => wl.vshift psllq, 63
+rule i64x2.shr_u => wl.vshift psrlq, 63
+
+@says "Scalar SAR masks the count to six bits on x64"
+rule i64x2.shr_s
+    wl.pop_ty i32
+    wl.vpop
+    sub s0, 24
+    ld4 r2, [s0 + 16]
+    ld r0, [s0 + 0]
+    ld r1, [s0 + 8]
+    sarv r0, r2
+    sarv r1, r2
+    st [s0 + 0], r0
+    st [s0 + 8], r1
+    add s0, 16
+    wl.push_ty i64
+    wl.push_ty i64
+end
+
+@says "Widen both halves to words for lane-wise byte shifts. Discard overflow bits before packing a left shift."
+rule wl.byte_shift ext, shift, truncate, packop
+    wl.vshift_count 7
+    movdqa xmm1, xmm0
+    psrldq xmm1, 8
+    ext xmm0, xmm0
+    ext xmm1, xmm1
+    shift xmm0, xmm2
+    shift xmm1, xmm2
+    if truncate
+        psllw xmm0, 8
+        psllw xmm1, 8
+        psrlw xmm0, 8
+        psrlw xmm1, 8
+    end
+    packop xmm0, xmm1
+    wl.vresult
+end
+rule i8x16.shl   => wl.byte_shift pmovzxbw, psllw, 1, packuswb
+rule i8x16.shr_u => wl.byte_shift pmovzxbw, psrlw, 0, packuswb
+rule i8x16.shr_s => wl.byte_shift pmovsxbw, psraw, 0, packsswb

@@ -1,0 +1,388 @@
+; x64 register cache. Read an octet from an MSB-first stream with a
+; byte-sized one-hot mask, a current byte and an inline refill buffer.
+; The integer cache, r3, r6, t1 and xmm0 are scratch. No live cached words
+; cross the loop or its exits. All local writes respect the pin table.
+
+@says "read across a single refill if all accesses are valid, otherwise run the checked bit loop"
+rule
+    wc.const r0, 0x0
+    wc.set out, r0
+    wc.const r0, 0x8
+    wc.set count, r0
+    loop void
+    block void
+    block void
+    wc.get r0, mask, i32
+    wc.const r1, 0xff
+    wc.i32.and r0, r1
+    wc.i32.eqz r0
+    wc.br_if r0, 0
+    wc.get r0, base, i32
+    wc.load1 r0, byteoff
+    wc.set current, r0
+    wc.get r0, mask, i32
+    wc.set tested, r0
+    br 1
+    finish
+    wc.get r0, available, i32
+    wc.const r1, 0xffff
+    wc.i32.and r0, r1
+    wc.set mask, r0
+    wc.i32.eqz r0
+    wc.br_if r0, depth
+    wc.get r0, base, i32
+    wc.get r1, base, i32
+    wc.load2 r1, posoff
+    wc.set tested, r1
+    wc.const r2, 0x1
+    wc.i32.add r1, r2
+    wc.set next, r1
+    wc.store2 r0, r1, posoff
+    wc.reuse r0
+    wc.get r1, base, i32
+    wc.get r2, tested, i32
+    wc.i32.add r1, r2
+    wc.const r2, dataoff
+    wc.i32.add r1, r2
+    wc.load1 r1, 0
+    wc.set current, r1
+    wc.store1 r0, r1, byteoff
+    wc.const r0, 0x80
+    wc.set tested, r0
+    wc.get r0, next, i32
+    wc.const r1, 0xffff
+    wc.i32.and r0, r1
+    wc.get r1, mask, i32
+    wc.i32.ne r0, r1
+    wc.br_if r0, 0
+    wc.const r0, 0x0
+    wc.set available, r0
+    wc.get r0, base, i32
+    wc.const r1, 0x0
+    wc.store4 r0, r1, 0
+    finish
+    wc.get r0, base, i32
+    wc.get r1, tested, i32
+    wc.i32.shr_u_imm r1, 0x1
+    wc.const r2, 0x7f
+    wc.i32.and r1, r2
+    wc.set mask, r1
+    wc.store1 r0, r1, maskoff
+    wc.get r0, out, i32
+    wc.i32.shl_imm r0, 0x1
+    wc.get r1, tested, i32
+    wc.get r2, current, i32
+    wc.i32.and r1, r2
+    wc.const r2, 0xff
+    wc.i32.and r1, r2
+    wc.const r2, 0x0
+    wc.i32.ne r1, r2
+    wc.i32.or r0, r1
+    wc.set out, r0
+    wc.get r0, count, i32
+    wc.const r1, 0xffffffff
+    wc.i32.add r0, r1
+    wc.set count, r0
+    wc.br_if r0, 0
+    finish
+=> if (base != tested) & (base != mask) & (base != out) & (base != available) & (base != count) & (base != current) & (base != next) & (tested != mask) & (tested != out) & (tested != available) & (tested != count) & (tested != current) & (tested != next) & (mask != out) & (mask != available) & (mask != count) & (mask != current) & (mask != next) & (out != available) & (out != count) & (out != current) & (out != next) & (available != count) & (available != current) & (available != next) & (count != current) & (count != next) & (current != next) & (posoff >= 0) & (byteoff >= 4) & (byteoff >= posoff + 2) & (maskoff > byteoff) & (dataoff > maskoff) & fits(32, dataoff + 1)
+    wc.get r0, base, i32
+    wc.get r1, mask, i32
+    wc.imm32 4, r1, 255
+    ; A zero or one-hot low byte below 128 needs exactly one refill.
+    ; Other masks and a full unconsumed byte use the ordinary loop.
+    jae r1, 128, .slow
+    lea r3, [r1 + -1]
+    test r3, r1
+    jne .slow
+    wc.get r3, available, i32
+    test r3, 65535
+    je .slow
+    lea r3, [r0 + dataoff]
+    jb s4, r3, .slow
+    wc.read2 r2, r0, posoff
+    lea r3, [r0 + r2 * 1 + dataoff + 1]
+    jb s4, r3, .slow
+    ; The index store cannot overlap either byte. The refill follows
+    ; the header, so it also cannot see intermediate mask stores.
+    wc.read1 t1, r0, byteoff
+    wc.read1 r6, r3, -1
+    add r2, 1
+    wc.write2 r2, r0, posoff
+    wc.write1 r6, r0, byteoff
+    wc.write1 r1, r0, maskoff
+    wc.set next, r2
+    wc.set current, r6
+    wc.set mask, r1
+    ; k = bit_length(mask). Shift the combined pair right k, taking
+    ; the last k bits of the old byte and the top 8-k of the refill.
+    shl t1, 8
+    or t1, r6
+    lea r3, [r1 + r1 * 1 + 1]
+    bsr r3, r3
+    shr t1, cl
+    wc.imm32 4, t1, 255
+    wc.set out, t1
+    set r6, 1
+    shl r6, cl
+    wc.set tested, r6
+    xor r6, r6
+    wc.set count, r6
+    wc.get r3, available, i32
+    wc.imm32 4, r3, 65535
+    ; The available count is nonzero in its low half. An index
+    ; increment that wraps to zero cannot exhaust this buffer.
+    jne r2, r3, .done
+    wc.set available, r6
+    wc.write4 r6, r0, 0
+    jmp .done
+.slow:
+    wc.bit_loop base, tested, mask, out, available, count, current, next, byteoff, maskoff, posoff, dataoff, depth
+.done:
+end
+
+@says "start with an equivalent xor so the fallback cannot match itself"
+rule wc.bit_loop base, tested, mask, out, available, count, current, next, byteoff, maskoff, posoff, dataoff, depth
+    xor r0, r0
+    wc.set out, r0
+    wc.const r0, 0x8
+    wc.set count, r0
+    loop void
+    block void
+    block void
+    wc.get r0, mask, i32
+    wc.const r1, 0xff
+    wc.i32.and r0, r1
+    wc.i32.eqz r0
+    wc.br_if r0, 0
+    wc.get r0, base, i32
+    wc.load1 r0, byteoff
+    wc.set current, r0
+    wc.get r0, mask, i32
+    wc.set tested, r0
+    br 1
+    finish
+    wc.get r0, available, i32
+    wc.const r1, 0xffff
+    wc.i32.and r0, r1
+    wc.set mask, r0
+    wc.i32.eqz r0
+    wc.br_if r0, depth
+    wc.get r0, base, i32
+    wc.get r1, base, i32
+    wc.load2 r1, posoff
+    wc.set tested, r1
+    wc.const r2, 0x1
+    wc.i32.add r1, r2
+    wc.set next, r1
+    wc.store2 r0, r1, posoff
+    wc.reuse r0
+    wc.get r1, base, i32
+    wc.get r2, tested, i32
+    wc.i32.add r1, r2
+    wc.const r2, dataoff
+    wc.i32.add r1, r2
+    wc.load1 r1, 0
+    wc.set current, r1
+    wc.store1 r0, r1, byteoff
+    wc.const r0, 0x80
+    wc.set tested, r0
+    wc.get r0, next, i32
+    wc.const r1, 0xffff
+    wc.i32.and r0, r1
+    wc.get r1, mask, i32
+    wc.i32.ne r0, r1
+    wc.br_if r0, 0
+    wc.const r0, 0x0
+    wc.set available, r0
+    wc.get r0, base, i32
+    wc.const r1, 0x0
+    wc.store4 r0, r1, 0
+    finish
+    wc.get r0, base, i32
+    wc.get r1, tested, i32
+    wc.i32.shr_u_imm r1, 0x1
+    wc.const r2, 0x7f
+    wc.i32.and r1, r2
+    wc.set mask, r1
+    wc.store1 r0, r1, maskoff
+    wc.get r0, out, i32
+    wc.i32.shl_imm r0, 0x1
+    wc.get r1, tested, i32
+    wc.get r2, current, i32
+    wc.i32.and r1, r2
+    wc.const r2, 0xff
+    wc.i32.and r1, r2
+    wc.const r2, 0x0
+    wc.i32.ne r1, r2
+    wc.i32.or r0, r1
+    wc.set out, r0
+    wc.get r0, count, i32
+    wc.const r1, 0xffffffff
+    wc.i32.add r0, r1
+    wc.set count, r0
+    wc.br_if r0, 0
+    finish
+end
+
+; Forward copy from a circular window, updating the window as we go.
+; Prove the disjoint order length < cursor < window < output before
+; committing the two counters. A failure keeps the exact loop, including
+; wrapping pointer arithmetic and all writes preceding a possible trap.
+
+@from "Intel SDM vol 2B, MOVZX r32,r/m8 (0F B6 /r) and MOV r/m8,r8 (88 /r)"
+@says "use independent masked indices, retaining overlap within the window"
+rule
+    loop void
+    wc.get r0, ring, i32
+    wc.get r1, head, i32
+    wc.get r2, distance, i32
+    wc.i32.sub r1, r2
+    wc.const r2, limit
+    wc.i32.and r1, r2
+    wc.i32.add r0, r1
+    wc.load1 r0, 0
+    wc.set byteval, r0
+    wc.get r0, length, i32
+    wc.get r1, length, i32
+    wc.load4 r1, 0
+    wc.set head, r1
+    wc.const r2, 0x1
+    wc.i32.add r1, r2
+    wc.store4 r0, r1, 0
+    wc.get r0, dest, i32
+    wc.get r1, head, i32
+    wc.i32.add r0, r1
+    wc.get r1, byteval, i32
+    wc.store1 r0, r1, 0
+    wc.get r0, base, i32
+    wc.get r1, base, i32
+    wc.load2 r1, offset
+    wc.set previous, r1
+    wc.const r2, 0x1
+    wc.i32.add r1, r2
+    wc.set head, r1
+    wc.store2 r0, r1, offset
+    wc.get r0, ring, i32
+    wc.get r1, previous, i32
+    wc.const r2, limit
+    wc.i32.and r1, r2
+    wc.i32.add r0, r1
+    wc.get r1, byteval, i32
+    wc.store1 r0, r1, 0
+    wc.get r0, count, i32
+    wc.const r1, 0xffffffff
+    wc.i32.add r0, r1
+    wc.set count, r0
+    wc.br_if r0, 0
+    finish
+=> if (ring != head) & (ring != distance) & (ring != byteval) & (ring != length) & (ring != dest) & (ring != base) & (ring != previous) & (ring != count) & (head != distance) & (head != byteval) & (head != length) & (head != dest) & (head != base) & (head != previous) & (head != count) & (distance != byteval) & (distance != length) & (distance != dest) & (distance != base) & (distance != previous) & (distance != count) & (byteval != length) & (byteval != dest) & (byteval != base) & (byteval != previous) & (byteval != count) & (length != dest) & (length != base) & (length != previous) & (length != count) & (dest != base) & (dest != previous) & (dest != count) & (base != previous) & (base != count) & (previous != count) & (limit <= 65535) & ((limit & (limit + 1)) == 0) & fits(32, offset + 2)
+    wc.get t1, count, i32
+    jeq t1, 0, .slow
+    wc.get r3, length, i32
+    wc.get r2, base, i32
+    add r2, offset
+    lea r6, [r3 + 4]
+    jb r2, r6, .slow
+    wc.get r0, ring, i32
+    lea r6, [r2 + 2]
+    jb r0, r6, .slow
+    wc.get r1, dest, i32
+    lea r6, [r0 + limit + 1]
+    jb r1, r6, .slow
+    jb s4, r1, .slow
+    wc.read4 r6, r3, 0
+    add r1, r6
+    add r6, t1
+    add r1, t1
+    jb s4, r1, .slow
+    sub r1, t1
+    wc.read2 r2, r2, 0
+    movd xmm0, eax
+    wc.get r6, head, i32
+    jne r2, r6, .slow
+    movd eax, xmm0
+    wc.write4 r6, r3, 0
+    mov r3, r1
+    add r3, s3
+    ; The store truncates but the last head local can be 65536.
+    lea r1, [r2 + t1 * 1 + -1]
+    wc.imm32 4, r1, 65535
+    wc.set previous, r1
+    add r1, 1
+    wc.set head, r1
+    wc.get r6, base, i32
+    wc.write2 r1, r6, offset
+    wc.get r1, distance, i32
+    mov r6, r2
+    sub r6, r1
+    mov r1, r6
+    add r0, s3
+.again:
+    wc.imm32 4, r1, limit
+    wc.imm32 4, r2, limit
+    ; Load [rdi+rsi] before writing [rcx] and [rdi+rdx], preserving
+    ; forward propagation even when distance is smaller than count.
+    emit 1, 0x0f, 0xb6, 0x04, 0x37
+    emit 1, 0x88, 0x01
+    emit 1, 0x88, 0x04, 0x17
+    add r1, 1
+    add r2, 1
+    add r3, 1
+    sub t1, 1
+    jne .again
+    wc.set count, t1
+    wc.set byteval, r6
+    jmp .done
+.slow:
+    wc.window_loop ring, head, distance, byteval, length, dest, base, previous, count, limit, offset
+.done:
+end
+
+@says "separate the loop header with an empty fill to prevent rematching"
+rule wc.window_loop ring, head, distance, byteval, length, dest, base, previous, count, limit, offset
+    loop void
+    fill 0
+    wc.get r0, ring, i32
+    wc.get r1, head, i32
+    wc.get r2, distance, i32
+    wc.i32.sub r1, r2
+    wc.const r2, limit
+    wc.i32.and r1, r2
+    wc.i32.add r0, r1
+    wc.load1 r0, 0
+    wc.set byteval, r0
+    wc.get r0, length, i32
+    wc.get r1, length, i32
+    wc.load4 r1, 0
+    wc.set head, r1
+    wc.const r2, 0x1
+    wc.i32.add r1, r2
+    wc.store4 r0, r1, 0
+    wc.get r0, dest, i32
+    wc.get r1, head, i32
+    wc.i32.add r0, r1
+    wc.get r1, byteval, i32
+    wc.store1 r0, r1, 0
+    wc.get r0, base, i32
+    wc.get r1, base, i32
+    wc.load2 r1, offset
+    wc.set previous, r1
+    wc.const r2, 0x1
+    wc.i32.add r1, r2
+    wc.set head, r1
+    wc.store2 r0, r1, offset
+    wc.get r0, ring, i32
+    wc.get r1, previous, i32
+    wc.const r2, limit
+    wc.i32.and r1, r2
+    wc.i32.add r0, r1
+    wc.get r1, byteval, i32
+    wc.store1 r0, r1, 0
+    wc.get r0, count, i32
+    wc.const r1, 0xffffffff
+    wc.i32.add r0, r1
+    wc.set count, r0
+    wc.br_if r0, 0
+    finish
+end

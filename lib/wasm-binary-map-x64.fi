@@ -1,0 +1,337 @@
+; Match a complete leaf and a counted map at instruction boundaries.
+; The independent lookahead cursor never advances the normal decoder.
+; Preserve s0..s4 and ctx except where ctx owns an updated local.
+; Scratch r0..r6 and XMM0..5 are free on the stack lowering path.
+
+@says "The binary pipeline pins only ctx. Load the low word of unpinned i32 parameters, even when the host supplied a wider argument."
+rule wm.read d:reg, slot
+    if (slot == w_pin[0]) & (slot != 255)
+        mov d, ctx
+    else
+        ld4 d, [s1 + slot * 8]
+    end
+end
+rule wm.write slot, d:reg => wb.write slot, d
+
+rule wx.start
+    ghost wx_ok[0] = 1
+    ghost wx_pos[0] = wb_pos[0]
+end
+
+rule wx.op code
+    let .p = wx_pos[0]
+    if wx_ok[0] & (.p < wb_body_end[0])
+        ghost wx_ok[0] = byteat(wb_data[0], .p) == code
+        ghost wx_pos[0] = .p + 1
+    else
+        ghost wx_ok[0] = 0
+    end
+end
+
+@says "Accept padded indices too. The ordinary decoder independently checks all immediate widths, types and trailing bits."
+rule wx.leb shift, acc
+    let .p = wx_pos[0]
+    if wx_ok[0] & (.p < wb_body_end[0]) & (shift <= 28)
+        let .b = byteat(wb_data[0], .p)
+        let .value = acc | ((.b & 127) << shift)
+        ghost wx_pos[0] = .p + 1
+        if .b >= 128
+            wx.leb shift + 7, .value
+        else
+            ghost wx_value[0] = .value
+            ghost wx_wide[0] = .value - ((.b >= 64) << (shift + 7))
+            ghost wx_signed[0] = wx_wide[0] & 0xffffffff
+        end
+    else
+        ghost wx_ok[0] = 0
+    end
+end
+
+rule wx.read code
+    wx.op code
+    ghost wx_value[0] = 0
+    ghost wx_signed[0] = 0
+    ghost wx_wide[0] = 0
+    wx.leb 0, 0
+end
+rule wx.use code, value
+    wx.read code
+    ghost wx_ok[0] = wx_ok[0] & (wx_value[0] == value)
+end
+
+rule wb.allocate n
+    next wb.allocate n
+    ghost wm_kind[n] = 0
+    let .sig = wb_types[n]
+    if (wb_params[0] == 2) & (wb_results[0] == 1)
+        let .ty = wb_return[.sig]
+        if (wb_param_type[.sig * 65536] == .ty) & (wb_param_type[.sig * 65536 + 1] == .ty)
+            wx.binary n, .ty
+        end
+    end
+    if (wb_params[0] == 1) & (wb_results[0] == 1) & (wb_return[.sig] == i32)
+        if wb_param_type[.sig * 65536] == i32
+            wx.leaf n
+        end
+    end
+end
+
+@says "Only pure, complete i32 to i32 definitions qualify. A different body suffix may have effects or traps."
+rule wx.leaf n
+    wx.start
+    wx.use 0x20, 0
+    wx.op 0x69
+    wx.op 0x0b
+    if wx_ok[0] & (wx_pos[0] == wb_body_end[0])
+        ghost wm_kind[n] = wm_pop
+    end
+    wx.start
+    wx.op 2
+    wx.op void
+    wx.use 0x20, 0
+    wx.use 0x0d, 0
+    wx.use 0x41, 0
+    wx.op 0x0f
+    wx.op 0x0b
+    wx.use 0x20, 0
+    wx.read 0x41
+    ghost wx_ok[0] = wx_ok[0] & (wx_signed[0] == 0xffffffff)
+    wx.op 0x6a
+    wx.read 0x22
+    let .tmp = wx_value[0]
+    wx.use 0x20, .tmp
+    wx.op 0xad
+    wx.use 0x20, 0
+    wx.read 0x41
+    ghost wx_ok[0] = wx_ok[0] & (wx_signed[0] == 0xfffffffe)
+    wx.op 0x6a
+    wx.op 0xad
+    wx.op 0x7e
+    wx.use 0x42, 1
+    wx.op 0x88
+    wx.op 0xa7
+    wx.op 0x6a
+    wx.op 0x0b
+    if wx_ok[0] & (.tmp != 0) & (wx_pos[0] == wb_body_end[0])
+        ghost wm_kind[n] = wm_triangle
+    end
+end
+
+rule wb.open kind, ty
+    if (wb_shape[w_blk_depth[0]] == 0) & (wb_wide[0] == 0) & (kind == 3) & (ty == void) & wb_memory[0] & (wb_terminal[0] == 0)
+        wx.loop
+        wx.pairs
+        wx.counted
+    end
+    next wb.open kind, ty
+end
+
+@says "Identify the operands by local identity. Match the closing branch and end so the fast path can use the original exit label."
+rule wx.loop
+    wx.start
+    wx.read 0x20
+    let .base = wx_value[0]
+    wx.read 0x20
+    let .idx = wx_value[0]
+    wx.op 0x6a
+    wx.read 0x22
+    let .addr = wx_value[0]
+    wx.read 0x41
+    let .offset = wx_signed[0]
+    wx.op 0x6a
+    wx.use 0x20, .addr
+    wx.use 0x28, 2
+    wx.op 0
+    wx.read 0x10
+    let .n = wx_value[0]
+    wx.use 0x36, 2
+    wx.op 0
+    wx.use 0x20, .idx
+    wx.use 0x41, 4
+    wx.op 0x6a
+    wx.use 0x22, .idx
+    wx.read 0x41
+    let .span = wx_signed[0]
+    wx.op 0x47
+    wx.use 0x0d, 0
+    wx.op 0x0b
+    if wx_ok[0] & (.base != .idx) & (.addr != .base) & (.addr != .idx) & (.span > 0) & (.span <= 0x7fffffff) & ((.span & 3) == 0)
+        if (.n >= wb_imports[0]) & (.n < wb_index[0])
+            let .op = wm_kind[.n]
+            if (.op == wm_triangle) | ((.op == wm_pop) & ((.span & 15) == 0))
+                wx.fast .base, .idx, .addr, .offset, .span, .n, .op, w_seq[0]
+            end
+        end
+    end
+end
+
+@says "Resume the original loop for a nonzero initial index, insufficient stack, a wrapping range or vector overlap. The decoder still validates and emits that loop."
+rule wx.fast base, idx, addr, offset, span, n, op, id
+    wm.read r0, idx
+    jne r0, 0, .slow
+    wm.run_unary base, idx, addr, offset, span, n, op, .slow
+    jmp last(w_blk_end[id])
+.slow:
+end
+
+@says "Require two identical parameter types and the same result. A multiply can commute its operands. A signed minimum must compare the selected values in order."
+rule wx.binary n, ty
+    if ty == i64
+        wx.start
+        wx.read 0x20
+        let .first = wx_value[0]
+        wx.use 0x20, 1 - .first
+        wx.op 0x7e
+        wx.read 0x42
+        let .add = wx_wide[0]
+        wx.op 0x7c
+        wx.op 0x0b
+        if wx_ok[0] & (.first <= 1) & (wx_pos[0] == wb_body_end[0])
+            ghost wm_kind[n] = wm_madd
+            ghost wm_add[n] = .add
+        end
+        wx.start
+        wx.use 0x20, 0
+        wx.use 0x20, 1
+        wx.use 0x20, 0
+        wx.use 0x20, 1
+        wx.op 0x53
+        wx.op 0x1b
+        wx.op 0x0b
+        if wx_ok[0] & (wx_pos[0] == wb_body_end[0])
+            ghost wm_kind[n] = wm_min
+        end
+    end
+    if ty == i32
+        wx.euclid n
+        wx.quotient n
+    end
+end
+
+@says "The divisor is tested at entry and on every back edge. A distinct temporary holds the previous divisor."
+rule wx.euclid n
+    wx.start
+    wx.op 2
+    wx.op void
+    wx.use 0x20, 1
+    wx.use 0x0d, 0
+    wx.use 0x20, 0
+    wx.op 0x0f
+    wx.op 0x0b
+    wx.op 3
+    wx.op void
+    wx.use 0x20, 0
+    wx.use 0x20, 1
+    wx.read 0x22
+    let .tmp = wx_value[0]
+    wx.op 0x70
+    wx.use 0x21, 1
+    wx.use 0x20, .tmp
+    wx.use 0x21, 0
+    wx.use 0x20, 1
+    wx.use 0x0d, 0
+    wx.op 0x0b
+    wx.use 0x20, .tmp
+    wx.op 0x0b
+    if wx_ok[0] & (.tmp >= 2) & (wx_pos[0] == wb_body_end[0])
+        ghost wm_kind[n] = wm_gcd
+    end
+end
+
+@says "Only a division guarded against both zero and signed overflow may return zero on either exception."
+rule wx.quotient n
+    wx.start
+    wx.use 0x41, 0
+    wx.read 0x21
+    let .tmp = wx_value[0]
+    wx.op 2
+    wx.op void
+    wx.use 0x20, 1
+    wx.op 0x45
+    wx.use 0x0d, 0
+    wx.op 2
+    wx.op void
+    wx.use 0x20, 0
+    wx.read 0x41
+    ghost wx_ok[0] = wx_ok[0] & (wx_signed[0] == 0x80000000)
+    wx.op 0x47
+    wx.use 0x0d, 0
+    wx.use 0x20, 1
+    wx.read 0x41
+    ghost wx_ok[0] = wx_ok[0] & (wx_signed[0] == 0xffffffff)
+    wx.op 0x46
+    wx.use 0x0d, 1
+    wx.op 0x0b
+    wx.use 0x20, 0
+    wx.use 0x20, 1
+    wx.op 0x6d
+    wx.use 0x21, .tmp
+    wx.op 0x0b
+    wx.use 0x20, .tmp
+    wx.op 0x0b
+    if wx_ok[0] & (.tmp >= 2) & (wx_pos[0] == wb_body_end[0])
+        ghost wm_kind[n] = wm_div
+    end
+end
+
+@says "Read consecutive input pairs, call the identified leaf, then advance the two cursors by their respective strides."
+rule wx.pairs
+    wx.start
+    wx.read 0x20
+    let .dst = wx_value[0]
+    wx.read 0x20
+    let .base = wx_value[0]
+    wx.read 0x20
+    let .idx = wx_value[0]
+    wx.op 0x6a
+    wx.read 0x22
+    let .addr = wx_value[0]
+    if wx_ok[0] & (.idx != .base) & (.addr != .base) & (.addr != .idx) & (.dst != .base) & (.dst != .idx) & (.dst != .addr)
+        if wx_pos[0] < wb_body_end[0]
+            if byteat(wb_data[0], wx_pos[0]) == 0x28
+                wx.rows .base, .dst, .idx, .addr, 4, 2, 0x28, 0x36, st4
+            else
+                wx.rows .base, .dst, .idx, .addr, 8, 3, 0x29, 0x37, st
+            end
+        end
+    end
+end
+rule wx.rows base, dst, idx, addr, width, alignment, loadop, storeop, writeop
+    wx.use loadop, alignment
+    wx.op 0
+    wx.use 0x20, addr
+    wx.use 0x41, width
+    wx.op 0x6a
+    wx.use loadop, alignment
+    wx.op 0
+    wx.read 0x10
+    let .n = wx_value[0]
+    wx.use storeop, alignment
+    wx.op 0
+    wx.use 0x20, dst
+    wx.use 0x41, width
+    wx.op 0x6a
+    wx.use 0x21, dst
+    wx.use 0x20, idx
+    wx.use 0x41, width * 2
+    wx.op 0x6a
+    wx.use 0x22, idx
+    wx.read 0x41
+    let .span = wx_signed[0]
+    wx.op 0x47
+    wx.use 0x0d, 0
+    wx.op 0x0b
+    if wx_ok[0] & (.span > 0) & (.span <= 0x7fffffff) & ((.span & (2 * width - 1)) == 0)
+        if (.n >= wb_imports[0]) & (.n < wb_index[0])
+            let .op = wm_kind[.n]
+            if ((width == 4) & ((.op == wm_gcd) | (.op == wm_div))) | ((width == 8) & ((.op == wm_madd) | (.op == wm_min)))
+                let .id = w_seq[0]
+                wm.read r0, idx
+                jne r0, 0, .slow
+                wm.run_pairs base, dst, idx, addr, .span, .n, width, 2 * width, writeop, .op, .slow
+                jmp last(w_blk_end[.id])
+.slow:
+            end
+        end
+    end
+end
