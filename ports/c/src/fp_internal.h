@@ -117,6 +117,7 @@ enum Keyword {
   KW_WITH, KW_USE, KW_AS, KW_BYTES, KW_KNOWN, KW_HAS, KW_LAST, KW_FITS, KW_LEN, KW_FILE, KW_ARG, KW_MEANS,
   KW_STATE, KW_SLICE,
   SYM_TOP_SCOPE,                                 /* "": the scope before the first top-level label */
+  KW_BYTEAT,
   NKEYWORDS
 };
 

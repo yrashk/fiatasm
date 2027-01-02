@@ -24,7 +24,7 @@ def names : Array String := #[
   "fill", "org", "assert", "ghost", "next",
   "include", "with", "use", "as", "bytes",
   "known", "has", "last", "fits", "len", "file",
-  "arg", "means", "state", "slice"
+  "arg", "means", "state", "slice", "", "byteat"
 ]
 
 def end_     : SymId := ⟨0⟩
@@ -55,6 +55,7 @@ def state   : SymId := ⟨24⟩
 def slice   : SymId := ⟨25⟩
 /-- The empty name, the scope outside any label. -/
 def empty   : SymId := ⟨26⟩
+def byteat  : SymId := ⟨27⟩
 
 end kw
 
@@ -438,8 +439,7 @@ def new (ctx : IO.Ref Ctx) : World := Id.run do
   for k in kw.names do
     let (_, w') := w.intern k.toUTF8
     w := w'
-  let (_, w') := w.intern ByteArray.empty
-  return w'
+  return w
 
 /-- The spelling of `s`. -/
 @[inline] def nameOf (w : World) (s : SymId) : ByteArray :=

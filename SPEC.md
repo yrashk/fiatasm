@@ -75,6 +75,7 @@ Unary `- ~ !` bind tightest. Parentheses group.
 | name | its value |
 | `fits(N, E)` | 1 if E fits N signed bits (0 if N <= 0; 1 if N >= 64) |
 | `len("s")` | length |
+| `byteat(S, I)` | unsigned byte (0..255, k = 0) at zero-based integer index I in byte string S. Unknown if either type is wrong or I is outside [0, len(S)). |
 | `file("path")` | file contents as a string |
 | `arg(I)` | I-th extra command-line argument as a string, `""` past the end |
 | `known(G)` | 1 if ghost G has a value here |

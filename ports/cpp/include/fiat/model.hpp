@@ -57,13 +57,13 @@ class Symbols {
 // The words the engine knows, interned first and in this order (generated code depends on it).
 struct Keywords {
   SymId end, else_, if_, rule, let, emit, fill, org, assert_, ghost, next, include, with, use, as, bytes,
-    known, has, last, fits, len, file, arg, means, state, slice, empty;
+    known, has, last, fits, len, file, arg, means, state, slice, empty, byteat;
   explicit Keywords(Symbols &s) {
     for (auto [p, w] : {std::pair{&end, "end"}, {&else_, "else"}, {&if_, "if"}, {&rule, "rule"}, {&let, "let"}, {&emit, "emit"},
                         {&fill, "fill"}, {&org, "org"}, {&assert_, "assert"}, {&ghost, "ghost"}, {&next, "next"},
                         {&include, "include"}, {&with, "with"}, {&use, "use"}, {&as, "as"}, {&bytes, "bytes"},
                         {&known, "known"}, {&has, "has"}, {&last, "last"}, {&fits, "fits"}, {&len, "len"}, {&file, "file"},
-                        {&arg, "arg"}, {&means, "means"}, {&state, "state"}, {&slice, "slice"}, {&empty, ""}})
+                        {&arg, "arg"}, {&means, "means"}, {&state, "state"}, {&slice, "slice"}, {&empty, ""}, {&byteat, "byteat"}})
       *p = s.intern(w);
   }
 };

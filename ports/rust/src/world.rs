@@ -60,17 +60,14 @@ pub mod kw {
             pub const $name: SymId = SymId($n);
             keywords!(@ids $n + 1, $($rest = $rt,)*);
         };
-        (@ids $n:expr,) => {
-            /// The empty name, the scope outside any label.
-            pub const EMPTY: SymId = SymId($n);
-        };
+        (@ids $n:expr,) => {};
     }
     keywords! {
         END = "end", ELSE = "else", IF = "if", RULE = "rule", LET = "let", EMIT = "emit",
         FILL = "fill", ORG = "org", ASSERT = "assert", GHOST = "ghost", NEXT = "next",
         INCLUDE = "include", WITH = "with", USE = "use", AS = "as", BYTES = "bytes",
         KNOWN = "known", HAS = "has", LAST = "last", FITS = "fits", LEN = "len", FILE = "file",
-        ARG = "arg", MEANS = "means", STATE = "state", SLICE = "slice",
+        ARG = "arg", MEANS = "means", STATE = "state", SLICE = "slice", EMPTY = "", BYTEAT = "byteat",
     }
 }
 
@@ -506,8 +503,6 @@ impl World {
         for k in kw::NAMES {
             w.sy(k.as_bytes());
         }
-        let empty = w.sy(b"");
-        debug_assert_eq!(empty, kw::EMPTY);
         w
     }
 

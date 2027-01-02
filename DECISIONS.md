@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2027-01-02. Add `byteat(S, I)` to the expression language. A rule could measure and emit a file or assembled unit, but could not read one byte of it. Even checking the ELF class and byte order at offsets 4 and 5 required an external reader. Use the existing byte string representation and return unknown on bad types and out-of-range indices. Revisit if the language gains general string indexing.
+
 - 2027-01-02. Select x64 Wasm scalar maps by matching a complete loop and a complete callee independently (#106). Keep the original entry and call path for other callers and failed guards. The loop can check frame space once because the recognized operations make no calls and leave the stack at the same height after every row. Extend the summaries only with tests for exceptional operands, overlap, final locals and partial writes.
 
 - 2027-01-02. Keep x64 Wasm transfer elimination in rules over the lowered instructions (#106). The decoder records the peak operand count after immediate folding. The rules know which pinned registers and frame words they can address directly. Choose packed stores only when the bounds check covers every byte or when a fallback preserves partial writes. Revisit this split if the cache can represent separate live ranges at loop joins.

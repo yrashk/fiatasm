@@ -130,6 +130,7 @@ lex_init:
     kw.set CTX_KW_HAS,    str_kw_has
     kw.set CTX_KW_LAST,   str_kw_last
     kw.set CTX_KW_FITS,   str_kw_fits
+    kw.set CTX_KW_BYTEAT, str_kw_byteat
     kw.set CTX_KW_LEN,    str_kw_len
     kw.set CTX_KW_FILE,   str_kw_file
     kw.set CTX_KW_ARG,    str_kw_arg
@@ -969,6 +970,8 @@ str_kw_last:
     emit 1, "last", 0
 str_kw_fits:
     emit 1, "fits", 0
+str_kw_byteat:
+    emit 1, "byteat", 0
 str_kw_len:
     emit 1, "len", 0
 str_kw_file:

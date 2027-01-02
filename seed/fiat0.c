@@ -67,7 +67,7 @@ static void say(Buf *b, const char *f, ...) { char t[1024]; va_list a; va_start(
 #define ERR(...) (say(&errs, "%s:%d: ", at.file, at.line), say(&errs, __VA_ARGS__), say(&errs, "\n"))
 static void die(Where w, const char *m) { if (w.file) fprintf(stderr, "fiat: %s:%d: %s\n", w.file, w.line, m); else fprintf(stderr, "fiat: %s\n", m); exit(1); }
 
-static Sym *k_end, *k_else, *k_if, *k_rule, *k_let, *k_emit, *k_fill, *k_org, *k_assert, *k_ghost, *k_next, *k_include, *k_with, *k_use, *k_as, *k_bytes, *k_known, *k_has, *k_last, *k_fits, *k_len, *k_file, *k_arg,
+static Sym *k_end, *k_else, *k_if, *k_rule, *k_let, *k_emit, *k_fill, *k_org, *k_assert, *k_ghost, *k_next, *k_include, *k_with, *k_use, *k_as, *k_bytes, *k_known, *k_has, *k_last, *k_fits, *k_len, *k_byteat, *k_file, *k_arg,
   *o_arrow, *o_bar, *o_colon, *o_comma, *o_lb, *o_rb, *o_lp, *o_rp, *o_dollar, *o_eq, *o_q, *o_at, *o_minus, *o_tilde, *o_bang;
 static char **src_overs; static int nsrc_overs, cap_src_overs, loading_overlay;
 static void load_unit(const char *path, Sym *prefix, int depth, Where w);
@@ -348,10 +348,14 @@ static Val atom(Ex *x) {
         if (nm.k != ID || !nm.u.s->has_unit) return (Val){0};
         return (Val){BYTES, 0, nm.u.s->ulen, nm.u.s->ubytes, 0};
       }
-      if (peek(x, o_lp) && (s == k_fits || s == k_len || s == k_file || s == k_arg)) {
+      if (peek(x, o_lp) && (s == k_fits || s == k_len || s == k_byteat || s == k_file || s == k_arg)) {
         x->p++; a = expr(x, 1); if (peek(x, o_comma)) { x->p++; b = expr(x, 1); }
         close_(x, o_rp);
         if (s == k_fits) { if (!num(a, &n) || !num(b, &v)) return (Val){0}; return I(n >= 64 || (n > 0 && v >= -((i64)1 << (n-1)) && v < (i64)1 << (n-1)), 0); }
+        if (s == k_byteat) {
+          if (a.st != BYTES || !num(b, &n) || n < 0 || n >= a.v) return (Val){0};
+          return I((unsigned char)a.b[n], 0);
+        }
         if (s == k_len) return a.st == BYTES ? I(a.v, 0) : (Val){0};
         if (s == k_arg) { if (!num(a, &n)) return (Val){0}; const char *r = n >= 0 && n < nargs ? args[n] : ""; return (Val){BYTES, 0, (i64)strlen(r), r, 0}; }
         if (a.st != BYTES) return (Val){0};
@@ -671,9 +675,9 @@ static void load_unit(const char *path, Sym *prefix, int depth, Where w) {
   G **sgtab = malloc(sizeof gtab); memcpy(sgtab, gtab, sizeof gtab);
   memset(tab, 0, sizeof tab); memset(gtab, 0, sizeof gtab);
   L = 0; nL = capL = 0; out = (Buf){0}; errs = (Buf){0}; pos = org = has_org = round_ = changed = moved = flow = ndecreed = last_ndecreed = 0; shapes = overshapes = 0;
-  Sym *saved_kw[38] = {k_end,k_else,k_if,k_rule,k_let,k_emit,k_fill,k_org,k_assert,k_ghost,k_next,k_include,k_with,k_use,k_as,k_bytes,k_known,k_has,k_last,k_fits,k_len,k_file,k_arg,o_arrow,o_bar,o_colon,o_comma,o_lb,o_rb,o_lp,o_rp,o_dollar,o_eq,o_q,o_at,o_minus,o_tilde,o_bang};
-  Sym **kwp[38] = {&k_end,&k_else,&k_if,&k_rule,&k_let,&k_emit,&k_fill,&k_org,&k_assert,&k_ghost,&k_next,&k_include,&k_with,&k_use,&k_as,&k_bytes,&k_known,&k_has,&k_last,&k_fits,&k_len,&k_file,&k_arg,&o_arrow,&o_bar,&o_colon,&o_comma,&o_lb,&o_rb,&o_lp,&o_rp,&o_dollar,&o_eq,&o_q,&o_at,&o_minus,&o_tilde,&o_bang};
-  for (int i = 0; i < 38; i++) *kwp[i] = sy(saved_kw[i]->name);
+  Sym *saved_kw[] = {k_end,k_else,k_if,k_rule,k_let,k_emit,k_fill,k_org,k_assert,k_ghost,k_next,k_include,k_with,k_use,k_as,k_bytes,k_known,k_has,k_last,k_fits,k_len,k_byteat,k_file,k_arg,o_arrow,o_bar,o_colon,o_comma,o_lb,o_rb,o_lp,o_rp,o_dollar,o_eq,o_q,o_at,o_minus,o_tilde,o_bang};
+  Sym **kwp[] = {&k_end,&k_else,&k_if,&k_rule,&k_let,&k_emit,&k_fill,&k_org,&k_assert,&k_ghost,&k_next,&k_include,&k_with,&k_use,&k_as,&k_bytes,&k_known,&k_has,&k_last,&k_fits,&k_len,&k_byteat,&k_file,&k_arg,&o_arrow,&o_bar,&o_colon,&o_comma,&o_lb,&o_rb,&o_lp,&o_rp,&o_dollar,&o_eq,&o_q,&o_at,&o_minus,&o_tilde,&o_bang};
+  for (size_t i = 0; i < sizeof kwp / sizeof *kwp; i++) *kwp[i] = sy(saved_kw[i]->name);
   Nodes utop = {0}; int sov = nsrc_overs, slo = loading_overlay; loading_overlay = 0; load(path, depth); parse(&utop, 0, 0);
   settle_nodes(utop, overlays(sov, 0, 0)); nsrc_overs = sov; loading_overlay = slo;   /* a unit's `with` is its own (SPEC 10.2) */
   if (errs.n) { fprintf(stderr, "fiat: %.*s", (int)errs.n, errs.d); exit(1); }
@@ -682,7 +686,7 @@ static void load_unit(const char *path, Sym *prefix, int depth, Where w) {
   Sym **utab = malloc(sizeof tab); memcpy(utab, tab, sizeof tab);
   int ur = round_;
   memcpy(tab, stab, sizeof tab); free(stab); memcpy(gtab, sgtab, sizeof gtab); free(sgtab);
-  for (int i = 0; i < 38; i++) *kwp[i] = saved_kw[i];
+  for (size_t i = 0; i < sizeof kwp / sizeof *kwp; i++) *kwp[i] = saved_kw[i];
   free(L); free(out.d); free(errs.d);
   L = sL; nL = snL; capL = scapL; out = sout; errs = serrs; pos = spos; org = sorg; has_org = shorg; round_ = sr; changed = sc; moved = sm; flow = sf; ndecreed = snd; last_ndecreed = slnd; shapes = ssh; overshapes = sosh; scope = sscope;
   for (int i = 0; i < 1 << 14; i++) for (Sym *s = utab[i]; s; s = s->next) {
@@ -699,7 +703,7 @@ static void load_unit(const char *path, Sym *prefix, int depth, Where w) {
 }
 int main(int argc, char **argv) {
   struct { Sym **p; const char *s; } kw[] = {{&k_end,"end"},{&k_else,"else"},{&k_if,"if"},{&k_rule,"rule"},{&k_let,"let"},{&k_emit,"emit"},{&k_fill,"fill"},{&k_org,"org"},
-    {&k_assert,"assert"},{&k_ghost,"ghost"},{&k_next,"next"},{&k_include,"include"},{&k_with,"with"},{&k_use,"use"},{&k_as,"as"},{&k_bytes,"bytes"},{&k_known,"known"},{&k_has,"has"},{&k_last,"last"},{&k_fits,"fits"},{&k_len,"len"},{&k_file,"file"},{&k_arg,"arg"},
+    {&k_assert,"assert"},{&k_ghost,"ghost"},{&k_next,"next"},{&k_include,"include"},{&k_with,"with"},{&k_use,"use"},{&k_as,"as"},{&k_bytes,"bytes"},{&k_known,"known"},{&k_has,"has"},{&k_last,"last"},{&k_fits,"fits"},{&k_len,"len"},{&k_byteat,"byteat"},{&k_file,"file"},{&k_arg,"arg"},
     {&o_arrow,"=>"},{&o_bar,"|"},{&o_colon,":"},{&o_comma,","},{&o_lb,"["},{&o_rb,"]"},{&o_lp,"("},{&o_rp,")"},{&o_dollar,"$"},{&o_eq,"="},{&o_q,"?"},{&o_at,"@"},{&o_minus,"-"},{&o_tilde,"~"},{&o_bang,"!"}};
   for (size_t i = 0; i < sizeof kw / sizeof *kw; i++) *kw[i].p = sy(kw[i].s);
   int a = 1, w0 = 1; Nodes top = {0};

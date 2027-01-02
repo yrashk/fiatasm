@@ -4,7 +4,7 @@
 // errors (division by zero, bad shifts, missing closers) are diagnostics, never fatal. 64-bit
 // wrapping: `/` truncates toward zero, `>>` is arithmetic, INT64_MIN / -1 wraps. `+` and `-`
 // track how many `$` a value holds (Val.rel). Builtins: known(), last(), bytes(), fits(), len(),
-// file(), arg(); file() reads through the session's reader once per build.
+// file(), arg(), byteat(); file() reads through the session's reader once per build.
 import type { Tok, Toks } from './tokens.ts';
 import { isOp } from './tokens.ts';
 import { UNKNOWN, bytesVal, intVal, noClass, wrap64 } from './world.ts';
@@ -146,7 +146,7 @@ function name(w: World, x: Cursor, t: Extract<Tok, { kind: 'id' }>): Val {
     if (q.kind !== 'id' || q.sym.ubytes === null) return UNKNOWN;
     return bytesVal(q.sym.ubytes);
   }
-  if ((nm === 'fits' || nm === 'len' || nm === 'file' || nm === 'arg') && peek(x, '(')) {
+  if ((nm === 'fits' || nm === 'len' || nm === 'file' || nm === 'arg' || nm === 'byteat') && peek(x, '(')) {
     x.p++;
     const a = expr(w, x, 1);
     let b = UNKNOWN;
@@ -158,6 +158,9 @@ function name(w: World, x: Cursor, t: Extract<Tok, { kind: 'id' }>): Val {
         const n = a.v, v = b.v;
         return truth(n >= 64n || (n > 0n && v >= -(1n << (n - 1n)) && v < 1n << (n - 1n)));
       }
+      case 'byteat':
+        if (a.kind !== 'bytes' || b.kind !== 'int' || b.v < 0n || b.v >= a.v) return UNKNOWN;
+        return intVal(BigInt(a.bytes.charCodeAt(Number(b.v))));
       case 'len': return a.kind === 'bytes' ? intVal(a.v) : UNKNOWN;
       case 'arg': {
         if (a.kind !== 'int') return UNKNOWN;

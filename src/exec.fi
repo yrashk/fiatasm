@@ -931,7 +931,9 @@ set_ghost:
     mov r0, ctx
     add r0, CTX_ARENA_S
     set r1, VAL_SIZE
+    push r5                                 ; RHS token pointer crosses a possible arena refill
     call arena_alloc
+    pop r5
     push r0
     mov r1, r0
     ld r0, [r5 + TOK_V]

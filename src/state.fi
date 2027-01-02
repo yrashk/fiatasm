@@ -398,6 +398,8 @@ let CTX_OP_TILDE   = 0x400                  ; "~"
 let CTX_OP_BANG    = 0x408                  ; "!"
 let CTX_KW_WITH    = 0x410                  ; "with"
 
+let CTX_KW_BYTEAT  = 0x418                  ; "byteat"
+
 ; ---- World / settling state (0x420..0x4FF) ----
 let CTX_ROUND      = 0x420                  ; current round (1, 2, ...)
 let CTX_CHANGED    = 0x428                  ; 1 if world changed this round

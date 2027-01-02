@@ -148,7 +148,7 @@ impl World {
     }
 
     /// A name in an expression: a builtin call (`known`, `last`, `bytes`, `fits`, `len`,
-    /// `file`, `arg`), a ghost cell, or a name's value. `t` is the name's own token.
+    /// `file`, `arg`, `byteat`), a ghost cell, or a name's value. `t` is the name's own token.
     fn atom_name(&mut self, x: &mut Cursor, s: SymId, t: &Tok) -> Val {
         let call = x.peek(Op::LParen);
         match s {
@@ -163,7 +163,7 @@ impl World {
                     None => Val::Unknown,
                 }
             }
-            kw::FITS | kw::LEN | kw::FILE | kw::ARG if call => {
+            kw::FITS | kw::LEN | kw::FILE | kw::ARG | kw::BYTEAT if call => {
                 x.p += 1;
                 let a = self.expr(x, 1);
                 let mut b = Val::Unknown;
@@ -175,6 +175,13 @@ impl World {
                 match s {
                     kw::FITS => match (a.as_i64(), b.as_i64()) {
                         (Some(n), Some(v)) => Val::flag(fits(n, v)),
+                        _ => Val::Unknown,
+                    },
+                    kw::BYTEAT => match (a, b.as_i64()) {
+                        (Val::Bytes(bytes), Some(i)) => usize::try_from(i)
+                            .ok()
+                            .and_then(|i| bytes.get(i))
+                            .map_or(Val::Unknown, |&byte| Val::num(i64::from(byte))),
                         _ => Val::Unknown,
                     },
                     kw::LEN => match a {

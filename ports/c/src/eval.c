@@ -132,7 +132,7 @@ static Val file_bytes(World *w, Val path) {
   return bytes_val(y->file, y->file_len);
 }
 
-/* fits(N, V), len(B), file(PATH), arg(I) */
+/* fits(N, V), len(B), file(PATH), arg(I), byteat(B, I) */
 static Val builtin(World *w, Parser *x, int32_t fn) {
   x->p++;
   Val a = expr(w, x, PREC_CMP), b = UNKNOWN_VAL;
@@ -144,6 +144,9 @@ static Val builtin(World *w, Parser *x, int32_t fn) {
       i64 n = a.v, v = b.v;
       return int_val(n >= 64 || (n > 0 && v >= -((i64)1 << (n - 1)) && v < (i64)1 << (n - 1)), 0);
     }
+    case KW_BYTEAT:
+      if (a.st != V_BYTES || b.st != V_INT || b.v < 0 || b.v >= a.v) return UNKNOWN_VAL;
+      return int_val(a.b[b.v], 0);
     case KW_LEN: return a.st == V_BYTES ? int_val(a.v, 0) : UNKNOWN_VAL;
     case KW_ARG: {
       if (a.st != V_INT) return UNKNOWN_VAL;
@@ -177,7 +180,8 @@ static Val atom(World *w, Parser *x) {
   int32_t s = t->sym;
   if ((s == KW_KNOWN || s == KW_LAST) && peek(x, OP_LP)) return ghost_query(w, x, t);
   if (s == KW_BYTES && peek(x, OP_LP)) return unit_bytes(w, x, t);
-  if ((s == KW_FITS || s == KW_LEN || s == KW_FILE || s == KW_ARG) && peek(x, OP_LP)) return builtin(w, x, s);
+  if ((s == KW_FITS || s == KW_LEN || s == KW_FILE || s == KW_ARG || s == KW_BYTEAT) && peek(x, OP_LP))
+    return builtin(w, x, s);
   if (sym(w, s)->ghost && peek(x, OP_LB)) {      /* G[i] */
     x->p++;
     Val i = expr(w, x, PREC_CMP);
