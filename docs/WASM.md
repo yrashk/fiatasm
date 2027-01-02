@@ -1,5 +1,89 @@
 # Compiling WebAssembly with Fiat
 
+## Compiling raw bytes in Fiat rules
+
+The experimental [binary reader](../lib/wasm-binary.fi) takes the original
+module and a UTF-8 export name. For example, this entire x86-64 driver runs
+in any Fiat engine with `byteat` and file input.
+
+```fi
+include "lib/wasm-binary-x64.fi"
+wb.compile file(arg(0)), arg(1)
+```
+
+The rules read section boundaries, LEBs, types, names and function bodies.
+They check the operand stack and emit Lira as they go. For example,
+`wb.pair` recognizes two single-byte local indices followed by i32 add,
+subtract or multiply. It loads both values directly and reserves one result
+slot. Padded indices go through the ordinary decoder.
+
+The image begins at the callable entry. Its final 24 bytes are little-endian
+64-bit counts of parameters, results and required 8-byte frame slots.
+Use one zeroed frame per instance at a stable address. Pass its address
+in Lira r0, with arguments in the first slots. A successful call returns
+zero and writes any result to slot zero. A nonzero status reports a trap.
+The entry preserves s0 through s4 and assumes the default FP environment.
+The caller must serialize calls sharing a frame. For memory32 without a
+declared maximum the frame includes a 4 GiB reservation.
+
+The current subset includes numeric functions with up to one result,
+structured branches, direct calls, integer globals, one memory, active data,
+growth, copy and fill. Unsupported input fails assembly. Imports, tables,
+multiple results and general unreachable code still need work. An active
+data segment outside initial memory currently fails assembly. Use trusted
+fixtures while validation is incomplete.
+
+### Reproduce the rules-only checks
+
+From the repository root, build a standalone Linux executable and try the
+same input in the existing JIT. The executable checks two calls on one
+frame. In the REPL, look for status zero and the bytes `ba 13` (5050).
+
+```sh
+t=tests/wasm-rules
+build/fiat0 spikes/wasm.fi build/sum.wasm
+build/fiat-x64 "$t/sum-x64.fi" build/sum-native build/sum.wasm sum
+build/sum-native
+build/fiat-repl < "$t/sum.repl"
+```
+
+For cross-engine comparisons, substitute each port executable for
+`build/fiat-x64` and compare the output files with `cmp`. Use
+`sum-a64.fi` or `sum-rv64.fi` for the other two targets and run those
+executables under QEMU or on native hardware.
+
+The next test links three callable images into one Linux ELF. It checks
+two independent instances, writes before a trap and both growth outcomes.
+
+```sh
+build/fiat0 tests/wasm_state.fi build/state.wasm
+for name in read grow update
+do
+    build/fiat-x64 "$t/image-x64.fi" "build/$name.img" build/state.wasm "$name"
+done
+build/fiat-x64 "$t/state-x64.fi" build/state-native build/read.img build/grow.img build/update.img
+build/state-native
+```
+
+For direct calls, recursion and overlapping copies, run the following
+pairs of fixture and export through the same entry test.
+
+```sh
+for pair in 'calls outer' 'calls count' 'recursive count' 'bulk bulk'
+do
+    set -- $pair
+    build/fiat0 "$t/$1.fi" build/input.wasm
+    build/fiat-x64 "$t/invoke-x64.fi" build/invoke build/input.wasm "$2"
+    build/invoke || exit 1
+done
+```
+
+## Earlier mixed C and Fiat implementation
+
+The remaining sections describe the existing mixed compiler, including
+its conformance and benchmark results. The rules-only library above has
+no dependency on this API and never falls back to it.
+
 Version 1 of the [C API](../tools/fm/wasm.h) accepts binary WebAssembly.
 On Linux x86-64, AArch64 or RV64GC, build the shared library with
 

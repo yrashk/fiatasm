@@ -1,0 +1,37 @@
+; Linux executable test of the binary rule library on spikes/wasm.fi.
+; The including file selects a Lira backend. The entry takes no arguments,
+; passes a private zeroed frame to the compiled leaf and exits with status
+; zero only if sum(100) and sum(3) return 5050 and 6. No preserved registers at process exit.
+include "../../lib/wasm-binary.fi"
+include "../../lib/elf-seg.fi"
+elf.text
+start:
+    lea r0, frame
+    set r1, 100
+    st [r0 + 0], r1
+    call sum
+    jne r0, 0, .fail
+    lea r0, frame
+    ld r1, [r0 + 0]
+    jne r1, 5050, .fail
+    ; A second call must start with fresh locals in the same frame.
+    set r1, 3
+    st [r0 + 0], r1
+    call sum
+    jne r0, 0, .fail
+    lea r0, frame
+    ld r1, [r0 + 0]
+    jne r1, 6, .fail
+    set r0, 0
+    sys.exit
+.fail:
+    set r0, 1
+    sys.exit
+sum:
+    wb.compile file(arg(0)), arg(1)
+    assert wb_params[0] == 1
+    assert wb_results[0] == 1
+elf.data
+frame:
+    fill (wb_slots[0] + wb_peak[0]) * 8
+elf.end 0

@@ -1,0 +1,7 @@
+; Binary Wasm to x64 through Lira. wb.compile accepts byte strings.
+; See wasm-binary.fi for the frame ABI. Caller supplies the default
+; floating-point environment. Entry preserves s0..s4.
+include "lira-x64.fi"
+include "wasm-binary.fi"
+include "wasm-fp-x64.fi"
+include "wasm-fp.fi"

@@ -1,0 +1,28 @@
+; A one-function module still needs bounded call frames when it calls itself.
+include "../../lib/wasm-mod.fi"
+wasm.module
+    wasm.types
+        wasm.sig11 i32, i32
+    wasm.types_end
+    wasm.funcs
+        wasm.func 0
+    wasm.funcs_end
+    wasm.exports
+        wasm.export_func "count", 0
+    wasm.exports_end
+    wasm.codes
+        wasm.body0
+            local.get 0
+            w.if i32
+                local.get 0
+                i32.const 1
+                i32.sub
+                w.call 0
+                i32.const 1
+                i32.add
+            w.else
+                i32.const 0
+            finish
+        wasm.body_end
+    wasm.codes_end
+wasm.endmodule

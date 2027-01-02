@@ -1,0 +1,44 @@
+; Linux test for a one-argument i32 export. The caller supplies its own
+; zeroed frame. A nonzero exit reports a bad result or missing trap.
+; All volatile registers may change across entry. s0..s4 are preserved.
+include "../../lib/wasm-binary.fi"
+include "../../lib/elf-seg.fi"
+; Check the success and trap paths of each fixture.
+if byteat(arg(1), 0) == 99
+    ghost expected[0] = 3
+    ghost trap_input[0] = 600
+    ghost expected_trap[0] = 15
+else
+    ghost expected[0] = 42
+    ghost trap_input[0] = 0
+    ghost expected_trap[0] = 12
+    if byteat(arg(1), 0) == 98
+        ghost trap_input[0] = 65534
+        ghost expected_trap[0] = 14
+    end
+end
+elf.text
+start:
+    lea r0, bss_start
+    set r1, 3
+    st [r0 + 0], r1
+    call entry
+    jne r0, 0, .fail
+    lea r0, bss_start
+    ld r1, [r0 + 0]
+    jne r1, expected[0], .fail
+    lea r0, bss_start
+    set r1, trap_input[0]
+    st [r0 + 0], r1
+    call entry
+    jne r0, expected_trap[0], .fail
+    set r0, 0
+    sys.exit
+.fail:
+    set r0, 1
+    sys.exit
+entry:
+    wb.compile file(arg(0)), arg(1)
+elf.data
+    emit 8, 0
+elf.end wb_frame[0] * 8

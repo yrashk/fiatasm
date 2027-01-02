@@ -1,0 +1,423 @@
+; Structured Wasm numeric instructions from binary bytes to portable Lira.
+; Call wb.ops after wl.entry, then wb.op for each byte, including end.
+; The body reader must require wb_done[0] at its size boundary. wb_peak[0]
+; counts operand slots above the wb_slots[0] parameter and local slots.
+; wasm-on-lira.fi owns the type stack, s0 stack pointer, s1 local base
+; and volatile r0..r6. The final end uses the wl.exit return and trap ABI.
+
+rule wb.ops
+    assert wb_params[0] <= wb_slots[0], "Wasm parameter count exceeds local slots"
+    assert wb_results[0] == w_arity[0], "Wasm entry result mismatch"
+    ghost wb_done[0] = 0
+    ghost wb_terminal[0] = 0
+    ghost wb_peak[0] = 0
+    ghost wb_pending[0] = 0
+end
+
+@says "Declare only referenced locals. Bounds apply to the combined parameter and local index space."
+rule wb.local code, idx
+    assert idx < wb_slots[0], "Wasm local index out of bounds"
+    if idx < wb_slots[0]
+        wb.declare idx
+        if code == 0x20
+            local.get idx
+        else
+            assert w_sp[0] > w_blk_sp[w_blk_depth[0] - 1], "Wasm local write stack underflow"
+            if code == 0x21
+                local.set idx
+            else
+                local.tee idx
+            end
+        end
+    end
+end
+
+@from "WebAssembly Core Spec 2.0, §5.2.2 Integers (u32 and s32)"
+@says "The fifth byte terminates. Its unused bits must be zero for indices or copies of bit 31 for signed constants."
+rule wb.leb b
+    let .shift = wb_imm_shift[0]
+    let .code = wb_pending[0]
+    let .value = wb_imm_value[0] | ((b & 127) << .shift)
+    let .max = 28 + 35 * (.code == 0x42)
+    if .shift == 63
+        assert (b == 0) | (b == 127), "invalid Wasm s64 LEB"
+    end
+    if (.shift == 28) & (.code != 0x42)
+        if .code == 0x41
+            assert (b < 8) | ((b >= 120) & (b < 128)), "invalid Wasm s32 LEB"
+        else
+            assert b < 16, "invalid Wasm u32 LEB"
+        end
+    end
+    if b & 128
+        if .shift < .max
+            ghost wb_imm_shift[0] = .shift + 7
+            ghost wb_imm_value[0] = .value
+        end
+    else
+        ghost wb_pending[0] = 0
+        if .code == 0x41
+            if b & 64
+                i32.const .value - (1 << (.shift + 7))
+            else
+                i32.const .value
+            end
+        else
+            if .code == 0x42
+                if (b & 64) & (.shift < 63)
+                    i64.const .value - (1 << (.shift + 7))
+                else
+                    i64.const .value
+                end
+            else
+                wb.index .code, .value
+            end
+        end
+    end
+end
+
+rule wb.index code, value
+    if (code == 0x0c) | (code == 0x0d)
+        wb.branch value, code == 0x0d
+    else
+        if code >= 0x23
+            wb.access code, value
+        else
+            if code == 0x10
+                wb.call value
+            else
+                wb.local code, value
+            end
+        end
+    end
+end
+
+rule wb.access code, value
+        if code == 0x23
+            assert value < wb_globals[0], "unknown Wasm global"
+            global.get value
+        else
+            if code == 0xfc
+                if (value == 10) | (value == 11)
+                    wb.bulk value
+                else
+                    wb.saturating value
+                end
+            else
+                wb.memory_op code, value
+            end
+        end
+end
+
+@says "Check arity before lowering. The Lira rule performs the typed pops and pushes."
+rule wb.case b, code, inputs, insn
+    if b == code
+        ghost wb_known[0] = 1
+        assert w_sp[0] >= w_blk_sp[w_blk_depth[0] - 1] + inputs, "Wasm operand stack underflow"
+        if w_sp[0] >= w_blk_sp[w_blk_depth[0] - 1] + inputs
+            insn
+        end
+    end
+end
+
+@from "WebAssembly Core Spec 2.0, §5.4 Instructions"
+rule wb.simple b
+    ghost wb_known[0] = 0
+    if b < 0x45
+        wb.case b, 0x01, 0, nop
+        wb.case b, 0x1a, 1, drop
+        wb.case b, 0x1b, 3, select
+    else
+        if b < 0x67
+            wb.case b, 0x45, 1, i32.eqz
+            wb.case b, 0x46, 2, i32.eq
+            wb.case b, 0x47, 2, i32.ne
+            wb.case b, 0x48, 2, i32.lt_s
+            wb.case b, 0x49, 2, i32.lt_u
+            wb.case b, 0x4a, 2, i32.gt_s
+            wb.case b, 0x4b, 2, i32.gt_u
+            wb.case b, 0x4c, 2, i32.le_s
+            wb.case b, 0x4d, 2, i32.le_u
+            wb.case b, 0x4e, 2, i32.ge_s
+            wb.case b, 0x4f, 2, i32.ge_u
+            wb.case b, 0x50, 1, i64.eqz
+            wb.case b, 0x51, 2, i64.eq
+            wb.case b, 0x52, 2, i64.ne
+            wb.case b, 0x53, 2, i64.lt_s
+            wb.case b, 0x54, 2, i64.lt_u
+            wb.case b, 0x55, 2, i64.gt_s
+            wb.case b, 0x56, 2, i64.gt_u
+            wb.case b, 0x57, 2, i64.le_s
+            wb.case b, 0x58, 2, i64.le_u
+            wb.case b, 0x59, 2, i64.ge_s
+            wb.case b, 0x5a, 2, i64.ge_u
+        else
+            wb.case b, 0x67, 1, i32.clz
+            wb.case b, 0x68, 1, i32.ctz
+            wb.case b, 0x69, 1, i32.popcnt
+            wb.case b, 0x6a, 2, i32.add
+            wb.case b, 0x6b, 2, i32.sub
+            wb.case b, 0x6c, 2, i32.mul
+            wb.case b, 0x6d, 2, i32.div_s
+            wb.case b, 0x6e, 2, i32.div_u
+            wb.case b, 0x6f, 2, i32.rem_s
+            wb.case b, 0x70, 2, i32.rem_u
+            wb.case b, 0x71, 2, i32.and
+            wb.case b, 0x72, 2, i32.or
+            wb.case b, 0x73, 2, i32.xor
+            wb.case b, 0x74, 2, i32.shl
+            wb.case b, 0x75, 2, i32.shr_s
+            wb.case b, 0x76, 2, i32.shr_u
+            wb.case b, 0x77, 2, i32.rotl
+            wb.case b, 0x78, 2, i32.rotr
+            wb.case b, 0x79, 1, i64.clz
+            wb.case b, 0x7a, 1, i64.ctz
+            wb.case b, 0x7b, 1, i64.popcnt
+            wb.case b, 0x7c, 2, i64.add
+            wb.case b, 0x7d, 2, i64.sub
+            wb.case b, 0x7e, 2, i64.mul
+            wb.case b, 0x7f, 2, i64.div_s
+            wb.case b, 0x80, 2, i64.div_u
+            wb.case b, 0x81, 2, i64.rem_s
+            wb.case b, 0x82, 2, i64.rem_u
+            wb.case b, 0x83, 2, i64.and
+            wb.case b, 0x84, 2, i64.or
+            wb.case b, 0x85, 2, i64.xor
+            wb.case b, 0x86, 2, i64.shl
+            wb.case b, 0x87, 2, i64.shr_s
+            wb.case b, 0x88, 2, i64.shr_u
+            wb.case b, 0x89, 2, i64.rotl
+            wb.case b, 0x8a, 2, i64.rotr
+            wb.case b, 0xa7, 1, i32.wrap_i64
+            wb.case b, 0xac, 1, i64.extend_i32_s
+            wb.case b, 0xad, 1, i64.extend_i32_u
+            wb.case b, 0xc2, 1, i64.extend8_s
+            wb.case b, 0xc3, 1, i64.extend16_s
+            wb.case b, 0xc4, 1, i64.extend32_s
+            wb.case b, 0xc0, 1, i32.extend8_s
+            wb.case b, 0xc1, 1, i32.extend16_s
+        end
+    end
+    if wb_known[0] == 0
+        wb.float_op b
+    end
+    assert wb_known[0], "unsupported Wasm instruction"
+end
+
+@says "The branch takes arguments from the current block, even when its target is outside that block."
+rule wb.branch depth, conditional
+    let .frame = w_blk_depth[0] - 1
+    assert depth <= .frame, "unknown Wasm label"
+    if depth <= .frame
+        let .need = w_blk_sp[.frame] + w_arity[.frame - depth] + conditional
+        assert w_sp[0] >= .need, "Wasm branch arguments missing"
+        if w_sp[0] >= .need
+            if conditional
+                br_if depth
+            else
+                br depth
+                ghost w_sp[0] = w_blk_sp[.frame]
+                ghost wb_terminal[0] = 1
+            end
+        end
+    end
+end
+
+@says "Block types here have no parameters. A loop branches to its input, so it takes no branch arguments."
+rule wb.open kind, ty
+    assert (ty == void) | ((ty >= f64) & (ty <= i32)), "unsupported Wasm block type"
+    if kind == 2
+        block ty
+    end
+    if kind == 3
+        loop ty
+    end
+    if kind == 4
+        assert w_sp[0] > w_blk_sp[w_blk_depth[0] - 1], "missing Wasm if condition"
+        w.if ty
+    end
+end
+
+@says "Validate each arm before the existing Lira rules restore the enclosing stack."
+rule wb.close b
+    let .frame = w_blk_depth[0] - 1
+    let .result = w_blk_res[.frame] != void
+    if wb_terminal[0]
+        assert w_sp[0] == w_blk_sp[.frame], "unexpected values after terminal branch"
+        ghost wb_terminal[0] = 0
+    else
+        assert w_sp[0] == w_blk_sp[.frame] + .result, "wrong Wasm block result count"
+        if .result
+            assert w_ty[w_blk_sp[.frame]] == w_blk_res[.frame], "wrong Wasm block result type"
+        end
+    end
+    if b == 5
+        assert w_blk_kind[.frame] == 3, "unexpected Wasm else"
+        if w_blk_kind[.frame] == 3
+            w.else
+        end
+    else
+        assert (w_blk_kind[.frame] != 3) | (.result == 0), "missing Wasm else"
+        if .frame == 0
+            ghost wb_done[0] = 1
+            if wb_linked[0] == 0
+                wl.exit
+            else
+                wl.callee_end wb_index[0], wb_slots[0] - wb_params[0] + wb_peak[0]
+            end
+        else
+            finish
+        end
+    end
+end
+
+@from "WebAssembly Core Spec 2.0, §5.4 Instructions"
+@says "While an immediate is pending even 0x0b is data. Only an instruction boundary may terminate the body."
+rule wb.op b
+    assert (b >= 0) & (b < 256), "expected Wasm instruction byte"
+    assert wb_done[0] == 0, "bytes after Wasm end"
+    let .pending = wb_pending[0]
+    if .pending
+        if .pending <= 4
+            ghost wb_pending[0] = 0
+            wb.open .pending, b
+        else
+            wb.leb b
+        end
+    else
+        assert (wb_terminal[0] == 0) | (b == 0x0b) | (b == 5), "unsupported instructions after terminal branch"
+        if (b == 0x0b) | (b == 5)
+            wb.close b
+        else
+            if (b == 0xfc) | (b == 0x41) | (b == 0x42) | (b == 0x10) | ((b >= 0x20) & (b <= 0x24)) | ((b >= 0x28) & (b <= 0x40)) | (b == 0x0c) | (b == 0x0d) | ((b >= 2) & (b <= 4))
+                ghost wb_pending[0] = b
+                ghost wb_imm_shift[0] = 0
+                ghost wb_imm_value[0] = 0
+            else
+                if b == 0x0f
+                    wb.branch w_blk_depth[0] - 1, 0
+                else
+                    if b == 0
+                        unreachable
+                        ghost w_sp[0] = w_blk_sp[w_blk_depth[0] - 1]
+                        ghost wb_terminal[0] = 1
+                    else
+                        if (b == 0x43) | (b == 0x44)
+                            wb.float_const b
+                        else
+                            wb.simple b
+                        end
+                    end
+                end
+            end
+        end
+    end
+    if w_sp[0] > wb_peak[0]
+        ghost wb_peak[0] = w_sp[0]
+    end
+end
+
+@from "WebAssembly Core Spec 2.0, §5.4.3 Numeric Instructions"
+@says "Only read a float inside the current function. Its bytes are raw little-endian bits, including NaN payloads."
+rule wb.float_const b
+    let .start = wb_pos[0]
+    let .width = 4 + 4 * (b == 0x44)
+    let .end = .start + .width
+    assert .end <= wb_body_end[0], "truncated Wasm float"
+    if (.end <= wb_body_end[0]) & (.end <= len(wb_data[0]))
+        let .lo = byteat(wb_data[0], .start) | (byteat(wb_data[0], .start + 1) << 8) | (byteat(wb_data[0], .start + 2) << 16) | (byteat(wb_data[0], .start + 3) << 24)
+        if .width == 4
+            f32.const .lo
+        else
+            let .hi = byteat(wb_data[0], .start + 4) | (byteat(wb_data[0], .start + 5) << 8) | (byteat(wb_data[0], .start + 6) << 16) | (byteat(wb_data[0], .start + 7) << 24)
+            f64.const .lo | (.hi << 32)
+        end
+        ghost wb_pos[0] = .end
+    end
+end
+
+@from "WebAssembly Core Spec 2.0, §5.4.3 Numeric Instructions"
+rule wb.saturating n
+    ghost wb_known[0] = 0
+    wb.case n, 0, 1, i32.trunc_sat_f32_s
+    wb.case n, 1, 1, i32.trunc_sat_f32_u
+    wb.case n, 2, 1, i32.trunc_sat_f64_s
+    wb.case n, 3, 1, i32.trunc_sat_f64_u
+    wb.case n, 4, 1, i64.trunc_sat_f32_s
+    wb.case n, 5, 1, i64.trunc_sat_f32_u
+    wb.case n, 6, 1, i64.trunc_sat_f64_s
+    wb.case n, 7, 1, i64.trunc_sat_f64_u
+    assert wb_known[0], "unsupported Wasm 0xfc instruction"
+end
+
+@from "WebAssembly Core Spec 2.0, §5.4.3 Numeric Instructions"
+rule wb.float_op b
+    if b < 0x67
+        wb.case b, 0x5b, 2, f32.eq
+        wb.case b, 0x5c, 2, f32.ne
+        wb.case b, 0x5d, 2, f32.lt
+        wb.case b, 0x5e, 2, f32.gt
+        wb.case b, 0x5f, 2, f32.le
+        wb.case b, 0x60, 2, f32.ge
+        wb.case b, 0x61, 2, f64.eq
+        wb.case b, 0x62, 2, f64.ne
+        wb.case b, 0x63, 2, f64.lt
+        wb.case b, 0x64, 2, f64.gt
+        wb.case b, 0x65, 2, f64.le
+        wb.case b, 0x66, 2, f64.ge
+    else
+        if b < 0xa7
+            wb.case b, 0x8b, 1, f32.abs
+            wb.case b, 0x8c, 1, f32.neg
+            wb.case b, 0x8d, 1, f32.ceil
+            wb.case b, 0x8e, 1, f32.floor
+            wb.case b, 0x8f, 1, f32.trunc
+            wb.case b, 0x90, 1, f32.nearest
+            wb.case b, 0x91, 1, f32.sqrt
+            wb.case b, 0x92, 2, f32.add
+            wb.case b, 0x93, 2, f32.sub
+            wb.case b, 0x94, 2, f32.mul
+            wb.case b, 0x95, 2, f32.div
+            wb.case b, 0x96, 2, f32.min
+            wb.case b, 0x97, 2, f32.max
+            wb.case b, 0x98, 2, f32.copysign
+            wb.case b, 0x99, 1, f64.abs
+            wb.case b, 0x9a, 1, f64.neg
+            wb.case b, 0x9b, 1, f64.ceil
+            wb.case b, 0x9c, 1, f64.floor
+            wb.case b, 0x9d, 1, f64.trunc
+            wb.case b, 0x9e, 1, f64.nearest
+            wb.case b, 0x9f, 1, f64.sqrt
+            wb.case b, 0xa0, 2, f64.add
+            wb.case b, 0xa1, 2, f64.sub
+            wb.case b, 0xa2, 2, f64.mul
+            wb.case b, 0xa3, 2, f64.div
+            wb.case b, 0xa4, 2, f64.min
+            wb.case b, 0xa5, 2, f64.max
+            wb.case b, 0xa6, 2, f64.copysign
+        else
+            wb.case b, 0xa8, 1, i32.trunc_f32_s
+            wb.case b, 0xa9, 1, i32.trunc_f32_u
+            wb.case b, 0xaa, 1, i32.trunc_f64_s
+            wb.case b, 0xab, 1, i32.trunc_f64_u
+            wb.case b, 0xae, 1, i64.trunc_f32_s
+            wb.case b, 0xaf, 1, i64.trunc_f32_u
+            wb.case b, 0xb0, 1, i64.trunc_f64_s
+            wb.case b, 0xb1, 1, i64.trunc_f64_u
+            wb.case b, 0xb2, 1, f32.convert_i32_s
+            wb.case b, 0xb3, 1, f32.convert_i32_u
+            wb.case b, 0xb4, 1, f32.convert_i64_s
+            wb.case b, 0xb5, 1, f32.convert_i64_u
+            wb.case b, 0xb6, 1, f32.demote_f64
+            wb.case b, 0xb7, 1, f64.convert_i32_s
+            wb.case b, 0xb8, 1, f64.convert_i32_u
+            wb.case b, 0xb9, 1, f64.convert_i64_s
+            wb.case b, 0xba, 1, f64.convert_i64_u
+            wb.case b, 0xbb, 1, f64.promote_f32
+            wb.case b, 0xbc, 1, i32.reinterpret_f32
+            wb.case b, 0xbd, 1, i64.reinterpret_f64
+            wb.case b, 0xbe, 1, f32.reinterpret_i32
+            wb.case b, 0xbf, 1, f64.reinterpret_i64
+        end
+    end
+end

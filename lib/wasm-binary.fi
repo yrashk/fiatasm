@@ -1,0 +1,435 @@
+; wasm-binary.fi – streaming Core 2.0 decoder for exported numeric functions.
+; Include after the target's Lira library. The host supplies the UTF-8 name
+; and raw module octets. Indexed ghosts hold parser state, never host code.
+; wb_pos counts consumed bytes. Every declared end is exclusive. The leaf
+; follows wasm-entry.fi's slot ABI and preserves s0..s4. Three little-endian
+; u64 words after the return describe parameters, results and frame slots.
+include "wasm-entry.fi"
+include "wasm-binary-ops.fi"
+include "wasm-binary-module.fi"
+include "wasm-binary-state.fi"
+
+; Raw octet states. The remaining states consume unsigned LEB32 fields.
+let wb_header = 0
+let wb_section = 1
+let wb_form = 2
+let wb_param = 3
+let wb_result = 4
+let wb_char = 5
+let wb_kind = 6
+let wb_local = 7
+let wb_code = 8
+let wb_complete = 9
+
+let wb_size = 10
+let wb_count = 11
+let wb_nparams = 12
+let wb_nresults = 13
+let wb_typeidx = 14
+let wb_nchars = 15
+let wb_funcidx = 16
+let wb_body = 17
+let wb_groups = 18
+let wb_run = 19
+
+rule wb.begin data, selector
+    ghost w_nglobals[0] = 0
+    ghost wb_memory[0] = 0
+    ghost wb_globals[0] = 0
+    ghost wb_min[0] = 0
+    ghost wb_max[0] = 0
+    ghost wb_by_index[0] = 0
+    ghost wb_found[0] = 0
+    ghost wb_state[0] = wb_header
+    ghost wb_pos[0] = 0
+    ghost wb_data[0] = data
+    ghost wb_name[0] = selector
+    ghost wb_len[0] = len(selector)
+    ghost wb_expected[0] = 1
+    ghost wb_shift[0] = 0
+    ghost wb_acc[0] = 0
+end
+
+@says "A section must consume exactly its declared payload before the next id."
+rule wb.next id
+    assert wb_pos[0] == wb_limit[0], "Wasm section size mismatch"
+    ghost wb_expected[0] = id
+    ghost wb_state[0] = wb_section
+end
+
+rule wb.locals
+    if wb_left[0] == 0
+        let .ty = wb_return[wb_types[wb_index[0]]]
+        if wb_linked[0] == 0
+            wl.entry wb_slots[0], .ty, 0
+            if wb_slots[0] > wb_params[0]
+                set r0, 0
+                wl.zero_locals wb_params[0], wb_slots[0] - wb_params[0]
+            end
+        else
+            wl.fn_begin wb_index[0], wb_params[0], wb_slots[0] - wb_params[0], .ty
+        end
+        wb.ops
+        ghost wb_state[0] = wb_code
+    else
+        ghost wb_state[0] = wb_run
+    end
+end
+
+@says "Read each vector within its section. Code and function counts must agree."
+rule wb.field state, num
+    if state == wb_size
+        ghost wb_limit[0] = wb_pos[0] + num
+        assert wb_limit[0] <= len(wb_data[0]), "truncated Wasm section"
+        if wb_custom[0]
+            ghost wb_state[0] = wb_nchars
+        else
+            ghost wb_state[0] = wb_count
+        end
+    end
+    if state == wb_count
+        assert num > 0, "missing Wasm section entry"
+        ghost wb_index[0] = 0
+        ghost wb_countdown[0] = num
+        if wb_expected[0] == 1
+            ghost wb_ntypes[0] = num
+            ghost wb_state[0] = wb_form
+        end
+        if wb_expected[0] == 3
+            ghost wb_functions[0] = num
+            ghost wb_state[0] = wb_typeidx
+        end
+        if wb_expected[0] == 5
+            assert num == 1, "multiple Wasm memories"
+            ghost wb_memory[0] = 1
+            ghost wb_state[0] = wb_mem_flags
+        end
+        if wb_expected[0] == 6
+            ghost wb_globals[0] = num
+            ghost wb_state[0] = wb_gtype
+        end
+        if wb_expected[0] == 11
+            ghost wb_state[0] = wb_segment
+        end
+        if wb_expected[0] == 7
+            ghost wb_state[0] = wb_nchars
+        end
+        if wb_expected[0] == 10
+            if wb_by_index[0]
+                assert (wb_target[0] >= 0) & (wb_target[0] < wb_functions[0]), "unknown Wasm function index"
+            end
+            assert wb_found[0], "unknown Wasm export"
+            assert num == wb_functions[0], "Wasm code count mismatch"
+            ghost wb_linked[0] = (wb_functions[0] > 1) | (wb_globals[0] > 0) | wb_memory[0]
+            ghost wb_calls[0] = 0
+            if last(wb_calls[0])
+                ghost wb_linked[0] = 1
+            end
+            if wb_found[0] & wb_linked[0]
+                wb.wrapper wb_target[0]
+            end
+            ghost wb_state[0] = wb_body
+        end
+    end
+    if state == wb_minimum
+        ghost wb_min[0] = num
+        if wb_bounded[0]
+            ghost wb_state[0] = wb_maximum
+        else
+            wb.limits 65536
+        end
+    end
+    if state == wb_maximum
+        wb.limits num
+    end
+    if state == wb_segment
+        assert num == 0, "expected active Wasm data in memory zero"
+        ghost wb_state[0] = wb_offset_op
+    end
+    if state == wb_data_size
+        wb.active num
+    end
+    if state == wb_nparams
+        assert num <= 65536, "too many Wasm parameters"
+        ghost wb_params[0] = num
+        ghost wb_slots[0] = num
+        ghost wb_left[0] = num
+        ghost wb_state[0] = wb_param
+        if num == 0
+            ghost wb_state[0] = wb_nresults
+        end
+    end
+    if state == wb_nresults
+        assert num <= 1, "multiple Wasm results unsupported"
+        ghost wb_results[0] = num
+        if num == 0
+            ghost wb_return[wb_index[0]] = void
+            wb.signature
+        else
+            ghost wb_state[0] = wb_result
+        end
+    end
+    if state == wb_typeidx
+        assert num < wb_ntypes[0], "unknown Wasm type"
+        ghost wb_types[wb_index[0]] = num
+        wb.advance wb_typeidx, 7
+    end
+    if state == wb_nchars
+        assert wb_pos[0] + num <= wb_limit[0], "Wasm name exceeds section"
+        ghost wb_match[0] = (num == wb_len[0]) & (wb_custom[0] == 0)
+        ghost wb_length[0] = num
+        ghost wb_prefix[0] = 0
+        ghost wb_cont[0] = 0
+        ghost wb_at[0] = 0
+        ghost wb_state[0] = wb_char
+        if num == 0
+            wb.name_end
+        end
+    end
+    if state == wb_funcidx
+        if wb_export_kind[0] == 0
+            assert num < wb_functions[0], "unknown Wasm function"
+        end
+        if wb_export_kind[0] == 2
+            assert num < wb_memory[0], "unknown Wasm memory"
+        end
+        if wb_export_kind[0] == 3
+            assert num < wb_globals[0], "unknown Wasm global"
+        end
+        assert !known(wb_exported[wb_prefix[0]]), "duplicate Wasm export"
+        ghost wb_exported[wb_prefix[0]] = num
+        if wb_match[0] & (wb_by_index[0] == 0) & (wb_export_kind[0] == 0)
+            ghost wb_found[0] = 1
+            ghost wb_target[0] = num
+        end
+        wb.advance wb_nchars, 10
+    end
+    if state == wb_body
+        ghost wb_body_end[0] = wb_pos[0] + num
+        assert wb_body_end[0] <= wb_limit[0], "Wasm body exceeds section"
+        let .sig = wb_types[wb_index[0]]
+        ghost wb_params[0] = wb_inputs[.sig]
+        ghost wb_slots[0] = wb_params[0]
+        ghost wb_results[0] = wb_outputs[.sig]
+        ghost wb_state[0] = wb_groups
+    end
+    if state == wb_groups
+        ghost wb_ngroups[0] = num
+        ghost wb_left[0] = num
+        wb.locals
+    end
+    if state == wb_run
+        assert wb_slots[0] + num <= 65536, "too many Wasm locals"
+        ghost wb_slots[0] = wb_slots[0] + num
+        ghost wb_state[0] = wb_local
+    end
+end
+
+@says "Core 2.0 section 5.2.2 permits padding within five bytes. Only four payload bits remain in byte five."
+rule wb.unsigned state, octet
+    let .shift = wb_shift[0]
+    assert (.shift < 28) | (octet < 16), "invalid Wasm u32"
+    let .n = wb_acc[0] | ((octet & 127) << .shift)
+    if octet >= 128
+        if .shift < 28
+            ghost wb_shift[0] = .shift + 7
+        end
+        ghost wb_acc[0] = .n
+    else
+        ghost wb_shift[0] = 0
+        ghost wb_acc[0] = 0
+        wb.field state, .n
+    end
+end
+
+@says "Snapshot the state before dispatch so each byte advances exactly once."
+rule wb.byte octet
+    assert (octet >= 0) & (octet <= 255), "invalid Wasm byte"
+    let .s = wb_state[0]
+    let .p = wb_pos[0]
+    ghost wb_pos[0] = .p + 1
+    if (.s != wb_header) & (.s != wb_section) & (.s != wb_size) & (.s != wb_complete)
+        assert .p < wb_limit[0], "Wasm section overrun"
+    end
+    if (.s >= wb_size) & (.s < wb_gvalue)
+        wb.unsigned .s, octet
+    end
+    if (.s == wb_offset) | (.s == wb_gvalue)
+        wb.initializer .s, octet
+    end
+    if .s >= wb_mem_flags
+        wb.state_byte .s, octet
+    end
+    if .s == wb_header
+        assert octet == ((0x16d736100 >> (.p * 8)) & 255), "bad Wasm magic or version"
+        if .p == 7
+            ghost wb_state[0] = wb_section
+        end
+    end
+    if (.s == wb_section) | (.s == wb_complete)
+        ghost wb_custom[0] = octet == 0
+        ghost wb_resume[0] = .s
+        if .s == wb_complete
+            assert .p == wb_limit[0], "Wasm code section size mismatch"
+            if octet != 0
+                assert (octet == 11) & (wb_expected[0] == 10) & wb_memory[0], "unsupported section after Wasm code"
+                ghost wb_expected[0] = 11
+            end
+        else
+            if wb_expected[0] == 7
+                if (octet == 5) & (wb_memory[0] == 0) & (wb_globals[0] == 0)
+                    ghost wb_expected[0] = 5
+                end
+                if (octet == 6) & (wb_globals[0] == 0)
+                    ghost wb_expected[0] = 6
+                end
+                if octet == 10
+                    ghost wb_expected[0] = 10
+                end
+            end
+            assert (octet == wb_expected[0]) | (octet == 0), "unsupported or out-of-order Wasm section"
+        end
+        ghost wb_state[0] = wb_size
+    end
+    if .s == wb_form
+        assert octet == 0x60, "invalid Wasm function type"
+        ghost wb_state[0] = wb_nparams
+    end
+    if .s == wb_param
+        assert (octet >= f64) & (octet <= i32), "expected numeric parameter"
+        ghost wb_param_type[wb_index[0] * 65536 + wb_params[0] - wb_left[0]] = octet
+        ghost wb_left[0] = wb_left[0] - 1
+        if wb_left[0] == 0
+            ghost wb_state[0] = wb_nresults
+        end
+    end
+    if .s == wb_result
+        assert (octet >= f64) & (octet <= i32), "expected numeric result"
+        ghost wb_return[wb_index[0]] = octet
+        wb.signature
+    end
+    if .s == wb_char
+        wb.character octet
+    end
+    if .s == wb_kind
+        assert (octet == 0) | (octet == 2) | (octet == 3), "unsupported Wasm export kind"
+        ghost wb_export_kind[0] = octet
+        ghost wb_state[0] = wb_funcidx
+    end
+    if .s == wb_local
+        assert (octet >= f64) & (octet <= i32), "expected numeric local"
+        let .group = wb_ngroups[0] - wb_left[0]
+        ghost wb_group_end[.group] = wb_slots[0]
+        ghost wb_group_type[.group] = octet
+        ghost wb_left[0] = wb_left[0] - 1
+        wb.locals
+    end
+    if .s == wb_code
+        assert .p < wb_body_end[0], "Wasm body overrun"
+        wb.op octet
+        if wb_done[0]
+            assert wb_pos[0] == wb_body_end[0], "Wasm body size mismatch"
+            ghost wb_index[0] = wb_index[0] + 1
+            if wb_index[0] == wb_functions[0]
+                ghost wb_state[0] = wb_complete
+                if wb_memory[0]
+.data_start:
+                    ghost wb_data_start[0] = .data_start
+                end
+            else
+                ghost wb_state[0] = wb_body
+            end
+        end
+    end
+end
+
+rule wb.end
+    assert wb_state[0] == wb_complete, "truncated Wasm module"
+    assert wb_pos[0] == wb_limit[0], "truncated Wasm code section"
+    if wb_linked[0] == 0
+        ghost wb_frame[0] = wb_slots[0] + wb_peak[0]
+    else
+        if wb_memory[0]
+            jmp wb_ready[0]
+        end
+        ghost wb_frame[0] = wb_stack_words + 6 + wb_globals[0] + wb_max[0] * 8192
+    end
+    let .sig = wb_types[wb_target[0]]
+    emit 8, wb_inputs[.sig], wb_outputs[.sig], wb_frame[0]
+end
+
+@says "Two local reads followed by wrapping arithmetic need only one result slot."
+rule wb.pair x, y, op
+    assert wb_pos[0] + 5 <= wb_limit[0], "Wasm section overrun"
+    assert (x >= 0) & (y >= 0) & (x < wb_slots[0]) & (y < wb_slots[0]), "Wasm local index out of bounds"
+    wb.declare x
+    wb.declare y
+    assert (w_loc_ty[x] == i32) & (w_loc_ty[y] == i32), "Wasm arithmetic operand type mismatch"
+    ghost wb_pos[0] = wb_pos[0] + 5
+    ld r0, [s1 + x * 8]
+    ld r1, [s1 + y * 8]
+    if op == 0x6a
+        add r0, r1
+    end
+    if op == 0x6b
+        sub r0, r1
+    end
+    if op == 0x6c
+        mul r0, r1
+    end
+    wl.mask32
+    add s0, 8
+    wl.put_top i32
+    if w_sp[0] > wb_peak[0]
+        ghost wb_peak[0] = w_sp[0]
+    end
+end
+
+@says "Look ahead only inside the declared body at an instruction boundary. Padded indices use the normal LEB reader."
+rule wb.step
+    let .p = wb_pos[0]
+    let .b = byteat(wb_data[0], .p)
+    if (wb_state[0] == wb_code) & (.p + 5 <= len(wb_data[0])) & (.b == 0x20)
+        if (wb_pending[0] == 0) & (wb_terminal[0] == 0) & (.p + 5 <= wb_body_end[0]) & (byteat(wb_data[0], .p + 2) == 0x20)
+            let .x = byteat(wb_data[0], .p + 1)
+            let .y = byteat(wb_data[0], .p + 3)
+            let .op = byteat(wb_data[0], .p + 4)
+            if (.x < 128) & (.y < 128) & (.x < wb_slots[0]) & (.y < wb_slots[0]) & (.op >= 0x6a) & (.op <= 0x6c)
+                wb.pair .x, .y, .op
+            end
+        end
+    end
+    if wb_pos[0] == .p
+        wb.byte .b
+    end
+end
+
+@says "Every step consumes at least one byte. Split the budget to keep expansion depth logarithmic."
+rule wb.scan budget
+    if wb_pos[0] < len(wb_data[0])
+        if budget == 1
+            wb.step
+        else
+            let .half = budget >> 1
+            let .rest = budget - .half
+            wb.scan .half
+            wb.scan .rest
+        end
+    end
+end
+
+rule wb.compile data, selector
+    wb.begin data, selector
+    wb.scan len(wb_data[0])
+    wb.end
+end
+
+@says "Select an internal function by index without requiring an export section. Validate the same module and all bodies."
+rule wb.compile_index data, idx
+    wb.begin data, ""
+    ghost wb_by_index[0] = 1
+    ghost wb_found[0] = 1
+    ghost wb_target[0] = idx
+    wb.scan len(wb_data[0])
+    wb.end
+end

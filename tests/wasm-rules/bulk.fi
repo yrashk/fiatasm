@@ -1,0 +1,36 @@
+; Copy [42, 0] one byte to the right. A forward copy would produce
+; [42, 42] at the destination and return the wrong sum.
+include "../../lib/wasm-mod.fi"
+wasm.module
+    wasm.types
+        wasm.sig11 i32, i32
+    wasm.types_end
+    wasm.funcs
+        wasm.func 0
+    wasm.funcs_end
+    wasm.memories
+        wasm.memory_bounded 1, 1
+    wasm.memories_end
+    wasm.exports
+        wasm.export_func "bulk", 0
+    wasm.exports_end
+    wasm.codes
+        wasm.body0
+            local.get 0
+            i32.const 298
+            i32.const 1
+            memory.fill 0
+            local.get 0
+            i32.const 1
+            i32.add
+            local.get 0
+            i32.const 2
+            memory.copy 0, 0
+            local.get 0
+            i32.load8_u 0, 1
+            local.get 0
+            i32.load8_u 0, 2
+            i32.add
+        wasm.body_end
+    wasm.codes_end
+wasm.endmodule

@@ -1,0 +1,46 @@
+; Pure binary fixture. The first export calls forward with an operand live.
+; The second calls itself. Both use Core i32 parameters and results.
+; Assembly emits a module only. No native registers are live.
+include "../../lib/wasm-mod.fi"
+wasm.module
+    wasm.types
+        wasm.sig11 i32, i32
+        wasm.sig21 i32, i32, i32
+    wasm.types_end
+    wasm.funcs
+        wasm.func 0
+        wasm.func 1
+        wasm.func 0
+    wasm.funcs_end
+    wasm.exports
+        wasm.export_func "outer", 0
+        wasm.export_func "count", 2
+    wasm.exports_end
+    wasm.codes
+        wasm.body0
+            i32.const 2
+            i32.const 120
+            local.get 0
+            w.call 1
+            i32.add
+        wasm.body_end
+        wasm.body0
+            local.get 0
+            local.get 1
+            i32.div_s
+        wasm.body_end
+        wasm.body0
+            local.get 0
+            w.if i32
+                local.get 0
+                i32.const 1
+                i32.sub
+                w.call 2
+                i32.const 1
+                i32.add
+            w.else
+                i32.const 0
+            finish
+        wasm.body_end
+    wasm.codes_end
+wasm.endmodule

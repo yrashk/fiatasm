@@ -2,6 +2,8 @@
 
 Newest first. Date, what, why, what would change it.
 
+- 2027-01-02. Keep the binary Wasm input, validation, instance layout, optimization and lowering together in Fiat rules (#106). The caller supplies opaque bytes and an export name. The first version emits a separate image per export with a shared frame layout, so one instance can retain memory and globals between calls. Revisit separate images when module size and compilation measurements justify sharing compiled bodies.
+
 - 2027-01-02. Add `byteat(S, I)` to the expression language. A rule could measure and emit a file or assembled unit, but could not read one byte of it. Even checking the ELF class and byte order at offsets 4 and 5 required an external reader. Use the existing byte string representation and return unknown on bad types and out-of-range indices. Revisit if the language gains general string indexing.
 
 - 2027-01-02. Select x64 Wasm scalar maps by matching a complete loop and a complete callee independently (#106). Keep the original entry and call path for other callers and failed guards. The loop can check frame space once because the recognized operations make no calls and leave the stack at the same height after every row. Extend the summaries only with tests for exceptional operands, overlap, final locals and partial writes.

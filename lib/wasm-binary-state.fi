@@ -1,0 +1,268 @@
+; Stateful numeric modules for wasm-binary.fi. A zeroed caller allocation
+; contains guest slots, five context words, globals, size and reserved memory.
+; Its address must remain stable across calls. r0 points to the frame, r1
+; to the context. Initialization uses r2..r6 and preserves s0..s4.
+; Standard section sizes and all data offsets count bytes, never words.
+
+let wb_minimum = 20
+let wb_maximum = 21
+let wb_segment = 22
+let wb_data_size = 23
+let wb_gvalue = 24
+let wb_offset = 25
+let wb_mem_flags = 32
+let wb_gtype = 33
+let wb_mut = 34
+let wb_init_op = 35
+let wb_gend = 36
+let wb_offset_op = 37
+let wb_offset_end = 38
+
+@says "A missing upper bound means the full 32-bit linear address range."
+rule wb.limits max_pages
+    assert (max_pages >= wb_min[0]) & (max_pages <= 65536), "invalid Wasm memory limits"
+    ghost wb_max[0] = max_pages
+    wb.next 7
+end
+
+@says "Sign-extend constant initializers at the last payload bit. The tenth byte has only one significant bit."
+rule wb.initializer state, b
+    let .shift = wb_shift[0]
+    let .max = 28 + 35 * (wb_constant[0] == i64)
+    let .value = wb_acc[0] | ((b & 127) << .shift)
+    if .shift == .max
+        if .max == 28
+            assert (b < 8) | ((b >= 120) & (b < 128)), "invalid Wasm s32 initializer"
+        else
+            assert (b == 0) | (b == 127), "invalid Wasm s64 initializer"
+        end
+    end
+    if (b >= 128) & (.shift < .max)
+        ghost wb_acc[0] = .value
+        ghost wb_shift[0] = .shift + 7
+    else
+        ghost wb_shift[0] = 0
+        ghost wb_acc[0] = 0
+        ghost wb_bits[0] = .value
+        if (b & 64) & (.shift < 63)
+            ghost wb_bits[0] = .value - (1 << (.shift + 7))
+        end
+        if wb_constant[0] == i32
+            ghost wb_bits[0] = wb_bits[0] & 0xffffffff
+        end
+        if state == wb_offset
+            ghost wb_state[0] = wb_offset_end
+        else
+            ghost wb_initial[wb_index[0]] = wb_bits[0]
+            ghost wb_state[0] = wb_gend
+        end
+    end
+end
+
+rule wb.state_byte state, b
+    if state == wb_mem_flags
+        assert b <= 1, "invalid Wasm limits flag"
+        ghost wb_bounded[0] = b
+        ghost wb_state[0] = wb_minimum
+    end
+    if state == wb_gtype
+        assert (b == i32) | (b == i64), "unsupported Wasm global type"
+        ghost wb_constant[0] = b
+        wl.global wb_index[0], b
+        ghost wb_state[0] = wb_mut
+    end
+    if state == wb_mut
+        assert b <= 1, "invalid Wasm mutability"
+        ghost wb_mutable[wb_index[0]] = b
+        ghost wb_state[0] = wb_init_op
+    end
+    if state == wb_init_op
+        assert b == 0x41 + (wb_constant[0] == i64), "expected integer initializer"
+        ghost wb_state[0] = wb_gvalue
+    end
+    if state == wb_gend
+        assert b == 11, "unterminated global initializer"
+        wb.advance wb_gtype, 7
+    end
+    if state == wb_offset_op
+        assert b == 0x41, "expected i32 data offset"
+        ghost wb_constant[0] = i32
+        ghost wb_state[0] = wb_offset
+    end
+    if state == wb_offset_end
+        assert b == 11, "unterminated data offset"
+        ghost wb_state[0] = wb_data_size
+    end
+end
+
+@says "Initialize persistent globals in declaration order. The call stack cannot grow into these slots."
+rule wb.init_globals start, count
+    if count == 1
+        set r3, wb_initial[start]
+        st [r1 + 40 + start * 8], r3
+    else
+        if count > 1
+            let .half = count >> 1
+            let .rest = count - .half
+            let .next = start + .half
+            wb.init_globals start, .half
+            wb.init_globals .next, .rest
+        end
+    end
+end
+
+@says "Only the first entry sets up the memory reservation. Later calls observe published size and global writes, including writes before a trap."
+rule wb.instance
+    mov r1, r0
+    set r2, wb_stack_words * 8
+    add r1, r2
+    ld r2, [r1 + 8]
+    jne r2, 0, .ready
+    mov r2, r1
+    set r3, 40 + wb_globals[0] * 8
+    add r2, r3
+    st [r1 + 8], r2
+    set r3, wb_min[0] * 65536
+    st [r2 + 0], r3
+    add r2, 8
+    st [r1 + 0], r2
+    set r3, wb_max[0] * 65536
+    st [r1 + 16], r3
+    st [r1 + 24], r1
+    wb.init_globals 0, wb_globals[0]
+    if wb_memory[0]
+        jmp last(wb_data_start[0])
+    end
+.ready:
+    ghost wb_ready[0] = .ready
+end
+
+@says "Copy only declared payload bytes. The jump skips the embedded constant, even for data containing native instructions."
+rule wb.active size
+    let .start = wb_pos[0]
+    let .offset = wb_bits[0]
+    assert .start + size <= wb_limit[0], "truncated Wasm data"
+    assert .offset + size <= wb_min[0] * 65536, "active data outside initial memory"
+    if (size > 0) & (.start + size <= wb_limit[0]) & (wb_limit[0] <= len(wb_data[0]))
+        lea r3, .bytes
+        mov r4, r2
+        set r5, .offset
+        add r4, r5
+        set r5, size
+.copy:
+        ld1 r6, [r3 + 0]
+        st1 [r4 + 0], r6
+        add r3, 1
+        add r4, 1
+        sub r5, 1
+        jne r5, 0, .copy
+        jmp .after
+.bytes:
+        wb.payload .start, size
+        align 4
+.after:
+    end
+    ghost wb_pos[0] = .start + size
+    ghost wb_index[0] = wb_index[0] + 1
+    if wb_index[0] == wb_countdown[0]
+        assert wb_pos[0] == wb_limit[0], "Wasm data section size mismatch"
+        ghost wb_state[0] = wb_complete
+    else
+        ghost wb_state[0] = wb_segment
+    end
+end
+
+rule wb.payload start, count
+    if count == 1
+        emit 1, byteat(wb_data[0], start)
+    else
+        let .half = count >> 1
+        let .next = start + .half
+        let .rest = count - .half
+        wb.payload start, .half
+        wb.payload .next, .rest
+    end
+end
+
+@says "Alignment is a log2 hint bounded by access size. Offset arithmetic and the runtime bounds check belong to the Lira memory rule."
+rule wb.memarg op, tag, width, offset, insn
+    if op == tag
+        assert wb_align[0] <= width, "over-aligned Wasm access"
+        insn wb_align[0], offset
+    end
+end
+
+@from "WebAssembly Core Specification 2.0 §5.4.7 Memory Instructions"
+rule wb.memory_op code, n
+    let .base = w_blk_sp[w_blk_depth[0] - 1]
+    if code == 0x24
+        assert n < wb_globals[0], "unknown Wasm global"
+        assert wb_mutable[n], "immutable Wasm global"
+        assert w_sp[0] > .base, "missing global value"
+        global.set n
+    else
+        assert wb_memory[0], "no Wasm memory"
+        if code < 0x3f
+            ghost wb_align[0] = n
+            ghost wb_pending[0] = code + 256
+            ghost wb_imm_value[0] = 0
+            ghost wb_imm_shift[0] = 0
+        else
+            if code < 256
+                assert (n == 0) & (wb_imm_shift[0] == 0), "expected memory zero"
+                if code == 0x3f
+                    memory.size
+                else
+                    assert w_sp[0] > .base, "missing memory growth delta"
+                    memory.grow
+                end
+            else
+                let .op = code - 256
+                assert w_sp[0] >= .base + 1 + (.op >= 0x36), "missing memory operand"
+                wb.memarg .op, 0x28, 2, n, i32.load
+                wb.memarg .op, 0x29, 3, n, i64.load
+                wb.memarg .op, 0x2a, 2, n, f32.load
+                wb.memarg .op, 0x2b, 3, n, f64.load
+                wb.memarg .op, 0x2c, 0, n, i32.load8_s
+                wb.memarg .op, 0x2d, 0, n, i32.load8_u
+                wb.memarg .op, 0x2e, 1, n, i32.load16_s
+                wb.memarg .op, 0x2f, 1, n, i32.load16_u
+                wb.memarg .op, 0x30, 0, n, i64.load8_s
+                wb.memarg .op, 0x31, 0, n, i64.load8_u
+                wb.memarg .op, 0x32, 1, n, i64.load16_s
+                wb.memarg .op, 0x33, 1, n, i64.load16_u
+                wb.memarg .op, 0x34, 2, n, i64.load32_s
+                wb.memarg .op, 0x35, 2, n, i64.load32_u
+                wb.memarg .op, 0x36, 2, n, i32.store
+                wb.memarg .op, 0x37, 3, n, i64.store
+                wb.memarg .op, 0x38, 2, n, f32.store
+                wb.memarg .op, 0x39, 3, n, f64.store
+                wb.memarg .op, 0x3a, 0, n, i32.store8
+                wb.memarg .op, 0x3b, 1, n, i32.store16
+                wb.memarg .op, 0x3c, 0, n, i64.store8
+                wb.memarg .op, 0x3d, 1, n, i64.store16
+                wb.memarg .op, 0x3e, 2, n, i64.store32
+            end
+        end
+    end
+end
+
+@from "WebAssembly Core Spec 2.0, §5.4.7 Memory Instructions"
+@says "The reserved memory indices are literal zero bytes. Check them before consuming the three operands."
+rule wb.bulk op
+    let .p = wb_pos[0]
+    let .end = .p + 1 + (op == 10)
+    assert wb_memory[0], "no Wasm memory"
+    assert .end <= wb_body_end[0], "truncated bulk memory instruction"
+    assert w_sp[0] >= w_blk_sp[w_blk_depth[0] - 1] + 3, "missing bulk memory operands"
+    if .end <= wb_body_end[0]
+        assert byteat(wb_data[0], .p) == 0, "expected destination memory zero"
+        ghost wb_pos[0] = .end
+        if op == 10
+            assert byteat(wb_data[0], .p + 1) == 0, "expected source memory zero"
+            memory.copy 0, 0
+        else
+            memory.fill 0
+        end
+    end
+end
